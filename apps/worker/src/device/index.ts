@@ -1,0 +1,174 @@
+// Merchant receiver device API. Each request is signed with the device's Android Keystore P-256 key over
+// METHOD\nPATH\nTIMESTAMP\nNONCE\nSHA256(body). Request freshness (±5 min) is separate from event age:
+// an event that sat in the offline queue for hours is still accepted with its original occurredAt.
+import type { Context, Hono } from 'hono';
+import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
+import { normalizeReference } from '@mc/domain';
+import { alertAdmins, audit, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
+import { processOutbox } from '../jobs/outbox.ts';
+
+const MAX_BODY = 64 * 1024;
+const FRESHNESS_MS = 5 * 60_000;
+const MAX_EVENT_AGE_MS = 30 * 86400_000;
+type C = Context<{ Bindings: Env }>;
+
+const b64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+
+/** ASN.1 DER ECDSA signature (what Android Keystore produces) -> 64-byte r||s for WebCrypto. */
+export function derToP1363(der: Uint8Array): Uint8Array<ArrayBuffer> | null {
+  if (der.length < 8 || der[0] !== 0x30 || der[1] !== der.length - 2) return null;
+  const out = new Uint8Array(64);
+  let i = 2;
+  for (const offset of [0, 32]) {
+    if (der[i++] !== 0x02) return null;
+    const len = der[i++]!;
+    let v = der.subarray(i, i + len);
+    i += len;
+    if (v.length !== len || len === 0 || len > 33) return null;
+    if (len === 33) {
+      if (v[0] !== 0) return null;
+      v = v.subarray(1);
+    }
+    out.set(v, offset + 32 - v.length);
+  }
+  return i === der.length ? out : null;
+}
+
+export async function importDeviceKey(spkiB64: string) {
+  return crypto.subtle.importKey('spki', b64(spkiB64), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+}
+
+async function authenticate(c: C, body: string): Promise<{ id: string } | Response> {
+  const h = (n: string) => c.req.header(n) ?? '';
+  const [id, ts, nonce, sig] = [h('x-device-id'), h('x-timestamp'), h('x-nonce'), h('x-signature')];
+  const deny = (reason: string) => c.json({ error: 'unauthorized', reason }, 401);
+  if (!/^d_[a-z0-9]{12}$/.test(id) || !/^\d{13}$/.test(ts) || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) || !/^[A-Za-z0-9+/=]{16,200}$/.test(sig)) return deny('malformed');
+  if (Math.abs(clock.now() - Number(ts)) > FRESHNESS_MS) return deny('stale');
+  const db = c.env.DB;
+  const device = await db.prepare('SELECT id, status, public_key_spki FROM devices WHERE id = ?').bind(id).first<{ id: string; status: string; public_key_spki: string }>();
+  if (!device || device.status !== 'active') return deny('unknown_or_revoked');
+  const raw = derToP1363(b64(sig));
+  const canonical = `${c.req.method}\n${new URL(c.req.url).pathname}\n${ts}\n${nonce}\n${await sha256Hex(body)}`;
+  const ok = raw && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await importDeviceKey(device.public_key_spki), raw, new TextEncoder().encode(canonical)));
+  if (!ok) return deny('bad_signature');
+  // Nonce recorded only after the signature verifies, so forged requests cannot burn nonces.
+  const fresh = await db.prepare('INSERT OR IGNORE INTO device_nonces (device_id, nonce, created_at) VALUES (?, ?, ?)').bind(id, nonce, nowIso()).run();
+  if (fresh.meta.changes !== 1) return deny('replay');
+  await db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').bind(nowIso(), id).run();
+  return { id };
+}
+
+/** Size limit -> signature/freshness/replay -> JSON. Returns the device id and parsed body, or an error response. */
+async function signedJson(c: C): Promise<{ deviceId: string; json: unknown } | Response> {
+  if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) return c.json({ error: 'too_large' }, 413);
+  const body = await c.req.text();
+  if (body.length > MAX_BODY) return c.json({ error: 'too_large' }, 413);
+  const auth = await authenticate(c, body);
+  if (auth instanceof Response) return auth;
+  try {
+    return { deviceId: auth.id, json: JSON.parse(body) };
+  } catch {
+    return c.json({ error: 'invalid_request' }, 400);
+  }
+}
+
+async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<EventAck> {
+  const db = env.DB;
+  const ack = (status: EventAck['status'], reason?: string): EventAck => ({ eventId: ev.eventId, status, ...(reason ? { reason } : {}) });
+  const occurred = Date.parse(ev.occurredAt);
+  if (occurred > clock.now() + FRESHNESS_MS) return ack('rejected', 'future_timestamp');
+  if (occurred < clock.now() - MAX_EVENT_AGE_MS) return ack('rejected', 'too_old');
+
+  if (ev.type === 'unparsed') {
+    // Allowlisted sender, unknown template. Content was never sent; a human checks the merchant app.
+    await db.batch([
+      auditStmt(db, `device:${deviceId}`, 'unparsed_sms', ev.eventId, { provider: ev.provider }),
+      ...alertAdmins(db, env, `unparsed:${ev.eventId}`, `Receiver got an unrecognised ${ev.provider} message at ${ev.occurredAt}. Check the merchant app; matching claims stay in review.`),
+    ]);
+    return ack('accepted');
+  }
+  if (ev.synthetic && !config(env).allowSynthetic) return ack('rejected', 'synthetic_not_allowed');
+  const ref = normalizeReference(ev.reference);
+  if (!ref) return ack('rejected', 'invalid_reference');
+  if (ev.type === 'reversal') {
+    const r = await reverseCredit(env, `device:${deviceId}`, ev.provider, ref);
+    return ack(r === 'duplicate' ? 'duplicate' : 'accepted');
+  }
+  if (ev.currency !== 'ETB') return ack('rejected', 'unsupported_currency');
+  if (await db.prepare('SELECT 1 FROM incoming_credits WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) return ack('duplicate');
+  try {
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
+           VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, ev.payerHint?.toUpperCase() ?? null, ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso()),
+      db.prepare('UPDATE devices SET last_credit_at = ? WHERE id = ?').bind(nowIso(), deviceId),
+    ]);
+  } catch {
+    // Same provider reference already recorded (re-delivered SMS from another path, or manual statement entry).
+    await db.batch([
+      auditStmt(db, `device:${deviceId}`, 'credit_reference_duplicate', ev.eventId, { provider: ev.provider }),
+      ...alertAdmins(db, env, `dupref:${ev.provider}:${ref}`, `A second ${ev.provider} credit with reference …${ref.slice(-4)} was received; the first record was kept. Verify in the merchant statement.`),
+    ]);
+    return ack('duplicate', 'reference_already_recorded');
+  }
+  await onCreditRecorded(env, ev.provider, ref);
+  return ack('accepted');
+}
+
+export function mountDevice(app: Hono<{ Bindings: Env }>) {
+  app.post('/device/pair', async (c) => {
+    const body = devicePairRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      await importDeviceKey(body.data.publicKeySpki);
+    } catch {
+      return c.json({ error: 'invalid_public_key' }, 400);
+    }
+    const db = c.env.DB;
+    const deviceId = randomId('d_');
+    const codeHash = await sha256Hex(body.data.code);
+    const now = nowIso();
+    try {
+      const r = await db.batch([
+        db.prepare('UPDATE pairing_codes SET used_at = ?, device_id = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?').bind(now, deviceId, codeHash, now),
+        db
+          .prepare(`INSERT INTO devices (id, label, public_key_spki, created_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pairing_codes WHERE code_hash = ? AND device_id = ?)`)
+          .bind(deviceId, body.data.label, body.data.publicKeySpki, now, codeHash, deviceId),
+        auditStmt(db, 'device-pairing', 'device_paired', deviceId, { label: body.data.label }),
+      ]);
+      if (r[1]!.meta.changes !== 1) throw new Error('code');
+    } catch {
+      await audit(db, 'device-pairing', 'device_pair_failed', null);
+      return c.json({ error: 'invalid_or_used_code' }, 401);
+    }
+    return c.json({ deviceId });
+  });
+
+  app.post('/device/events', async (c) => {
+    const req = await signedJson(c);
+    if (req instanceof Response) return req;
+    const parsed = deviceEventsRequest.safeParse(req.json);
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    const acks: EventAck[] = [];
+    for (const ev of parsed.data.events) acks.push(await ingest(c.env, req.deviceId, ev));
+    try {
+      c.executionCtx.waitUntil(processOutbox(c.env));
+    } catch {
+      // no ExecutionContext in unit tests
+    }
+    return c.json({ acks });
+  });
+
+  app.post('/device/heartbeat', async (c) => {
+    const req = await signedJson(c);
+    if (req instanceof Response) return req;
+    const hb = deviceHeartbeat.safeParse(req.json);
+    if (!hb.success) return c.json({ error: 'invalid_request' }, 400);
+    await c.env.DB.prepare('UPDATE devices SET last_status = ? WHERE id = ?').bind(JSON.stringify({ ...hb.data, at: nowIso() }), req.deviceId).run();
+    return c.json({ ok: true });
+  });
+}

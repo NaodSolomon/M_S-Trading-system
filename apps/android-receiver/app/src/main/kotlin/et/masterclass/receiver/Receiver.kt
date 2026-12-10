@@ -1,0 +1,121 @@
+package et.masterclass.receiver
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.provider.Telephony
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import et.masterclass.receiver.parser.SmsParser
+import et.masterclass.receiver.parser.eventId
+import et.masterclass.receiver.parser.toEventJson
+import java.io.File
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** New incoming SMS only. Unknown senders, OTPs and debits are dropped here and never leave the phone. */
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        // The framework delivers all parts of a concatenated SMS in one broadcast; join per sender.
+        for ((sender, msgs) in parts.groupBy { it.originatingAddress.orEmpty() }) {
+            val body = msgs.joinToString("") { it.messageBody.orEmpty() }
+            val ts = msgs.first().timestampMillis
+            val id = eventId(sender, ts, body)
+            val json = toEventJson(SmsParser.parse(sender, body, ACTIVE_TEMPLATES), id, ts, BuildConfig.SYNTHETIC) ?: continue
+            val prefs = Prefs(context)
+            if (!EventQueue(context).add(id, json)) prefs.dropped = prefs.dropped + 1
+            prefs.lastSmsAt = ts
+            SyncWorker.enqueue(context)
+        }
+    }
+}
+
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("receiver", Context.MODE_PRIVATE)
+    var serverUrl: String? get() = sp.getString("server", null); set(v) = sp.edit().putString("server", v).apply()
+    var deviceId: String? get() = sp.getString("device", null); set(v) = sp.edit().putString("device", v).apply()
+    var lastSmsAt: Long get() = sp.getLong("lastSms", 0); set(v) = sp.edit().putLong("lastSms", v).apply()
+    var lastSyncAt: Long get() = sp.getLong("lastSync", 0); set(v) = sp.edit().putLong("lastSync", v).apply()
+    var lastError: String? get() = sp.getString("lastError", null); set(v) = sp.edit().putString("lastError", v).apply()
+    var dropped: Int get() = sp.getInt("dropped", 0); set(v) = sp.edit().putInt("dropped", v).apply()
+}
+
+/** Device signing identity: P-256 key generated inside Android Keystore; the private key is not exportable. */
+object DeviceKey {
+    private const val ALIAS = "mc_device_sign"
+    private fun ks() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    /** Returns base64 SPKI of a fresh key (rotation = new key + new pairing; old device revoked by admin). */
+    fun regenerate(): String {
+        ks().deleteEntry(ALIAS)
+        val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
+        gen.initialize(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .build(),
+        )
+        return Base64.encodeToString(gen.generateKeyPair().public.encoded, Base64.NO_WRAP)
+    }
+
+    /** DER-encoded ECDSA signature, as the Worker expects. */
+    fun sign(data: ByteArray): String {
+        val key = ks().getKey(ALIAS, null) as? PrivateKey ?: error("device not paired")
+        return Base64.encodeToString(Signature.getInstance("SHA256withECDSA").run { initSign(key); update(data); sign() }, Base64.NO_WRAP)
+    }
+}
+
+/**
+ * Bounded private queue: one AES-GCM (Keystore key) encrypted file per event in no-backup storage.
+ * Same event id overwrites (duplicate broadcast = one entry). Only parsed fields are stored, never SMS text.
+ */
+class EventQueue(context: Context) {
+    private val dir = File(context.noBackupFilesDir, "queue").apply { mkdirs() }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+
+    fun size(): Int = dir.list()?.size ?: 0
+
+    /** False when full; the caller records the drop so the merchant and admin see it. */
+    fun add(eventId: String, json: String): Boolean {
+        val file = File(dir, eventId)
+        if (!file.exists() && size() >= MAX) return false
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        file.writeBytes(c.iv + c.doFinal(json.toByteArray()))
+        return true
+    }
+
+    fun peek(n: Int): List<Pair<String, String>> = (dir.listFiles() ?: emptyArray()).sortedBy { it.lastModified() }.take(n).mapNotNull { f ->
+        runCatching {
+            val bytes = f.readBytes()
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
+            f.name to String(c.doFinal(bytes, 12, bytes.size - 12))
+        }.getOrNull()
+    }
+
+    fun remove(eventId: String) {
+        File(dir, eventId).delete()
+    }
+
+    companion object {
+        const val MAX = 2000
+        private const val ALIAS = "mc_queue_aes"
+    }
+}

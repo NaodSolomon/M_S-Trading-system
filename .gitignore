@@ -26,3 +26,4 @@ private-evidence/
 *.log
 .DS_Store
 Thumbs.db
+.kotlin/

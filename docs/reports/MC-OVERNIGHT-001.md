@@ -62,3 +62,25 @@ Acceptance (all synthetic, mock Telegram transport, no real chat or payment):
 - Join link: `creates_join_request=true`, no `member_limit`; forwarded link declined; owner admitted; link revoked; reuse, expiry, refund, wrong chat declined; ambiguous approve retried safely; `USER_ALREADY_PARTICIPANT` treated as admitted; `/link` reissue owner-only: PASS
 - Pause/resume, payment-flow flag off → 503, webhook secret + update_id dedupe: PASS
 - Real Telegram test chat: NOT RUN (no authorized bot/chat; `TELEGRAM_MODE=disabled` by default)
+
+### N3 — Android receiver, device sync, automated reconciliation — DONE (synthetic); APK BLOCKED
+Changed: `apps/worker/src/device/index.ts`, `apps/worker/src/admin/index.ts` (+`/paircode`, `/devices`, `/revoke_device`), `apps/worker/src/index.ts`, `tests/e2e/device-reconciliation.test.ts`, `apps/android-receiver/**` (Gradle wrapper 8.14.3 with pinned SHA-256, `parser` JVM module, `app` module with production/synthetic flavors), `.gitignore`.
+
+| Check | Command | Result |
+|---|---|---|
+| Worker tests | `npx vitest run` | PASS: 4 files, 72 tests |
+| Typecheck / lint | `npm run typecheck`, `npm run lint` | PASS |
+| Kotlin parser tests (JVM) | `GRADLE_USER_HOME=<scratch> gradle --configure-on-demand :parser:test` | PASS: 5 tests, 0 failures (synthetic fixtures `synthetic-sms-v1.txt`) |
+| Gradle attempt 1 | same, default Gradle home | FAIL: `native-platform.dll` could not load (sandbox); fixed by attempt 2 with a scratch `GRADLE_USER_HOME` |
+| APK build (`:app:assemble*`) | — | BLOCKED: no Android SDK. App sources not compiled; owner must build once the SDK is available. |
+| Emulator / physical device | — | NOT RUN |
+
+Acceptance (synthetic):
+- Device auth: one-time expiring pairing code; ECDSA P-256 DER signatures; tampered body, wrong key, stale timestamp, replayed nonce, unknown and revoked device rejected; nonce stored only after a valid signature: PASS
+- Strict schema (unknown keys such as `raw` rejected, debit type rejected, ≤50 events, 64 KB cap); event age independent of request freshness (6 h offline accepted, future/ancient rejected); synthetic refused when not allowed and always in production: PASS
+- Idempotency: same eventId → `duplicate`; same provider reference from a new event → `duplicate`/`reference_already_recorded` + admin alert; late SMS after manual statement approval does not double-count: PASS
+- Matching: receipt-first and SMS-first auto-approval only with exact provider/reference/amount/currency, allowlisted account, verified template, payer hint bound, window, env flag AND runtime switch. Disabled flag, wrong account, unbound payer, unverified template, stale credit, underpayment → review, never entitlement. Underpaid credit cannot be manually approved: PASS
+- Reversal of allocated credit → credit reversed, admin alert, access unchanged (manual decision): PASS
+- Health: `/devices` shows permission/queue/last contact; silence flagged as "unknown, not evidence of no payments"; no references shown: PASS
+- Kotlin: synthetic CBE/Telebirr credits and reversal parsed; OTP, debit, unknown sender and personal SMS ignored; unknown template from allowlisted sender → `unparsed` without content; production allowlist parses nothing; stable event id across duplicate broadcasts; event JSON matches the Worker contract and carries no SMS text: PASS
+- Android offline queue / restart / revoked permission on a device: NOT RUN (needs SDK + device)

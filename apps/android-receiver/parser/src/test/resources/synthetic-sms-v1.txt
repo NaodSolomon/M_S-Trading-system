@@ -1,0 +1,37 @@
+# SYNTHETIC parser fixtures v1. Invented messages; not real provider evidence.
+# Record format: EXPECT line, SENDER line, then body lines until "---".
+EXPECT: credit cbe FT00A1234567 330000 1234 9876 synthetic-cbe-v1
+SENDER: SYN-CBE
+SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.00 from ****9876. Ref FT00A1234567.
+---
+EXPECT: credit telebirr 0CK7ABC123 300000 5678 1111 synthetic-telebirr-v1
+SENDER: syn-telebirr
+SYNTHETIC telebirr: You received ETB 3,000.00 from ****1111 to wallet ****5678. Transaction ID 0CK7ABC123.
+---
+EXPECT: reversal cbe FT00A1234567 synthetic-cbe-reversal-v1
+SENDER: SYN-CBE
+SYNTHETIC CBE: Credit Ref FT00A1234567 has been reversed.
+---
+EXPECT: ignored
+SENDER: SYN-CBE
+Your OTP is 482913. Do not share it with anyone.
+---
+EXPECT: ignored
+SENDER: SYN-CBE
+SYNTHETIC CBE: Account ****1234 debited with ETB 500.00. Ref FT0099999999.
+---
+EXPECT: ignored
+SENDER: +251911000000
+SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.00 from ****9876. Ref FT00A1234567.
+---
+EXPECT: ignored
+SENDER: FRIEND
+See you at 6 pm?
+---
+EXPECT: unparsed telebirr
+SENDER: SYN-TELEBIRR
+SYNTHETIC telebirr: Your monthly statement is ready.
+---
+EXPECT: unparsed cbe
+SENDER: SYN-CBE
+SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.50x from ****9876. Ref FT00A1234567.

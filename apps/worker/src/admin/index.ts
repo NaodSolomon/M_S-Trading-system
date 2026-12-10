@@ -1,6 +1,6 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { formatAddis, maskId } from '@mc/domain';
-import { audit, config, getCampaign, getSetting, setSetting, type Env } from '../core.ts';
+import { audit, clock, config, getCampaign, getSetting, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
 import { approveFromStatement, approveWithCredit, loadClaim, recordRefund, rejectClaim } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -82,6 +82,45 @@ export const commands: Record<string, Command> = {
     await audit(env.DB, actor, 'campaign_resumed', null);
     return 'Enrollment resumed.';
   },
+  async paircode(env, actor) {
+    const code = randomCode(8);
+    await env.DB.prepare('INSERT INTO pairing_codes (code_hash, created_by, expires_at) VALUES (?, ?, ?)')
+      .bind(await sha256Hex(code), actor, new Date(clock.now() + 15 * 60_000).toISOString())
+      .run();
+    await audit(env.DB, actor, 'pairing_code_created', null);
+    return `Pairing code (single use, 15 min): ${code}\nEnter it in the receiver app on the merchant phone only.`;
+  },
+
+  async devices(env) {
+    const rows = await env.DB.prepare('SELECT id, label, status, last_seen_at, last_credit_at, last_status FROM devices ORDER BY created_at').all<{
+      id: string;
+      label: string;
+      status: string;
+      last_seen_at: string | null;
+      last_credit_at: string | null;
+      last_status: string | null;
+    }>();
+    if (!rows.results.length) return 'No paired devices. Use /paircode.';
+    return rows.results
+      .map((d) => {
+        const s = d.last_status ? (JSON.parse(d.last_status) as { smsPermission: boolean; queueDepth: number; appVersion: string }) : null;
+        const stale = !d.last_seen_at || clock.now() - Date.parse(d.last_seen_at) > 30 * 60_000;
+        return [
+          `${d.id} "${d.label}" [${d.status}]${stale && d.status === 'active' ? ' ⚠ NO RECENT CONTACT: status unknown, not evidence of no payments' : ''}`,
+          `  last contact ${when(d.last_seen_at)}; last credit ${when(d.last_credit_at)}`,
+          s ? `  SMS permission ${s.smsPermission ? 'granted' : 'MISSING'}, queue ${s.queueDepth}, app ${s.appVersion}` : '  no heartbeat yet',
+        ].join('\n');
+      })
+      .join('\n');
+  },
+
+  async revoke_device(env, actor, [id]) {
+    const r = await env.DB.prepare(`UPDATE devices SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = 'active'`).bind(new Date(clock.now()).toISOString(), id ?? '').run();
+    if (r.meta.changes !== 1) return 'Usage: /revoke_device <deviceId> (must be active).';
+    await audit(env.DB, actor, 'device_revoked', id ?? null);
+    return `Device ${id} revoked. Its signed requests are now refused. Pair a replacement with /paircode.`;
+  },
+
   async automatch(env, actor, [v]) {
     if (v !== 'on' && v !== 'off') return 'Usage: /automatch on|off';
     await setSetting(env.DB, 'auto_match', v);
