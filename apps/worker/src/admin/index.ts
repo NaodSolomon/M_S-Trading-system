@@ -1,6 +1,8 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
-import { formatAddis, maskId } from '@mc/domain';
+import { csvCell, formatAddis, maskId } from '@mc/domain';
 import { audit, clock, config, getCampaign, getSetting, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { reportPreview } from '../reports/index.ts';
+import { telegram } from '../telegram/client.ts';
 import { approveFromStatement, approveWithCredit, loadClaim, recordRefund, rejectClaim } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -119,6 +121,34 @@ export const commands: Record<string, Command> = {
     if (r.meta.changes !== 1) return 'Usage: /revoke_device <deviceId> (must be active).';
     await audit(env.DB, actor, 'device_revoked', id ?? null);
     return `Device ${id} revoked. Its signed requests are now refused. Pair a replacement with /paircode.`;
+  },
+
+  report: (env) => reportPreview(env),
+
+  async retry(env, actor, [id]) {
+    const r = await env.DB.prepare(`UPDATE outbox SET status = 'pending', next_attempt_at = ? WHERE id = ? AND status IN ('failed', 'ambiguous')`)
+      .bind(new Date(clock.now()).toISOString(), id ?? '')
+      .run();
+    if (r.meta.changes !== 1) return 'Usage: /retry <outboxId> (only failed or ambiguous items).';
+    await audit(env.DB, actor, 'outbox_retry', id ?? null);
+    return `Re-queued ${id}. If it was "ambiguous", the recipient may receive it twice.`;
+  },
+
+  /** Recovery export to the requesting admin's private chat only. Full values: needed to restore access/reconcile. */
+  async export(env, actor) {
+    const rows = await env.DB.prepare(
+      `SELECT e.id, e.created_at, e.status, e.price_minor, CASE WHEN e.affiliate_id IS NULL THEN 'direct' ELSE 'referral' END AS attribution,
+              p.telegram_user_id, p.display_name, c.id AS claim_id, c.provider, c.reference_norm, c.status AS claim_status,
+              a.method AS approval, a.actor AS approved_by, EXISTS (SELECT 1 FROM joins j JOIN entitlements t ON t.id = j.entitlement_id WHERE t.enrollment_id = e.id) AS joined
+       FROM enrollments e JOIN participants p ON p.id = e.participant_id
+       LEFT JOIN payment_claims c ON c.enrollment_id = e.id LEFT JOIN allocations a ON a.claim_id = c.id ORDER BY e.created_at`,
+    ).all<Record<string, unknown>>();
+    const cols = ['id', 'created_at', 'status', 'price_minor', 'attribution', 'telegram_user_id', 'display_name', 'claim_id', 'provider', 'reference_norm', 'claim_status', 'approval', 'approved_by', 'joined'];
+    const csv = [cols.join(','), ...rows.results.map((r) => cols.map((k) => csvCell(r[k])).join(','))].join('\r\n');
+    const chatId = actor.replace(/^admin:/, '');
+    await telegram(env)('sendDocument', { chat_id: chatId, document: csv, filename: `enrollments-${new Date(clock.now()).toISOString().slice(0, 10)}.csv`, caption: 'Confidential: admin recovery export' });
+    await audit(env.DB, actor, 'export_sent', null, { rows: rows.results.length });
+    return `Export with ${rows.results.length} rows sent to you. Do not forward.`;
   },
 
   async automatch(env, actor, [v]) {

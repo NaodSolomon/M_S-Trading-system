@@ -126,9 +126,10 @@ export function extractReceiptHints(text: string): ReceiptHints {
     const n = normalizeReference(ref[1]!);
     if (n) hints.reference = n;
   }
-  const amt = /(?:ETB|Birr|Br\.?)\s*([\d,]+(?:\.\d{2})?)|([\d,]+(?:\.\d{2})?)\s*(?:ETB|Birr|Br\b)/i.exec(t);
+  // Currency-first wins; number-first must not be the tail of a reference like "0CK7ABC123 ETB".
+  const amt = /(?:ETB|Birr|Br\.?)\s*(\d[\d,]*(?:\.\d{2})?)/i.exec(t) ?? /(?<![A-Za-z0-9.,])(\d[\d,]*(?:\.\d{2})?)\s*(?:ETB|Birr|Br\b)/i.exec(t);
   if (amt) {
-    const minor = parseEtbToMinor((amt[1] ?? amt[2])!);
+    const minor = parseEtbToMinor(amt[1]!);
     if (minor) hints.amountMinor = minor;
   }
   return hints;

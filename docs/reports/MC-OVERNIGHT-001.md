@@ -84,3 +84,24 @@ Acceptance (synthetic):
 - Health: `/devices` shows permission/queue/last contact; silence flagged as "unknown, not evidence of no payments"; no references shown: PASS
 - Kotlin: synthetic CBE/Telebirr credits and reversal parsed; OTP, debit, unknown sender and personal SMS ignored; unknown template from allowlisted sender → `unparsed` without content; production allowlist parses nothing; stable event id across duplicate broadcasts; event JSON matches the Worker contract and carries no SMS text: PASS
 - Android offline queue / restart / revoked permission on a device: NOT RUN (needs SDK + device)
+
+### N4 — Affiliate reports, admin controls, receipt intake — DONE (synthetic, mock send)
+Changed: `apps/worker/src/reports/index.ts`, `apps/worker/src/jobs/scheduled.ts`, `apps/worker/src/admin/index.ts` (+`/report`, `/retry`, `/export`), `packages/domain/src/index.ts` (amount-extraction fix), `tests/e2e/reports-admin.test.ts`, `tests/fixtures/synthetic/receipts.json`, `.gitattributes`.
+
+| Check | Command | Result |
+|---|---|---|
+| All tests | `npx vitest run` | PASS: 5 files, 81 tests |
+| Typecheck / lint / secrets | `npm run typecheck`, `npm run lint`, `npm run secrets:check` | PASS (104 files scanned) |
+
+Defects found and fixed during N4:
+- Receipt amount hint read the tail digits of a reference (`0CK7ABC123 ETB 3,000.00` → 123 ETB). Fixed (currency-first, boundary for number-first) + regression fixture. Hints are untrusted suggestions; server still requires amount == price.
+- Report SQL used `?1/?2` numbered parameters, which D1 supports but the node:sqlite test shim mis-binds. Switched to plain `?` placeholders.
+
+Acceptance (synthetic):
+- Windows [start,end) at 00/06/12/18 Addis (21/03/09/15 UTC); empty windows report zeros; late payment counted in the window it was confirmed; refunds separate; cumulative totals; referral-only (direct enrollment excluded); no references, Telegram IDs or names in report text: PASS
+- Durable key `report:<campaign>:<affiliate>:<windowStart>`; re-run adds nothing; catch-up up to 8 windows on every 5-min tick; stops after the window containing campaign close: PASS
+- No configured recipient → `skipped`, never sent. Recipient only from `affiliates.report_chat_id` config: PASS
+- Definite Telegram error → retry with backoff; network/unknown outcome → `ambiguous`, admin alerted, no auto-resend; `/retry` (admin-only) re-queues with duplicate warning: PASS
+- Admin: `/report` preview (completed + partial window, recipient state), `/export` CSV to the requesting admin only, formula-injection safe, audited; non-admin denied: PASS
+- Receipt intake: page accepts JPEG/PNG ≤ 5 MB, decodes QR on-device (BarcodeDetector), image never uploaded; `/api/receipt-hints` caps text at 2000 chars; manual entry always available: PASS (server/unit). Real Android Chrome / iPhone Safari: NOT RUN. Tesseract OCR: deferred (I06).
+- Live delivery of a synthetic report to the creator's chat: NOT RUN (no authorized bot)
