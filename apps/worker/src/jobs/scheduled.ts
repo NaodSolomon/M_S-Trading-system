@@ -1,6 +1,7 @@
 import { clock, type Env } from '../core.ts';
 import { processOutbox } from './outbox.ts';
 import { enqueueReports } from '../reports/index.ts';
+import { tryMatchClaim } from '../payments/index.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
   // Every tick: idempotent, so a missed report cron is caught up by the next 5-minute tick.
@@ -11,5 +12,11 @@ export async function runScheduled(env: Env, _cron: string) {
     env.DB.prepare('DELETE FROM device_nonces WHERE created_at < ?').bind(dayAgo),
     env.DB.prepare('DELETE FROM auth_replays WHERE created_at < ?').bind(dayAgo),
   ]);
+  // Safety net: re-match pending claims whose credit exists (an earlier match attempt may have died midway).
+  const stuck = await env.DB.prepare(
+    `SELECT p.id FROM payment_claims p JOIN incoming_credits c ON c.provider = p.provider AND c.reference_norm = p.reference_norm
+     WHERE p.status = 'pending' AND c.status = 'available' LIMIT 50`,
+  ).all<{ id: string }>();
+  for (const s of stuck.results) await tryMatchClaim(env, s.id);
   await processOutbox(env);
 }

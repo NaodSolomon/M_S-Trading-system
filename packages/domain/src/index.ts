@@ -24,6 +24,11 @@ export function parseEtbToMinor(text: string): number | null {
   return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
 }
 
+/** Same normalization on the claim side and the SMS side, or payer binding silently never matches. */
+export function normalizePayerHint(raw: string | null | undefined): string | null {
+  return raw?.replace(/\s+/g, '').toUpperCase() || null;
+}
+
 export function priceFor(c: { direct_price_minor: number; referral_price_minor: number }, hasAffiliate: boolean): number {
   return hasAffiliate ? c.referral_price_minor : c.direct_price_minor;
 }

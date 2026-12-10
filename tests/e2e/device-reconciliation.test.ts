@@ -257,3 +257,71 @@ describe('automated reconciliation (synthetic)', () => {
     expect(claimRow(c.claimId).review_reason).toContain('unverified_template');
   });
 });
+
+describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
+  let d: Device;
+  const AUTO = { AUTO_MATCH_CBE_ENABLED: 'true' };
+
+  it('M1: overlapping outbox runs handle each row once', async () => {
+    ({ env, db } = makeEnv());
+    d = await pair();
+    const c = await claim('7600000001', 'FT00A1234567');
+    await command(env, ADMIN, `/approve_statement ${c.claimId} verified in statement`);
+    mockTelegram.calls = [];
+    await Promise.all([processOutbox(env), processOutbox(env), processOutbox(env)]);
+    expect(mockTelegram.calls.filter((x) => x.method === 'createChatInviteLink')).toHaveLength(1);
+  });
+
+  it('M2: a non-conflict DB failure is not acked as duplicate; the retry records the credit', async () => {
+    ({ env, db } = makeEnv());
+    d = await pair();
+    db.raw.exec(`CREATE TRIGGER boom BEFORE INSERT ON incoming_credits BEGIN SELECT RAISE(ABORT, 'simulated D1 failure'); END`);
+    const ev = credit();
+    expect((await signed(d, '/device/events', { events: [ev] })).status).toBe(500);
+    db.raw.exec('DROP TRIGGER boom');
+    expect((await signed(d, '/device/events', { events: [ev] })).json.acks?.[0]?.status).toBe('accepted');
+  });
+
+  it('M3: cron re-matches a pending claim whose credit already exists', async () => {
+    ({ env, db } = makeEnv(AUTO));
+    d = await pair();
+    const c = await claim('7600000003', 'FT00A1234567', { payerHint: '9876' });
+    // simulate a credit committed while its match attempt died
+    db.raw.exec(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
+                 VALUES ('k9', 'device', 'cbe', 'FT00A1234567', 330000, 'ETB', '1234', '9876', 'synthetic-cbe-v1', 1, '${new Date(T0).toISOString()}', '${new Date(T0).toISOString()}')`);
+    expect(claimRow(c.claimId).status).toBe('pending');
+    const { runScheduled } = await import('../../apps/worker/src/jobs/scheduled.ts');
+    await runScheduled(env, '*/5 * * * *');
+    expect(claimRow(c.claimId).status).toBe('approved');
+  });
+
+  it('L5: rejecting an already-approved claim sends nothing and audits nothing', async () => {
+    ({ env, db } = makeEnv());
+    d = await pair();
+    const c = await claim('7600000005', 'FT00A1234567');
+    await command(env, ADMIN, `/approve_statement ${c.claimId} verified in statement`);
+    await command(env, ADMIN, `/reject ${c.claimId} oops wrong claim id`);
+    expect(lastReply(ADMIN)).toMatch(/is approved; nothing changed/);
+    expect(count(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'rejected:%'`)).toBe(0);
+    expect(count(`audit_log WHERE action = 'claim_rejected'`)).toBe(0);
+  });
+
+  it('L6: payer hints with spaces normalize identically on both sides', async () => {
+    ({ env, db } = makeEnv(AUTO));
+    d = await pair();
+    const c = await claim('7600000006', 'FT00A1234567', { payerHint: '98 76' });
+    await signed(d, '/device/events', { events: [credit({ payerHint: '9 876' })] });
+    expect(claimRow(c.claimId).status).toBe('approved');
+  });
+
+  it('L8: invalid base64 signature is a 401, not a 500', async () => {
+    ({ env, db } = makeEnv());
+    d = await pair();
+    const res = await app.request(
+      '/device/heartbeat',
+      { method: 'POST', headers: { 'x-device-id': d.id, 'x-timestamp': String(clock.now()), 'x-nonce': 'n'.repeat(32), 'x-signature': 'AAAA=AAAAAAAAAAAAAAAA' }, body: '{}' },
+      env,
+    );
+    expect(res.status).toBe(401);
+  });
+});

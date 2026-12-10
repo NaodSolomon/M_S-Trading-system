@@ -3,7 +3,7 @@
 // an event that sat in the offline queue for hours is still accepted with its original occurredAt.
 import type { Context, Hono } from 'hono';
 import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
-import { normalizeReference } from '@mc/domain';
+import { normalizePayerHint, normalizeReference } from '@mc/domain';
 import { alertAdmins, audit, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -48,7 +48,12 @@ async function authenticate(c: C, body: string): Promise<{ id: string } | Respon
   const db = c.env.DB;
   const device = await db.prepare('SELECT id, status, public_key_spki FROM devices WHERE id = ?').bind(id).first<{ id: string; status: string; public_key_spki: string }>();
   if (!device || device.status !== 'active') return deny('unknown_or_revoked');
-  const raw = derToP1363(b64(sig));
+  let raw: Uint8Array<ArrayBuffer> | null = null;
+  try {
+    raw = derToP1363(b64(sig));
+  } catch {
+    // invalid base64 that the header regex allowed
+  }
   const canonical = `${c.req.method}\n${new URL(c.req.url).pathname}\n${ts}\n${nonce}\n${await sha256Hex(body)}`;
   const ok = raw && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await importDeviceKey(device.public_key_spki), raw, new TextEncoder().encode(canonical)));
   if (!ok) return deny('bad_signature');
@@ -96,7 +101,10 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
     return ack(r === 'duplicate' ? 'duplicate' : 'accepted');
   }
   if (ev.currency !== 'ETB') return ack('rejected', 'unsupported_currency');
-  if (await db.prepare('SELECT 1 FROM incoming_credits WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) return ack('duplicate');
+  if (await db.prepare('SELECT 1 FROM incoming_credits WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) {
+    await onCreditRecorded(env, ev.provider, ref); // idempotent; completes matching if a previous attempt died midway
+    return ack('duplicate');
+  }
   try {
     await db.batch([
       db
@@ -104,11 +112,12 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
           `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
            VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, ev.payerHint?.toUpperCase() ?? null, ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso()),
+        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, normalizePayerHint(ev.payerHint), ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso()),
       db.prepare('UPDATE devices SET last_credit_at = ? WHERE id = ?').bind(nowIso(), deviceId),
     ]);
-  } catch {
-    // Same provider reference already recorded (re-delivered SMS from another path, or manual statement entry).
+  } catch (e) {
+    // Only a genuine reference conflict is a duplicate; anything else must fail so the phone keeps and retries the event.
+    if (!(await db.prepare('SELECT 1 FROM incoming_credits WHERE provider = ? AND reference_norm = ?').bind(ev.provider, ref).first())) throw e;
     await db.batch([
       auditStmt(db, `device:${deviceId}`, 'credit_reference_duplicate', ev.eventId, { provider: ev.provider }),
       ...alertAdmins(db, env, `dupref:${ev.provider}:${ref}`, `A second ${ev.provider} credit with reference …${ref.slice(-4)} was received; the first record was kept. Verify in the merchant statement.`),

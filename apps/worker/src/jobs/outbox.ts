@@ -5,6 +5,7 @@ import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
 
 const MAX_ATTEMPTS = 5;
+const LEASE_MS = 5 * 60_000;
 
 const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<unknown>> = {
   issue_invite: (env, p) => issueInvite(env, p.entitlementId!),
@@ -30,6 +31,12 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
   let sent = 0;
   let failed = 0;
   for (const item of due.results) {
+    // Lease: overlapping runs (cron + waitUntil) must not both handle one row.
+    const lease = await db
+      .prepare(`UPDATE outbox SET next_attempt_at = ? WHERE id = ? AND status = 'pending' AND next_attempt_at <= ?`)
+      .bind(new Date(clock.now() + LEASE_MS).toISOString(), item.id, nowIso())
+      .run();
+    if (lease.meta.changes !== 1) continue;
     try {
       const handler = handlers[item.kind];
       if (!handler) throw new TelegramApiError(item.kind, 'unknown outbox kind', 0);
@@ -37,7 +44,11 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
       await db.prepare(`UPDATE outbox SET status = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?`).bind(result === 'skipped' ? 'skipped' : 'sent', item.id).run();
       sent++;
     } catch (e) {
-      if (e instanceof TelegramDisabledError) break; // nothing can be sent; leave queue intact
+      if (e instanceof TelegramDisabledError) {
+        // nothing can be sent; release the lease and leave the queue intact
+        await db.prepare('UPDATE outbox SET next_attempt_at = ? WHERE id = ?').bind(nowIso(), item.id).run();
+        break;
+      }
       failed++;
       const attempts = item.attempts + 1;
       const definite = e instanceof TelegramApiError;

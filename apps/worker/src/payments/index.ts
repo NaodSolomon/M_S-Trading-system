@@ -175,6 +175,7 @@ export async function rejectClaim(env: Env, actor: string, claimId: string, reas
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) is required.';
   const claim = await loadClaim(env.DB, claimId);
   if (!claim) return 'Claim not found.';
+  if (!['pending', 'review'].includes(claim.status)) return `Claim is ${claim.status}; nothing changed.`;
   const db = env.DB;
   const r = await db.batch([
     db
@@ -193,6 +194,8 @@ export async function rejectClaim(env: Env, actor: string, claimId: string, reas
 export async function recordRefund(env: Env, actor: string, enrollmentId: string, reason: string): Promise<string> {
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) is required.';
   const db = env.DB;
+  const enrollment = await db.prepare('SELECT status FROM enrollments WHERE id = ?').bind(enrollmentId).first<{ status: string }>();
+  if (enrollment?.status !== 'paid') return 'Enrollment not found or not paid; nothing changed.';
   const links = await db
     .prepare(`SELECT i.id, i.invite_link FROM invites i JOIN entitlements t ON t.id = i.entitlement_id WHERE t.enrollment_id = ? AND i.status = 'active'`)
     .bind(enrollmentId)
@@ -230,12 +233,14 @@ export async function reverseCredit(env: Env, actor: string, provider: string, r
   }
   if (credit.status === 'reversed') return 'duplicate';
   const wasAllocated = credit.status === 'allocated';
-  await db.batch([
-    db.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = ?`).bind(credit.id),
+  const r = await db.batch([
+    db.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = ? AND status = ?`).bind(credit.id, credit.status),
     auditStmt(db, actor, 'credit_reversed', credit.id, { wasAllocated }),
     ...(wasAllocated
       ? alertAdmins(db, env, `reversal:${credit.id}`, `ALLOCATED credit ${credit.id} (${provider}, ref …${referenceNorm.slice(-4)}) was REVERSED. Decide refund/removal manually; access was not changed automatically.`)
       : []),
   ]);
+  // shortcut: audit/alert rows of a lost race stay (harmless); the retry records the true prior status.
+  if (r[0]!.meta.changes !== 1) return reverseCredit(env, actor, provider, referenceNorm);
   return 'reversed';
 }

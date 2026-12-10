@@ -3,7 +3,7 @@
 import type { Context, Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { claimRequest, enrollRequest } from '@mc/contracts';
-import { extractReceiptHints, maskId, normalizeReference, priceFor } from '@mc/domain';
+import { extractReceiptHints, maskId, normalizePayerHint, normalizeReference, priceFor } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, timingSafeEqual, type Env } from '../core.ts';
 import { tryMatchClaim } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -157,7 +157,7 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_CLAIMS_PER_ENROLLMENT) return c.json({ error: 'too_many_claims' }, 429);
 
-    const payerHint = body.data.payerHint?.replace(/\s+/g, '').toUpperCase() || null;
+    const payerHint = normalizePayerHint(body.data.payerHint);
     const claimId = randomId('c_');
     try {
       await db.batch([
