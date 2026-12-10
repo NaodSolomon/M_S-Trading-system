@@ -4,7 +4,8 @@
 - Branch: `work/mc-overnight-001` (from `work/wo-00-decisions`)
 - Baseline SHA: `0a1eac0` (planning baseline). `a5c9ac2` tracks the two owner-provided docs unchanged.
 - Start: 2026-12-10 20:28 UTC (23:28 Addis Ababa)
-- Status: IN PROGRESS
+- Status: COMPLETE: **LOCAL SYNTHETIC AUTOMATION MVP** (not live, not production-ready)
+- End: 2026-12-11 ~00:30 Addis Ababa (≈21:30 UTC 10 Dec)
 
 ## Documents read
 README.md, SETUP.md, MASTER-PROMPT.md, PLAYBOOK.md, WO-00…WO-14, decisions/REGISTER.md, requirements/scope.md, requirements/client-questionnaire.md, reports/TEMPLATE.md.
@@ -105,3 +106,53 @@ Acceptance (synthetic):
 - Admin: `/report` preview (completed + partial window, recipient state), `/export` CSV to the requesting admin only, formula-injection safe, audited; non-admin denied: PASS
 - Receipt intake: page accepts JPEG/PNG ≤ 5 MB, decodes QR on-device (BarcodeDetector), image never uploaded; `/api/receipt-hints` caps text at 2000 chars; manual entry always available: PASS (server/unit). Real Android Chrome / iPhone Safari: NOT RUN. Tesseract OCR: deferred (I06).
 - Live delivery of a synthetic report to the creator's chat: NOT RUN (no authorized bot)
+
+### N5 — Integrated verification, review, handoff — DONE
+Changed: `scripts/smoke-local.mjs`, `package.json` (`smoke:local`), `eslint.config.js`, review fixes in `apps/worker/src/{device,jobs,payments,enrollment}`, `packages/domain`, `tests/e2e/device-reconciliation.test.ts`, `docs/runbooks/{monday-acceptance,operations}.md`, `README.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Full verify (working tree) | `npm run verify` | PASS, exit 0: secrets 107 files; lint; typecheck; 5 files / 87 tests; worker dry-run bundle |
+| Clean clone | `git clone` → `npm ci` → `npm run verify` → `npm run db:migrate:local` | PASS (first attempt found a lint failure in the new smoke script, fixed in `36a1304`; re-verified exit 0) |
+| Dependency audit | `npm audit` | 0 vulnerabilities |
+| Real runtime smoke | `wrangler dev --local` (workerd + local D1, mock Telegram) + `npm run smoke:local` | PASS 19/19, run twice (before and after review fixes). Covers health, CSP page, referral price, pairing single-use, signed credit, nonce replay, duplicate event, review path, admin approval through real D1 batch + trigger, concurrent approvals → 1 allocation, immutable price trigger, invite via outbox, forwarded link declined/owner admitted, scheduled handler, no raw SMS. Report rows matched 0 expected (no window had completed at run time); populated windows are covered only by Vitest. |
+| Kotlin parser | `gradle :parser:test` | PASS 5/5 (N3) |
+| Android APK | — | BLOCKED (no SDK) |
+| Tracked secret files | `git ls-files` scan for .dev.vars/.env/keystores | none |
+
+Independent read-only review (one agent, no edits): no critical/high. Fixed: M1 outbox lease against overlapping runs; M2 non-conflict DB error during credit ingest was acked `duplicate` (event would be dropped by phone), now fails so phone retries; M3 cron re-matches pending claims that have a credit; L4 reversal race; L5 reject/refund no longer notify/audit when nothing changed; L6 shared payer-hint normalization; L8 malformed signature → 401. Regression tests: 5 of 6 fail without the fix; M1's test cannot reproduce the race in the SQLite shim (guard only). Deferred: L7 (reversal for not-yet-recorded reference is alerted but not remembered).
+
+## Final summary
+- Baseline `0a1eac0` → final branch `work/mc-overnight-001` (final SHA in the owner handoff message). Commits: `a5c9ac2`, `1db69d3`, `1945621`, `831911a`, `13f82b9`, `1fd87ff`, `36a1304`, `370d437`, plus the closing docs commit.
+- Classification: **LOCAL SYNTHETIC AUTOMATION MVP**. Manual-review enrollment → access works end to end locally. Automated matching works with synthetic data only and is disabled by default.
+
+### Local demo
+See README "Local commands". Admin commands are exercised via the webhook in tests and the smoke script; with `TELEGRAM_MODE=mock`, replies are recorded in-process, not sent.
+
+### PASS / FAIL / BLOCKED / NOT RUN matrix
+| Area | Status |
+|---|---|
+| Schema invariants, pricing, attribution, identity binding | PASS (synthetic) |
+| Manual review + audit + admin authz | PASS (synthetic) |
+| Identity-bound join links | PASS (mock Telegram); real chat NOT RUN |
+| Device auth + sync + idempotency | PASS (synthetic); real phone NOT RUN |
+| Automated matching | PASS (synthetic); production BLOCKED (D02–D05), flags off |
+| Affiliate reports | PASS (synthetic, mock send); live delivery NOT RUN |
+| Receipt intake (QR on device, manual entry) | server/unit PASS; real Android Chrome / iPhone Safari NOT RUN; OCR deferred |
+| Android APK build / install / RECEIVE_SMS | BLOCKED (no SDK) / NOT RUN |
+| Real CBE / Telebirr paired evidence | NOT RUN, BLOCKED |
+| Production deploy | BLOCKED (D10), not attempted |
+
+### Production gate status (all closed by default)
+`PAYMENT_FLOW_ENABLED=false` (D01 BLOCKED) · `AUTO_MATCH_CBE/TELEBIRR=false` (D02/D03/D05) · production template allowlist empty (D04) · `TELEGRAM_MODE=disabled` · synthetic events and templates refused in production · no deploy script, no account id.
+
+### Open issues by priority
+1. **P0 external:** D01 payment architecture decision; D04 real device + SDK to build the APK; D02/D03 paired samples; D05 reviewer/payer binding; D07 bot/chat/admin IDs; D08 creator ID/code/schedule.
+2. **P1:** Android app sources compile-unverified (SDK missing); first build may need small fixes. Versions pinned: AGP 8.10.1, Kotlin 2.1.21, WorkManager 2.10.1.
+3. **P2:** L7 reversal tombstone; Tesseract OCR deferred; prettier/format check not set up; no per-device rate limit beyond 50 events/request.
+
+### Next owner actions
+1. Mount G: (or install the Android SDK) and run `./gradlew :app:assembleSyntheticDebug`. Test on an emulator per `apps/android-receiver/README.md`.
+2. Obtain decisions D01/D05 and the paired samples. Complete `docs/evidence/device-feasibility-checklist.md` on the merchant phone.
+3. Provide test bot, test chat, admin and creator IDs; follow `docs/runbooks/monday-acceptance.md`.
+4. Review and merge the branch yourself (agent did not push or merge).
