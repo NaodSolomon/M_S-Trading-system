@@ -1,0 +1,17 @@
+[
+  {
+    "_note": "SYNTHETIC. Invented layout, not derived from real CBE evidence (Q12 outstanding).",
+    "text": "Commercial Bank of Ethiopia\nTransfer successful\nAmount: ETB 3,300.00\nTransaction ID: FT00A1234567\nTo: ****1234",
+    "expect": { "provider": "cbe", "reference": "FT00A1234567", "amountMinor": 330000 }
+  },
+  {
+    "_note": "SYNTHETIC. Invented layout, not derived from real Telebirr evidence (Q20 outstanding).",
+    "text": "telebirr\nYou have paid 3,000.00 Birr\nTransaction Number: 0CK7ABC123",
+    "expect": { "provider": "telebirr", "reference": "0CK7ABC123", "amountMinor": 300000 }
+  },
+  {
+    "_note": "SYNTHETIC. Unreadable / manipulated text gives no hints.",
+    "text": "blurry ### 3,3O0 Bırr ref: ???",
+    "expect": {}
+  }
+]

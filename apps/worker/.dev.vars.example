@@ -1,0 +1,10 @@
+# Copy to apps/worker/.dev.vars for local demo only. Synthetic values; never real tokens.
+TELEGRAM_MODE=mock
+TELEGRAM_BOT_TOKEN=123456:LOCAL-FAKE-TOKEN-NOT-REAL
+TELEGRAM_WEBHOOK_SECRET=local-webhook-secret
+MASTERCLASS_CHAT_ID=-1000000000001
+ADMIN_TELEGRAM_IDS=9000001
+RECEIVING_ACCOUNTS=cbe:1234,telebirr:5678
+ALLOWED_TEMPLATES=synthetic-cbe-v1,synthetic-telebirr-v1
+ALLOW_SYNTHETIC_EVENTS=true
+PAYMENT_FLOW_ENABLED=true

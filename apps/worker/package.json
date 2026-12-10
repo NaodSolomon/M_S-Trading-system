@@ -1,0 +1,17 @@
+{
+  "name": "@mc/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:seed:local": "wrangler d1 execute DB --local --file seed/local.sql"
+  },
+  "dependencies": {
+    "hono": "5.0.1",
+    "zod": "4.6.6",
+    "@mc/domain": "*",
+    "@mc/contracts": "*"
+  }
+}

@@ -1,0 +1,20 @@
+// Local-first config. No account_id, no routes: `wrangler deploy` is never run by any npm script.
+// Production deployment needs owner approval (WO-13) and secrets via `wrangler secret put`.
+{
+  "name": "masterclass-enrollment",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "masterclass-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["*/5 * * * *", "0 3,9,15,21 * * *"] },
+  "vars": {
+    "ENVIRONMENT": "local",
+    "PAYMENT_FLOW_ENABLED": "false",
+    "AUTO_MATCH_CBE_ENABLED": "false",
+    "AUTO_MATCH_TELEBIRR_ENABLED": "false",
+    "TELEGRAM_MODE": "disabled"
+  }
+}

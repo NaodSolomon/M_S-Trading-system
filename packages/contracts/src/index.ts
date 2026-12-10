@@ -1,0 +1,83 @@
+// Wire contracts for every trust boundary. Strict objects: unknown keys are rejected.
+import { z } from 'zod';
+
+const provider = z.enum(['cbe', 'telebirr']);
+const isoUtc = z.iso.datetime({ offset: false });
+const minor = z.number().int().positive().max(100_000_000);
+
+// ---- Android receiver -> Worker ----
+export const devicePairRequest = z.strictObject({
+  code: z.string().regex(/^[A-Z0-9]{8}$/),
+  publicKeySpki: z.string().regex(/^[A-Za-z0-9+/=]{80,400}$/),
+  label: z.string().min(1).max(60),
+});
+
+export const deviceCreditEvent = z.strictObject({
+  eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  type: z.literal('credit'),
+  provider,
+  reference: z.string().min(6).max(40),
+  amountMinor: minor,
+  currency: z.string().length(3),
+  accountRef: z.string().regex(/^[0-9]{2,6}$/).nullable(),
+  payerHint: z.string().max(40).nullable(),
+  templateId: z.string().max(40),
+  synthetic: z.boolean(),
+  occurredAt: isoUtc,
+});
+
+export const deviceReversalEvent = z.strictObject({
+  eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  type: z.literal('reversal'),
+  provider,
+  reference: z.string().min(6).max(40),
+  templateId: z.string().max(40),
+  synthetic: z.boolean(),
+  occurredAt: isoUtc,
+});
+
+// A message from an allowlisted sender that no parser understood. Content is NOT sent.
+export const deviceUnparsedEvent = z.strictObject({
+  eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  type: z.literal('unparsed'),
+  provider,
+  occurredAt: isoUtc,
+});
+
+export const deviceEventsRequest = z.strictObject({
+  events: z.array(z.discriminatedUnion('type', [deviceCreditEvent, deviceReversalEvent, deviceUnparsedEvent])).min(1).max(50),
+});
+export type DeviceEvent = z.infer<typeof deviceEventsRequest>['events'][number];
+
+export const deviceHeartbeat = z.strictObject({
+  smsPermission: z.boolean(),
+  queueDepth: z.number().int().min(0).max(100_000),
+  appVersion: z.string().max(20),
+  lastSmsAt: isoUtc.nullable(),
+});
+
+export type EventAck = { eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string };
+
+// ---- Browser -> Worker ----
+// Telegram Login Widget payload; verified server-side with the bot token, never trusted as-is.
+export const telegramLogin = z.strictObject({
+  id: z.union([z.number().int().positive(), z.string().regex(/^[1-9][0-9]{0,19}$/)]),
+  first_name: z.string().max(128).optional(),
+  last_name: z.string().max(128).optional(),
+  username: z.string().max(64).optional(),
+  photo_url: z.string().max(512).optional(),
+  auth_date: z.number().int().positive(),
+  hash: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export const enrollRequest = z.strictObject({
+  telegram: telegramLogin,
+  ref: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/).optional(),
+});
+
+export const claimRequest = z.strictObject({
+  provider,
+  reference: z.string().min(6).max(40),
+  amountMinor: minor,
+  payerHint: z.string().max(40).optional(),
+});

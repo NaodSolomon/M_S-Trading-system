@@ -1,0 +1,34 @@
+{
+  "name": "masterclass-enrollment",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/worker",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13 <23",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "secrets:check": "node scripts/check-secrets.mjs",
+    "db:migrate:local": "npm run -w apps/worker db:migrate:local",
+    "dev": "npm run -w apps/worker dev",
+    "build": "npm run -w apps/worker build",
+    "verify": "npm run secrets:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "db:seed:local": "npm run -w apps/worker db:seed:local"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261209.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}
