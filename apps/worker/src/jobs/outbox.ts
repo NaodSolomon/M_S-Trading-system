@@ -1,0 +1,55 @@
+// Durable side effects (Telegram calls) with bounded retries. At-least-once, not exactly-once:
+// reports whose send outcome is unknown are marked 'ambiguous' and only re-sent by an admin.
+import { alertAdmins, clock, config, nowIso, type Env } from '../core.ts';
+import { issueInvite } from '../access/index.ts';
+import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
+
+const MAX_ATTEMPTS = 5;
+
+const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<unknown>> = {
+  issue_invite: (env, p) => issueInvite(env, p.entitlementId!),
+  revoke_link: (env, p) => telegram(env)('revokeChatInviteLink', { chat_id: config(env).chatId, invite_link: p.inviteLink }),
+  notify: (env, p) => sendMessage(env, p.chatId!, p.text!),
+  report: (env, p) => sendMessage(env, p.chatId!, p.text!),
+  document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
+};
+
+interface OutboxRow {
+  id: string;
+  kind: string;
+  payload: string;
+  attempts: number;
+}
+
+export async function processOutbox(env: Env, limit = 25): Promise<{ sent: number; failed: number }> {
+  const db = env.DB;
+  const due = await db
+    .prepare(`SELECT id, kind, payload, attempts FROM outbox WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY created_at LIMIT ?`)
+    .bind(nowIso(), limit)
+    .all<OutboxRow>();
+  let sent = 0;
+  let failed = 0;
+  for (const item of due.results) {
+    try {
+      const handler = handlers[item.kind];
+      if (!handler) throw new TelegramApiError(item.kind, 'unknown outbox kind', 0);
+      const result = await handler(env, JSON.parse(item.payload));
+      await db.prepare(`UPDATE outbox SET status = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?`).bind(result === 'skipped' ? 'skipped' : 'sent', item.id).run();
+      sent++;
+    } catch (e) {
+      if (e instanceof TelegramDisabledError) break; // nothing can be sent; leave queue intact
+      failed++;
+      const attempts = item.attempts + 1;
+      const definite = e instanceof TelegramApiError;
+      const status = item.kind === 'report' && !definite ? 'ambiguous' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
+      const next = new Date(clock.now() + 2 ** attempts * 60_000).toISOString();
+      await db.batch([
+        db.prepare(`UPDATE outbox SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`).bind(status, attempts, next, String((e as Error).message).slice(0, 200), item.id),
+        ...(status !== 'pending' && item.kind !== 'notify'
+          ? alertAdmins(db, env, `outbox:${item.id}`, `Outbox ${item.kind} ${item.id} is ${status}: ${String((e as Error).message).slice(0, 100)}. /retry ${item.id} after checking.`)
+          : []),
+      ]);
+    }
+  }
+  return { sent, failed };
+}

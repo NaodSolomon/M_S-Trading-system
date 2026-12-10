@@ -1,7 +1,19 @@
 import { Hono } from 'hono';
 import type { Env } from './core.ts';
+import { mountEnrollment } from './enrollment/index.ts';
+import { mountWebhook } from './telegram/webhook.ts';
+import { runScheduled } from './jobs/scheduled.ts';
 
-const app = new Hono<{ Bindings: Env }>();
+export const app = new Hono<{ Bindings: Env }>();
 app.get('/health', (c) => c.json({ ok: true }));
+mountEnrollment(app);
+mountWebhook(app);
+app.onError((err, c) => {
+  console.error('unhandled', err.message); // message only: never log bodies, tokens or keys
+  return c.json({ error: 'internal_error' }, 500);
+});
 
-export default { fetch: app.fetch };
+export default {
+  fetch: app.fetch,
+  scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(runScheduled(env, event.cron)),
+} satisfies ExportedHandler<Env>;

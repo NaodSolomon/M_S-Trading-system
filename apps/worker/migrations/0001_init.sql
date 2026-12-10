@@ -40,6 +40,7 @@ CREATE TABLE enrollments (
     CHECK (status IN ('pending_payment', 'paid', 'cancelled', 'refunded')),
   web_key_hash TEXT NOT NULL UNIQUE, -- SHA-256 of the browser bearer key
   created_at TEXT NOT NULL,
+  refunded_at TEXT,
   UNIQUE (campaign_id, participant_id)
 );
 CREATE INDEX enrollments_affiliate_created ON enrollments (affiliate_id, created_at);

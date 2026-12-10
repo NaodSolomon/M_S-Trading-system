@@ -1,0 +1,241 @@
+// Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
+// trigger) is the final authority; this module only decides which allocations to attempt.
+import { evaluateMatch, type Provider } from '@mc/domain';
+import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
+
+interface ClaimRow {
+  id: string;
+  enrollment_id: string;
+  provider: Provider;
+  reference_norm: string;
+  amount_minor: number;
+  payer_hint: string | null;
+  status: string;
+  review_reason: string | null;
+  price_minor: number;
+  enrollment_status: string;
+  enrollment_created_at: string;
+  telegram_user_id: string;
+}
+
+const CLAIM_SQL = `SELECT p.*, e.price_minor, e.status AS enrollment_status, e.created_at AS enrollment_created_at, pa.telegram_user_id
+  FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id JOIN participants pa ON pa.id = e.participant_id WHERE p.id = ?`;
+
+export function loadClaim(db: D1Database, claimId: string) {
+  return db.prepare(CLAIM_SQL).bind(claimId).first<ClaimRow>();
+}
+
+export async function autoMatchEnabled(env: Env, provider: string) {
+  return config(env).autoMatchEnv[provider] === true && (await getSetting(env.DB, 'auto_match')) !== 'off';
+}
+
+/**
+ * Atomically: allocation (guarded by trigger) + credit allocated + claim approved + enrollment paid +
+ * entitlement + invite job + audit. Every follow-up statement is conditional on the allocation row,
+ * so a refused allocation changes nothing. Returns null if the allocation was not created.
+ */
+export async function allocate(
+  env: Env,
+  a: { claimId: string; creditId: string; method: 'auto' | 'manual'; actor: string; reason: string },
+  before: D1PreparedStatement[] = [],
+) {
+  const db = env.DB;
+  const allocationId = randomId('a_');
+  const entitlementId = randomId('t_');
+  const now = nowIso();
+  const has = 'EXISTS (SELECT 1 FROM allocations WHERE id = ?)';
+  const results = await db.batch([
+    ...before,
+    db
+      .prepare(
+        `INSERT INTO allocations (id, credit_id, claim_id, enrollment_id, method, actor, reason, created_at)
+         SELECT ?, ?, id, enrollment_id, ?, ?, ?, ? FROM payment_claims WHERE id = ?`,
+      )
+      .bind(allocationId, a.creditId, a.method, a.actor, a.reason, now, a.claimId),
+    db.prepare(`UPDATE incoming_credits SET status = 'allocated' WHERE id = ? AND ${has}`).bind(a.creditId, allocationId),
+    db
+      .prepare(`UPDATE payment_claims SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND ${has}`)
+      .bind(now, a.actor, a.claimId, allocationId),
+    db.prepare(`UPDATE enrollments SET status = 'paid' WHERE id = (SELECT enrollment_id FROM allocations WHERE id = ?)`).bind(allocationId),
+    db
+      .prepare(
+        `INSERT INTO entitlements (id, enrollment_id, participant_id, created_at)
+         SELECT ?, e.id, e.participant_id, ? FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ?`,
+      )
+      .bind(entitlementId, now, allocationId),
+    db
+      .prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) SELECT ?, 'issue_invite', ?, ?, ?, ? WHERE ${has}`)
+      .bind(randomId('o_'), `invite:${entitlementId}`, JSON.stringify({ entitlementId }), now, now, allocationId),
+    db
+      .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'payment_allocated', ?, ? WHERE ${has}`)
+      .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason: a.reason, allocationId }), allocationId),
+  ]);
+  return results[before.length]!.meta.changes === 1 ? { allocationId, entitlementId } : null;
+}
+
+async function markReview(env: Env, claimIds: string[], reasons: string[]) {
+  const db = env.DB;
+  const reason = reasons.join(',');
+  await db.batch([
+    ...claimIds.map((id) =>
+      db.prepare(`UPDATE payment_claims SET status = 'review', review_reason = ? WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, id),
+    ),
+    auditStmt(db, 'system', 'claim_review', claimIds.join(','), { reasons }),
+    ...alertAdmins(db, env, `review:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} need review: ${reason}. Use /claim <id>.`),
+  ]);
+}
+
+export type MatchOutcome = 'approved' | 'review' | 'awaiting_credit' | 'noop';
+
+/** Idempotent: safe to call from receipt-first and SMS-first paths, and on retries. */
+export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOutcome> {
+  const db = env.DB;
+  const claim = await loadClaim(db, claimId);
+  if (!claim || !['pending', 'review'].includes(claim.status) || claim.enrollment_status !== 'pending_payment') return 'noop';
+
+  const open = await db
+    .prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review')`)
+    .bind(claim.provider, claim.reference_norm)
+    .all<{ id: string }>();
+  if (open.results.length > 1) {
+    // Two registrants claim one reference: someone copied a receipt. Never auto-pick.
+    await markReview(env, open.results.map((r) => r.id), ['duplicate_claim_for_reference']);
+    return 'review';
+  }
+
+  const credit = await db
+    .prepare('SELECT * FROM incoming_credits WHERE provider = ? AND reference_norm = ?')
+    .bind(claim.provider, claim.reference_norm)
+    .first<Parameters<typeof evaluateMatch>[1] & { id: string }>();
+  if (!credit) return 'awaiting_credit';
+  if (claim.status === 'review') return 'review'; // already with a human
+
+  const cfg = config(env);
+  const decision = evaluateMatch(claim, credit, {
+    expectedAmountMinor: claim.price_minor,
+    enrollmentCreatedAt: claim.enrollment_created_at,
+    receivingAccounts: cfg.receivingAccounts,
+    allowedTemplates: cfg.allowedTemplates,
+    autoMatchEnabled: await autoMatchEnabled(env, claim.provider),
+    allowSynthetic: cfg.allowSynthetic,
+    windowHours: cfg.windowHours,
+    otherOpenClaimsForReference: 0,
+  });
+  if (decision.kind === 'auto') {
+    try {
+      if (await allocate(env, { claimId, creditId: credit.id, method: 'auto', actor: 'system', reason: 'exact_match_payer_bound' })) return 'approved';
+    } catch {
+      // Guard trigger / unique refused (race or changed state): fall through to review.
+    }
+    await markReview(env, [claimId], ['allocation_conflict']);
+    return 'review';
+  }
+  await markReview(env, [claimId], decision.reasons);
+  return 'review';
+}
+
+const REASON_MIN = 8;
+
+export async function approveWithCredit(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
+  if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the merchant evidence and payer check is required.';
+  const claim = await loadClaim(env.DB, claimId);
+  if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
+  const credit = await env.DB.prepare('SELECT id, status FROM incoming_credits WHERE provider = ? AND reference_norm = ?')
+    .bind(claim.provider, claim.reference_norm)
+    .first<{ id: string; status: string }>();
+  if (!credit) return 'No recorded credit with this provider+reference. Verify in the merchant statement, then use /approve_statement.';
+  try {
+    const r = await allocate(env, { claimId, creditId: credit.id, method: 'manual', actor, reason });
+    return r ? `Approved ${claimId}. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
+  } catch {
+    return 'Refused by allocation guard: credit already used/reversed, or amount/reference/provider differ from the order.';
+  }
+}
+
+/** Reviewer confirmed the credit in the authoritative merchant statement/app (device had no SMS). */
+export async function approveFromStatement(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
+  if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the statement entry and payer check is required.';
+  const claim = await loadClaim(env.DB, claimId);
+  if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
+  const creditId = randomId('k_');
+  const now = nowIso();
+  const insertCredit = env.DB.prepare(
+    `INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at, recorded_by)
+     VALUES (?, 'manual_statement', ?, ?, ?, 'ETB', ?, ?, ?)`,
+  ).bind(creditId, claim.provider, claim.reference_norm, claim.amount_minor, now, now, actor);
+  try {
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `statement: ${reason}` }, [insertCredit]);
+    return r ? `Approved ${claimId} from statement. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
+  } catch {
+    return 'Refused: a credit with this reference is already recorded (use /approve), or the amount differs from the order.';
+  }
+}
+
+export async function rejectClaim(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
+  if (reason.length < REASON_MIN) return 'A reason (8+ characters) is required.';
+  const claim = await loadClaim(env.DB, claimId);
+  if (!claim) return 'Claim not found.';
+  const db = env.DB;
+  const r = await db.batch([
+    db
+      .prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status IN ('pending', 'review')`)
+      .bind(reason, nowIso(), actor, claimId),
+    auditStmt(db, actor, 'claim_rejected', claimId, { reason }),
+    outboxStmt(db, 'notify', `rejected:${claimId}`, {
+      chatId: claim.telegram_user_id,
+      text: `Your enrollment payment reference could not be verified (${reason}). Please check the reference on the enrollment page or contact support.`,
+    }),
+  ]);
+  return r[0]!.meta.changes === 1 ? `Rejected ${claimId}.` : 'Claim was not open; nothing changed.';
+}
+
+/** Refund is executed outside the system (no automated refunds); this records it and revokes access. */
+export async function recordRefund(env: Env, actor: string, enrollmentId: string, reason: string): Promise<string> {
+  if (reason.length < REASON_MIN) return 'A reason (8+ characters) is required.';
+  const db = env.DB;
+  const links = await db
+    .prepare(`SELECT i.id, i.invite_link FROM invites i JOIN entitlements t ON t.id = i.entitlement_id WHERE t.enrollment_id = ? AND i.status = 'active'`)
+    .bind(enrollmentId)
+    .all<{ id: string; invite_link: string }>();
+  const r = await db.batch([
+    db.prepare(`UPDATE enrollments SET status = 'refunded', refunded_at = ? WHERE id = ? AND status = 'paid'`).bind(nowIso(), enrollmentId),
+    db.prepare(`UPDATE entitlements SET status = 'revoked' WHERE enrollment_id = ? AND EXISTS (SELECT 1 FROM enrollments WHERE id = ? AND status = 'refunded')`).bind(enrollmentId, enrollmentId),
+    db.prepare(`UPDATE invites SET status = 'revoked' WHERE status IN ('creating', 'active') AND entitlement_id IN (SELECT id FROM entitlements WHERE enrollment_id = ? AND status = 'revoked')`).bind(enrollmentId),
+    ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
+    auditStmt(db, actor, 'refund_recorded', enrollmentId, { reason }),
+  ]);
+  if (r[0]!.meta.changes !== 1) return 'Enrollment not found or not paid; nothing changed.';
+  return `Refund recorded for ${enrollmentId}; entitlement revoked, open invite links revoked. Removing an already-joined member is a manual chat-owner action (policy Q40).`;
+}
+
+/** SMS-first path: a new credit may complete claims that were waiting for it. */
+export async function onCreditRecorded(env: Env, provider: string, referenceNorm: string) {
+  const claims = await env.DB.prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status = 'pending'`)
+    .bind(provider, referenceNorm)
+    .all<{ id: string }>();
+  for (const c of claims.results) await tryMatchClaim(env, c.id);
+}
+
+export async function reverseCredit(env: Env, actor: string, provider: string, referenceNorm: string): Promise<'reversed' | 'duplicate' | 'unknown'> {
+  const db = env.DB;
+  const credit = await db.prepare('SELECT id, status FROM incoming_credits WHERE provider = ? AND reference_norm = ?')
+    .bind(provider, referenceNorm)
+    .first<{ id: string; status: string }>();
+  if (!credit) {
+    await db.batch([
+      auditStmt(db, actor, 'reversal_unknown_credit', `${provider}:${referenceNorm}`),
+      ...alertAdmins(db, env, `reversal-unknown:${provider}:${referenceNorm}`, `Reversal notice for unknown ${provider} reference ending ${referenceNorm.slice(-4)}. Check the merchant statement.`),
+    ]);
+    return 'unknown';
+  }
+  if (credit.status === 'reversed') return 'duplicate';
+  const wasAllocated = credit.status === 'allocated';
+  await db.batch([
+    db.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = ?`).bind(credit.id),
+    auditStmt(db, actor, 'credit_reversed', credit.id, { wasAllocated }),
+    ...(wasAllocated
+      ? alertAdmins(db, env, `reversal:${credit.id}`, `ALLOCATED credit ${credit.id} (${provider}, ref …${referenceNorm.slice(-4)}) was REVERSED. Decide refund/removal manually; access was not changed automatically.`)
+      : []),
+  ]);
+  return 'reversed';
+}

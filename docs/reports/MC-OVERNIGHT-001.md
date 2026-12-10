@@ -43,3 +43,22 @@ Pinned: hono 5.0.1, zod 4.6.6, wrangler 4.173.1, typescript 6.0.3, vitest 5.1.2,
 | Physical device / paired evidence | — | NOT RUN: checklist written; provider status BLOCKED |
 
 Acceptance: schema invariants (unique enrollment, immutable price/attribution, single allocation with exact-match trigger guard, provider-reference uniqueness, append-only audit, lossless Telegram IDs, no raw SMS/image columns) PASS (synthetic). Production provider status BLOCKED.
+
+### N2 — Local enrollment→access vertical slice — DONE (synthetic, mock Telegram)
+Changed: `apps/worker/src/{enrollment/index.ts,enrollment/page.ts,payments/index.ts,access/index.ts,admin/index.ts,telegram/webhook.ts,jobs/outbox.ts,jobs/scheduled.ts,index.ts}`, `migrations/0001_init.sql` (+`refunded_at`; never applied outside disposable local state), `tests/helpers/env.ts`, `tests/e2e/enrollment-access.test.ts`.
+
+| Check | Command | Result |
+|---|---|---|
+| All tests | `npx vitest run` | PASS: 3 files, 49 tests |
+| Typecheck / lint | `npm run typecheck`, `npm run lint` | PASS |
+
+Acceptance (all synthetic, mock Telegram transport, no real chat or payment):
+- Direct 330000 / referral 300000, first-touch frozen, direct user cannot switch to referral later: PASS
+- Unknown code, tampered/replayed/expired Telegram login, forged cookie: PASS
+- Wrong amount, malformed reference, second open claim, resubmission after rejection: PASS
+- Stolen receipt (two registrants, one reference) → both to review; concurrent approvals → exactly 1 allocation/entitlement/invite job: PASS
+- Exact-amount guard: referral claim cannot take a 3300 credit: PASS
+- Manual review requires reason; actor audited; non-admin and empty allowlist denied; `admin_denied` audited: PASS
+- Join link: `creates_join_request=true`, no `member_limit`; forwarded link declined; owner admitted; link revoked; reuse, expiry, refund, wrong chat declined; ambiguous approve retried safely; `USER_ALREADY_PARTICIPANT` treated as admitted; `/link` reissue owner-only: PASS
+- Pause/resume, payment-flow flag off → 503, webhook secret + update_id dedupe: PASS
+- Real Telegram test chat: NOT RUN (no authorized bot/chat; `TELEGRAM_MODE=disabled` by default)
