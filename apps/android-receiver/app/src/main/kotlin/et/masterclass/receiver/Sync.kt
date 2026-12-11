@@ -3,7 +3,7 @@ package et.masterclass.receiver
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.work.BackoffPolicy
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import et.masterclass.receiver.parser.Json
+import et.masterclass.receiver.parser.RetryPolicy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -53,33 +54,57 @@ object ServerApi {
     }
 }
 
-/** Drains the queue in batches; server acks (accepted/duplicate/rejected) are final, anything else retries. */
+/**
+ * Drains the queue in batches; server acks (accepted/duplicate/rejected) are final, anything else retries.
+ * Retries are scheduled here with a capped delay (RetryPolicy) instead of WorkManager backoff.
+ */
 class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val prefs = Prefs(applicationContext)
         val queue = EventQueue(applicationContext)
         if (prefs.deviceId == null) return Result.success()
-        return try {
-            while (true) {
-                val batch = queue.peek(50)
-                if (batch.isEmpty()) break
-                val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
-                // Each ack is {"eventId":"...","status":"..."}; every acked id leaves the queue.
-                val acked = Regex("\"eventId\":\"([A-Za-z0-9_-]+)\"").findAll(res).map { it.groupValues[1] }.toSet()
-                if (acked.isEmpty()) return Result.retry()
-                acked.forEach(queue::remove)
+        // The periodic heartbeat and the one-time chain are separate unique works; never drain in parallel.
+        synchronized(LOCK) {
+            Log.i(TAG, "attempt queue=${queue.size()} heartbeat=${inputData.getBoolean(HEARTBEAT, false)}")
+            return try {
+                while (true) {
+                    val batch = queue.peek(50)
+                    if (batch.isEmpty()) break
+                    val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
+                    // Each ack is {"eventId":"...","status":"..."}; every acked id leaves the queue.
+                    val acked = Regex("\"eventId\":\"([A-Za-z0-9_-]+)\"").findAll(res).map { it.groupValues[1] }.toSet()
+                    if (acked.isEmpty()) return retryLater(prefs, "Server did not acknowledge events; will retry")
+                    acked.forEach(queue::remove)
+                }
+                if (inputData.getBoolean(HEARTBEAT, false)) heartbeat(prefs, queue)
+                prefs.lastSyncAt = System.currentTimeMillis()
+                prefs.lastError = null
+                prefs.syncFailures = 0
+                Log.i(TAG, "ok")
+                Result.success()
+            } catch (e: HttpStatusException) {
+                if (e.code == 401 || e.code == 400) {
+                    prefs.lastError = if (e.code == 401) "Server refused this device (revoked or clock wrong). Re-pair." else "Server error ${e.code}"
+                    Log.i(TAG, "failed http=${e.code} (no retry)")
+                    Result.failure()
+                } else {
+                    retryLater(prefs, "Server error ${e.code}; will retry")
+                }
+            } catch (e: Exception) {
+                retryLater(prefs, "Offline or unreachable; will retry")
             }
-            if (inputData.getBoolean(HEARTBEAT, false)) heartbeat(prefs, queue)
-            prefs.lastSyncAt = System.currentTimeMillis()
-            prefs.lastError = null
-            Result.success()
-        } catch (e: HttpStatusException) {
-            prefs.lastError = if (e.code == 401) "Server refused this device (revoked or clock wrong). Re-pair." else "Server error ${e.code}"
-            if (e.code == 401 || e.code == 400) Result.failure() else Result.retry()
-        } catch (e: Exception) {
-            prefs.lastError = "Offline or unreachable; will retry"
-            Result.retry()
         }
+    }
+
+    /** Queues the next attempt (CONNECTED constraint still applies) and ends this run; the queue stays on disk. */
+    private fun retryLater(prefs: Prefs, error: String): Result {
+        prefs.lastError = error
+        val failures = prefs.syncFailures + 1
+        prefs.syncFailures = failures
+        val delay = RetryPolicy.delaySeconds(failures)
+        Log.i(TAG, "failed #$failures; next fast retry ${delay?.let { "in ${it}s" } ?: "none (periodic sync continues)"}")
+        if (delay != null) enqueue(applicationContext, delay)
+        return Result.success()
     }
 
     private fun heartbeat(prefs: Prefs, queue: EventQueue) {
@@ -91,10 +116,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
 
     companion object {
         private const val HEARTBEAT = "heartbeat"
+        private const val TAG = "McSync"
+        private val LOCK = Any()
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        fun enqueue(context: Context) {
-            val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        /** One chain ("sync"): a new SMS or "Sync now" runs after any pending attempt, at most 60 s later. */
+        fun enqueue(context: Context, delaySeconds: Long = 0) {
+            val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInitialDelay(delaySeconds, TimeUnit.SECONDS).build()
             WorkManager.getInstance(context).enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 

@@ -48,6 +48,7 @@ class Prefs(context: Context) {
     var lastSyncAt: Long get() = sp.getLong("lastSync", 0); set(v) = sp.edit().putLong("lastSync", v).apply()
     var lastError: String? get() = sp.getString("lastError", null); set(v) = sp.edit().putString("lastError", v).apply()
     var dropped: Int get() = sp.getInt("dropped", 0); set(v) = sp.edit().putInt("dropped", v).apply()
+    var syncFailures: Int get() = sp.getInt("syncFailures", 0); set(v) = sp.edit().putInt("syncFailures", v).apply()
 }
 
 /** Device signing identity: P-256 key generated inside Android Keystore; the private key is not exportable. */
