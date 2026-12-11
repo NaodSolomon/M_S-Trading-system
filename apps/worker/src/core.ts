@@ -16,6 +16,8 @@ export interface Env {
   AUTO_MATCH_CBE_ENABLED?: string;
   AUTO_MATCH_TELEBIRR_ENABLED?: string;
   PAYMENT_WINDOW_HOURS?: string;
+  PUBLIC_BASE_URL?: string; // enrollment page origin shown by the bot (https in production)
+  SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
 }
 
 const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);

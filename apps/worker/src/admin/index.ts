@@ -1,6 +1,6 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { csvCell, formatAddis, maskId } from '@mc/domain';
-import { audit, clock, config, getCampaign, getSetting, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { audit, auditStmt, clock, config, getCampaign, getSetting, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
 import { approveFromStatement, approveWithCredit, loadClaim, recordRefund, rejectClaim } from '../payments/index.ts';
@@ -23,8 +23,83 @@ export const commands: Record<string, Command> = {
       '/reject <claimId> <reason>   /refund <enrollmentId> <reason>',
       '/pause  /resume  /automatch on|off',
       '/devices  /paircode  /revoke_device <id>',
-      '/report  /retry <outboxId>  /export',
+      '/participant <telegramUserId|participantId>  /enrollment <enrollmentId>',
+      '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
+      '/health  /report  /retry <outboxId>  /export',
     ].join('\n');
+  },
+
+  async health(env) {
+    const db = env.DB;
+    const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
+    const max = async (sql: string) => (await db.prepare(sql).first<{ v: string | null }>())?.v ?? null;
+    const cfg = config(env);
+    const staleBefore = new Date(clock.now() - 30 * 60_000).toISOString();
+    return [
+      'Database: OK',
+      `Telegram mode: ${env.TELEGRAM_MODE ?? 'disabled'}; last update received ${when(await max('SELECT max(received_at) v FROM telegram_updates'))}`,
+      `Payment flow: ${cfg.paymentFlow ? 'ON' : 'OFF'}; synthetic events ${cfg.allowSynthetic ? 'ALLOWED (test only)' : 'refused'}`,
+      `Outbox: pending ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}, failed ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}, ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
+      `Devices: active ${await one(`SELECT count(*) n FROM devices WHERE status = 'active'`)}, no contact for 30+ min ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(staleBefore).first<{ n: number }>())?.n ?? 0}`,
+      `Last credit recorded ${when(await max('SELECT max(received_at) v FROM incoming_credits'))}`,
+    ].join('\n');
+  },
+
+  async participant(env, _actor, [key]) {
+    if (!key) return 'Usage: /participant <telegramUserId|participantId>';
+    const rows = await env.DB.prepare(
+      `SELECT p.id, p.telegram_user_id, p.display_name, p.created_at, e.id AS eid, e.status, e.price_minor, e.affiliate_id
+       FROM participants p LEFT JOIN enrollments e ON e.participant_id = p.id WHERE p.telegram_user_id = ? OR p.id = ?`,
+    )
+      .bind(key, key)
+      .all<{ id: string; telegram_user_id: string; display_name: string | null; created_at: string; eid: string | null; status: string | null; price_minor: number | null; affiliate_id: string | null }>();
+    const p = rows.results[0];
+    if (!p) return 'No participant found.';
+    return [
+      `Participant ${p.id}: Telegram ${p.telegram_user_id}, "${p.display_name ?? '-'}", since ${when(p.created_at)}`,
+      ...rows.results.map((r) => (r.eid ? `Enrollment ${r.eid} [${r.status}] ${birr(r.price_minor ?? 0)} ${r.affiliate_id ? 'referral' : 'direct'}` : 'No enrollment.')),
+    ].join('\n');
+  },
+
+  async enrollment(env, _actor, [id]) {
+    const db = env.DB;
+    const e = id
+      ? await db
+          .prepare(
+            `SELECT e.id, e.status, e.price_minor, e.created_at, a.code AS ref, p.telegram_user_id, p.display_name, t.status AS entitlement,
+                    (SELECT count(*) FROM invites i WHERE i.entitlement_id = t.id) AS invites,
+                    (SELECT status FROM invites i WHERE i.entitlement_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_invite,
+                    EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined
+             FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN affiliates a ON a.id = e.affiliate_id
+             LEFT JOIN entitlements t ON t.enrollment_id = e.id WHERE e.id = ?`,
+          )
+          .bind(id)
+          .first<{ id: string; status: string; price_minor: number; created_at: string; ref: string | null; telegram_user_id: string; display_name: string | null; entitlement: string | null; invites: number; last_invite: string | null; joined: number }>()
+      : null;
+    if (!e) return 'Usage: /enrollment <enrollmentId>';
+    const claims = await db.prepare('SELECT id, provider, reference_norm, amount_minor, status FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at').bind(e.id).all<{ id: string; provider: string; reference_norm: string; amount_minor: number; status: string }>();
+    return [
+      `Enrollment ${e.id} [${e.status}] ${birr(e.price_minor)} ${e.ref ? `referral ${e.ref}` : 'direct'}, created ${when(e.created_at)}`,
+      `Participant: Telegram ${e.telegram_user_id} "${e.display_name ?? '-'}"`,
+      ...(claims.results.length ? claims.results.map((c) => `Claim ${c.id} ${c.provider} ref ${maskId(c.reference_norm)} ${birr(c.amount_minor)} [${c.status}]`) : ['No payment claims.']),
+      `Access: entitlement ${e.entitlement ?? 'none'}; invites ${e.invites} (latest ${e.last_invite ?? '-'}); joined ${e.joined ? 'yes' : 'no'}`,
+    ].join('\n');
+  },
+
+  async revoke_access(env, actor, [id, ...reasonWords]) {
+    const reason = reasonWords.join(' ');
+    if (!id || reason.length < 8) return 'Usage: /revoke_access <enrollmentId> <reason, 8+ characters>';
+    const db = env.DB;
+    const ent = await db.prepare(`SELECT id FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(id).first<{ id: string }>();
+    if (!ent) return 'No active access for that enrollment; nothing changed.';
+    const links = await db.prepare(`SELECT id, invite_link FROM invites WHERE entitlement_id = ? AND status = 'active'`).bind(ent.id).all<{ id: string; invite_link: string }>();
+    await db.batch([
+      db.prepare(`UPDATE entitlements SET status = 'revoked' WHERE id = ? AND status = 'active'`).bind(ent.id),
+      db.prepare(`UPDATE invites SET status = 'revoked' WHERE entitlement_id = ? AND status IN ('creating', 'active')`).bind(ent.id),
+      ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
+      auditStmt(db, actor, 'access_revoked', id, { reason }),
+    ]);
+    return `Access revoked for ${id}: pending join requests will be declined and open invite links revoked. Payment records are unchanged. Removing an already-joined member is a manual chat-owner action (policy Q40).`;
   },
 
   async stats(env) {
