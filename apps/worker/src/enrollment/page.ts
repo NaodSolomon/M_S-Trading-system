@@ -2,15 +2,18 @@
 // code is decoded locally (BarcodeDetector) and only its text is used to suggest field values.
 export const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Masterclass enrollment</title>
+<title>M_S Trading · Masterclass enrollment</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:1rem;color:#1b1b1b}
 fieldset{border:1px solid #ccc;border-radius:8px;margin:1rem 0;padding:1rem}
 label{display:block;margin:.6rem 0 .2rem;font-weight:600}
 input,select,button{font:inherit;padding:.55rem;width:100%;box-sizing:border-box}
 button{margin-top:1rem;cursor:pointer}
+header{display:flex;align-items:center;gap:.75rem;margin:.5rem 0 1rem}header img{width:72px;height:72px}header strong{font-size:1.1rem;letter-spacing:.02em}
 .note{font-size:.9rem;color:#555}.err{color:#a40000}.ok{color:#0a6b2d}
 </style></head><body>
+<header><img src="/brand/logo.png" alt="M_S Trading logo" width="72" height="72"><strong>M_S Trading</strong></header>
 <h1 id="title">Masterclass enrollment</h1>
 <p id="prices" class="note"></p>
 <div id="closed" hidden><p><strong>Enrollment is not open.</strong></p></div>

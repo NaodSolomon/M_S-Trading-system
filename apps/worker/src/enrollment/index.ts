@@ -8,6 +8,11 @@ import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, tim
 import { tryMatchClaim } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { PAGE, PAGE_CSP } from './page.ts';
+import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
+
+const png = (b64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+const LOGO = png(LOGO_PNG_B64);
+const FAVICON = png(FAVICON_PNG_B64);
 
 const LOGIN_MAX_AGE_S = 600;
 const MAX_CLAIMS_PER_ENROLLMENT = 5;
@@ -73,6 +78,10 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     c.header('x-frame-options', 'DENY');
     return c.html(PAGE);
   });
+
+  const image = (bytes: Uint8Array<ArrayBuffer>) => () => new Response(bytes, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
+  app.get('/brand/logo.png', image(LOGO));
+  app.get('/favicon.png', image(FAVICON));
 
   app.get('/api/config', async (c) => {
     const camp = await getCampaign(c.env.DB);

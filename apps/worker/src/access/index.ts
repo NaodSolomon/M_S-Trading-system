@@ -65,7 +65,7 @@ export async function issueInvite(env: Env, entitlementId: string): Promise<'sen
   }
   await tg('sendMessage', {
     chat_id: ent.telegram_user_id,
-    text: `Your enrollment is confirmed. Tap the link and press "Request to join"; it works only for this Telegram account and expires ${inv.expires_at.slice(0, 16).replace('T', ' ')} UTC:\n${inv.invite_link}`,
+    text: `M_S Trading: your enrollment is confirmed. Tap the link and press "Request to join"; it works only for this Telegram account and expires ${inv.expires_at.slice(0, 16).replace('T', ' ')} UTC:\n${inv.invite_link}`,
     link_preview_options: { is_disabled: true },
   });
   return 'sent';
