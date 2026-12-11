@@ -5,7 +5,7 @@ SENDER: SYN-CBE
 SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.00 from ****9876. Ref FT00A1234567.
 ---
 EXPECT: credit telebirr 0CK7ABC123 300000 5678 1111 synthetic-telebirr-v1
-SENDER: syn-telebirr
+SENDER: syntelebirr
 SYNTHETIC telebirr: You received ETB 3,000.00 from ****1111 to wallet ****5678. Transaction ID 0CK7ABC123.
 ---
 EXPECT: reversal cbe FT00A1234567 synthetic-cbe-reversal-v1
@@ -29,9 +29,13 @@ SENDER: FRIEND
 See you at 6 pm?
 ---
 EXPECT: unparsed telebirr
-SENDER: SYN-TELEBIRR
+SENDER: SYNTELEBIRR
 SYNTHETIC telebirr: Your monthly statement is ready.
 ---
 EXPECT: unparsed cbe
 SENDER: SYN-CBE
 SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.50x from ****9876. Ref FT00A1234567.
+---
+EXPECT: ignored
+SENDER: SYN-TELEBIRR
+SYNTHETIC telebirr: You received ETB 3,000.00 from ****1111 to wallet ****5678. Transaction ID 0CK7ABC123.

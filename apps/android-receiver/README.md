@@ -6,7 +6,7 @@ credit templates, queues parsed fields encrypted on the device, and syncs signed
 - `parser/`: pure Kotlin/JVM parsing and event mapping. `./gradlew :parser:test --configure-on-demand` (no Android SDK needed).
 - `app/`: Android app. Flavors:
   - `production`: **empty template allowlist** until real paired CBE/Telebirr evidence exists (D02–D04).
-  - `synthetic`: invented `SYN-CBE` / `SYN-TELEBIRR` templates for emulator testing; events flagged `synthetic=true` and refused by a production server.
+  - `synthetic`: invented `SYN-CBE` / `SYNTELEBIRR` templates for emulator testing; events flagged `synthetic=true` and refused by a production server.
 
 Build (needs Android SDK 35 + JDK 17; set `sdk.dir` in `local.properties` or `ANDROID_HOME`):
 ```

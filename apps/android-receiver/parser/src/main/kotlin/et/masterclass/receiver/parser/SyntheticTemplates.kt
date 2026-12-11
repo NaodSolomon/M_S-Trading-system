@@ -24,7 +24,7 @@ object SyntheticTemplates {
         Template(
             id = "synthetic-telebirr-v1",
             provider = Provider.TELEBIRR,
-            senders = setOf("SYN-TELEBIRR"),
+            senders = setOf("SYNTELEBIRR"),
             kind = Kind.CREDIT,
             pattern = Regex("""(?i)^SYNTHETIC telebirr: You received ETB (?<amount>[\d,]+(?:\.\d{2})?) from \*+(?<payer>\d{4}) to wallet \*+(?<account>\d{4})\. Transaction ID (?<ref>[A-Z0-9]{6,32})\.$"""),
         ),
