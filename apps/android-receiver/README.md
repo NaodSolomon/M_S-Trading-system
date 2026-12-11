@@ -13,6 +13,10 @@ Build (needs Android SDK 35 + JDK 17; set `sdk.dir` in `local.properties` or `AN
 ./gradlew :app:assembleSyntheticDebug     # emulator test build
 ./gradlew :app:assembleProductionDebug    # device feasibility build (parses nothing until templates are added)
 ```
+Use the wrapper with your normal `GRADLE_USER_HOME` (it caches the checksum-verified 8.14.3 distribution). If the download fails behind a flaky network, retry later or place the verified `gradle-8.14.3-bin.zip` (SHA-256 in `gradle/wrapper/gradle-wrapper.properties`) yourself; never disable checksum or TLS validation.
+
+Sync recovery: after a failed upload the app retries at 10 s, 20 s, 40 s, then every 60 s for about an hour, then every 15 minutes (periodic sync). Measure on the emulator with `node scripts/android-recovery-test.mjs <backend|network|none> <seconds>` (backend mode needs `adb root`).
+
 Emulator test: run the Worker locally (`npm run dev`), pair with server URL `http://10.0.2.2:8787` (synthetic flavor only),
 then `adb emu sms send SYN-CBE "SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.00 from ****9876. Ref FT00A1234567."`
 

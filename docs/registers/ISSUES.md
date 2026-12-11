@@ -1,0 +1,13 @@
+# Issue register
+
+Created in MC-INTEGRATION-003 (no issue register existed in the repository before). Newest first. Status: OPEN, FIXED (verified as stated), BLOCKED (waiting on someone else), DEFERRED.
+
+| ID | Title | Severity | Status | Where fixed / evidence | Notes |
+|---|---|---|---|---|---|
+| MC-BRAND-001 | Supplied logo is an Adobe Stock watermarked preview | Release blocker | OPEN (owner) | `assets/branding/M_S-Trading-Logo.PNG` shows "AdobeStock" watermark marks | Integrated as supplied for local testing only. Needs a licensed, watermark-free original before any public use (website, launcher icon, bot profile). The watermark was not removed. Re-run `assets/branding/make-derivatives.ps1` after replacing the file. |
+| MC-TG-001 | Bridge retried forever when the Worker was down (successful poll reset the failure counter) | Medium | FIXED | `scripts/telegram-bridge.mjs`; `tests/integration/telegram-bridge.test.ts` (fails without the fix: timeout) | Found by the new bridge test before any live use. |
+| MC-ENV-002 | Running mock Worker (8787) still uses the placeholder bot token | Low (local) | OPEN (owner) | Probe: placeholder-signed login 200, real-token-signed login 401 | The Worker was started before the real token was put in `.dev.vars`; Wrangler reads it only at start. Restart `npm run dev` to align. The smoke test against 8787 fails 6 checks for this reason only; it passes 19/19 on a fresh instance. |
+| MC-ENV-001 | Gradle wrapper "download failed" (WO-019) | Medium (build) | FIXED (environment) | `./gradlew` 8.14.3 builds parser tests and both APKs | Cause: MC-BUG-003 overrode `GRADLE_USER_HOME` with an empty scratch folder, forcing a fresh download that hit a transient network error. The configured cache `G:\Android\Gradle` already had the verified distribution (since 12/11 08:24). No repo change; checksum validation kept. |
+| MC-BUG-002 | Receiver status text hidden under the title bar | Medium | FIXED | `17f66ae`; `docs/evidence/mc-integration-003/before-ui.png`, `after-ui.png`, `after-ui-keyboard.png` | Edge-to-edge (targetSdk 35). Inset-padded ScrollView, NoActionBar theme. |
+| MC-BUG-001 | Slow automatic sync recovery after a backend outage | High | FIXED (emulator) | `19a0375`; `docs/evidence/mc-integration-003/recovery-runs.jsonl` | 299.6 s after backend recovery before the fix; 0.16–12.2 s after (3 runs), connectivity 0.7–2.5 s. Physical-device behaviour (Doze, OEM battery savers) not yet tested (AND-16). |
+| MC-BUG-003 | Synthetic Telebirr sender ID rejected by the emulator | P1 | FIXED | `51a5f3e`; `docs/reports/MC-BUG-003.md` | 11-character alphanumeric sender limit. |

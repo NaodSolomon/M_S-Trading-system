@@ -22,4 +22,6 @@ cd apps/android-receiver && ./gradlew :parser:test --configure-on-demand
 ```
 Feature flags fail closed: `PAYMENT_FLOW_ENABLED`, `AUTO_MATCH_CBE_ENABLED`, `AUTO_MATCH_TELEBIRR_ENABLED` default to false, and `TELEGRAM_MODE` defaults to `disabled`.
 
+Telegram: `npm run telegram:check` verifies the bot (read-only). Controlled live tests use a separate Worker (`npm run dev:live`, port 8788, own database) and the local polling bridge (`npm run telegram:bridge`); see the [Telegram local testing runbook](docs/runbooks/telegram-local-testing.md). Brand: M_S Trading ([assets/branding](assets/branding/brand-info.md)). Issues: [issue register](docs/registers/ISSUES.md); acceptance: [acceptance register](docs/registers/ACCEPTANCE.md).
+
 Planning documents: [SETUP.md](SETUP.md), [questionnaire](docs/requirements/client-questionnaire.md), [work orders](docs/work-orders/PLAYBOOK.md).

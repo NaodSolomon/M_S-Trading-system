@@ -1,6 +1,7 @@
 // Local smoke test against `wrangler dev` (real workerd + real local D1). SYNTHETIC data, mock Telegram.
 // Usage: (cd apps/worker && npx wrangler dev --local --ip 127.0.0.1 --port 8787 --test-scheduled)  then  node scripts/smoke-local.mjs
 // Requires apps/worker/.dev.vars copied from .dev.vars.example (fake values only).
+// Another instance: SMOKE_URL=http://127.0.0.1:8789 SMOKE_PERSIST=.wrangler/state-smoke (relative to apps/worker).
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ const check = (name, ok, extra = '') => {
 function d1(sql) {
   // No shell: the SQL is one argv entry. Wrangler's own JS entry point, run by this Node.
   const wrangler = join(import.meta.dirname, '..', 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-  const out = execFileSync(process.execPath, [wrangler, 'd1', 'execute', 'DB', '--local', '--json', '--command', sql], { cwd: workerDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = execFileSync(process.execPath, [wrangler, 'd1', 'execute', 'DB', '--local', ...(process.env.SMOKE_PERSIST ? ['--persist-to', process.env.SMOKE_PERSIST] : []), '--json', '--command', sql], { cwd: workerDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return JSON.parse(out.slice(out.indexOf('[')))[0].results;
 }
 
