@@ -20,7 +20,13 @@
     "build": "npm run -w apps/worker build",
     "verify": "npm run secrets:check && npm run lint && npm run typecheck && npm test && npm run build",
     "db:seed:local": "npm run -w apps/worker db:seed:local",
-    "smoke:local": "node scripts/smoke-local.mjs"
+    "smoke:local": "node scripts/smoke-local.mjs",
+    "dev:live": "npm run -w apps/worker dev:live",
+    "db:migrate:live": "npm run -w apps/worker db:migrate:live",
+    "db:seed:live": "npm run -w apps/worker db:seed:live",
+    "telegram:check": "node scripts/telegram-check.mjs",
+    "telegram:bridge": "node scripts/telegram-bridge.mjs",
+    "telegram:bridge:stop": "node scripts/telegram-bridge.mjs --stop"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",

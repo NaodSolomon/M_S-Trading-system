@@ -1,0 +1,15 @@
+# Controlled LIVE Telegram test overrides. Copy to apps/worker/.dev.vars.live (git-ignored) and fill in.
+# Loaded AFTER .dev.vars by `npm run dev:live`; the bot token and webhook secret stay in .dev.vars only.
+# Keep comments on their own lines.
+TELEGRAM_MODE=live
+TELEGRAM_BOT_USERNAME=mstrading01bot
+# Dedicated PRIVATE TEST group id (starts with -100). Never the real masterclass group.
+MASTERCLASS_CHAT_ID=
+# Owner/test admin Telegram user id(s), comma-separated.
+ADMIN_TELEGRAM_IDS=
+# Every Telegram account allowed to take part (admins + test participants). The bridge drops all others.
+TELEGRAM_TEST_USER_IDS=
+# Payment collection stays off; synthetic events only.
+PAYMENT_FLOW_ENABLED=false
+ALLOW_SYNTHETIC_EVENTS=true
+PUBLIC_BASE_URL=http://127.0.0.1:8788

@@ -9,5 +9,5 @@ export default tseslint.config(
     languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly' } },
     rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
   },
-  { files: ['scripts/**'], languageOptions: { globals: { fetch: 'readonly', Buffer: 'readonly', setTimeout: 'readonly' } } },
+  { files: ['scripts/**'], languageOptions: { globals: { fetch: 'readonly', Buffer: 'readonly', setTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly', AbortController: 'readonly' } } },
 );
