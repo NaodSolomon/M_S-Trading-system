@@ -8,7 +8,7 @@ beforeEach(() => {
   db = createD1();
   migrate(db);
   seed(db);
-  sql(`INSERT INTO participants VALUES ('p1', '7000000001', 'A', '2026-12-11T00:00:00Z'), ('p2', '7000000002', 'B', '2026-12-11T00:00:00Z');
+  sql(`INSERT INTO participants (id, telegram_user_id, display_name, created_at) VALUES ('p1', '7000000001', 'A', '2026-12-11T00:00:00Z'), ('p2', '7000000002', 'B', '2026-12-11T00:00:00Z');
        INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at)
        VALUES ('e1', 'mc1', 'p1', NULL, 330000, 'ETB', 'k1', '2026-12-11T00:00:00Z'),
               ('e2', 'mc1', 'p2', 'aff1', 300000, 'ETB', 'k2', '2026-12-11T00:00:00Z');
@@ -48,9 +48,9 @@ describe('schema invariants', () => {
   });
 
   it('telegram ids stored losslessly as digit strings', () => {
-    sql(`INSERT INTO participants VALUES ('p9', '9007199254740993', NULL, 'x')`);
+    sql(`INSERT INTO participants (id, telegram_user_id, display_name, created_at) VALUES ('p9', '9007199254740993', NULL, 'x')`);
     expect(db.raw.prepare(`SELECT telegram_user_id FROM participants WHERE id = 'p9'`).get()).toEqual({ telegram_user_id: '9007199254740993' });
-    expect(() => sql(`INSERT INTO participants VALUES ('p8', '12a', NULL, 'x')`)).toThrow(/CHECK/);
+    expect(() => sql(`INSERT INTO participants (id, telegram_user_id, display_name, created_at) VALUES ('p8', '12a', NULL, 'x')`)).toThrow(/CHECK/);
   });
 
   it('one credit allocates at most once, and only on exact match', () => {

@@ -1,0 +1,252 @@
+// Daily Influencer 1 email report (WO-047/048/049). Influencer 2 never gets one (DB CHECK + no code path).
+// Stages: calculate -> immutable snapshot row (one per campaign/influencer/Addis day) -> delivery queue on the
+// same row -> transport -> acknowledgement. Bounded retries; an unknown outcome is 'ambiguous' and only an
+// admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'.
+import { addisDate, lastCompletedReportDay, rate } from '@mc/domain';
+import { alertAdmins, clock, config, getCampaign, nowIso, randomId, type Env } from '../core.ts';
+import { computeAnalytics, loadDataset, type Dataset } from '../analytics/index.ts';
+
+const DAY_MS = 86400_000;
+const MAX_ATTEMPTS = 5;
+const LEASE_MS = 5 * 60_000;
+const CATCH_UP_DAYS = 7; // missed cron days are generated late, at most this far back
+const STALE_DELIVERY_MS = 7 * DAY_MS;
+const BRAND = 'M_S Trading';
+
+export interface ReportSnapshot {
+  influencerName: string;
+  campaignName: string;
+  periodStartDate: string; // Addis calendar date covered
+  generatedAt: string;
+  link: { period: Block; toDate: ToDate };
+  selfReported: { period: Block; toDate: ToDate };
+}
+interface Block {
+  newUsers: number;
+  registrationStarted: number;
+  registrationCompleted: number;
+  verifiedPayments: number;
+  pendingConfirmations: number; // open claims at generation time
+  admissions: number;
+  verifiedRevenueMinor: number;
+  registrationRate: number | null; // of users first seen that day
+  paymentRate: number | null;
+}
+interface ToDate {
+  users: number;
+  verifiedPayments: number;
+  verifiedRevenueMinor: number;
+  paymentRate: number | null;
+}
+
+/** Only aggregate counts of Influencer 1's own customers: no names, IDs, references or client-wide totals. */
+export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number): ReportSnapshot {
+  const part = (category: 'influencer1_link' | 'influencer1_self') => {
+    const p = computeAnalytics(ds, day, { categories: [category] }, now);
+    const c = computeAnalytics(ds, { start: Math.min(Date.parse(campaign.opens_at), day.start), end: day.end }, { categories: [category] }, now);
+    return {
+      period: {
+        newUsers: p.activity.newUsers,
+        registrationStarted: p.activity.registrationStarted,
+        registrationCompleted: p.activity.registrationCompleted,
+        verifiedPayments: p.activity.verifiedPayments,
+        pendingConfirmations: p.current.pendingClaims,
+        admissions: p.activity.admissions,
+        verifiedRevenueMinor: p.activity.verifiedRevenueMinor,
+        registrationRate: p.cohort.registrationRate,
+        paymentRate: p.cohort.paymentRate,
+      },
+      // Campaign to date, as of the end of the reported day (events after it are not included).
+      toDate: { users: c.activity.newUsers, verifiedPayments: c.activity.verifiedPayments, verifiedRevenueMinor: c.activity.verifiedRevenueMinor, paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers) },
+    };
+  };
+  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link'), selfReported: part('influencer1_self') };
+}
+
+const etb = (minor: number) => `${Math.trunc(minor / 100).toLocaleString('en-US')}.${String(Math.abs(minor % 100)).padStart(2, '0')} ETB`;
+const pct = (v: number | null) => (v === null ? 'n/a' : `${v}%`);
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+export function renderReportEmail(s: ReportSnapshot) {
+  const subject = `${BRAND} daily report for ${s.influencerName}: ${s.periodStartDate}`;
+  const rows = (b: Block): [string, string][] => [
+    ['New users who started the bot', String(b.newUsers)],
+    ['Registrations started', String(b.registrationStarted)],
+    ['Registrations completed', String(b.registrationCompleted)],
+    ['Verified paying customers', String(b.verifiedPayments)],
+    ['Payments awaiting confirmation (at report time)', String(b.pendingConfirmations)],
+    ['Admitted to the community', String(b.admissions)],
+    ['Verified enrollment revenue', etb(b.verifiedRevenueMinor)],
+    ['Registration rate (users first seen this day)', pct(b.registrationRate)],
+    ['Payment rate (users first seen this day)', pct(b.paymentRate)],
+  ];
+  const toDate = (t: ToDate): [string, string][] => [
+    ['Users to date', String(t.users)],
+    ['Verified enrollments to date', String(t.verifiedPayments)],
+    ['Verified revenue to date', etb(t.verifiedRevenueMinor)],
+    ['Conversion to date (verified ÷ users)', pct(t.paymentRate)],
+  ];
+  const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
+  const disclaimer = `Automatic report from ${BRAND}. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. No commission is calculated in this report.`;
+  const selfNote = 'Customers who said they heard about the masterclass from you, without using your link. Self-reported, not validated link traffic.';
+  const text = [
+    subject,
+    `Reporting period: ${period}`,
+    '',
+    'YOUR AFFILIATE LINK (validated)',
+    ...rows(s.link.period).map(([k, v]) => `- ${k}: ${v}`),
+    'Campaign to date:',
+    ...toDate(s.link.toDate).map(([k, v]) => `- ${k}: ${v}`),
+    '',
+    'SELF-REPORTED (separate from your link)',
+    selfNote,
+    ...rows(s.selfReported.period).map(([k, v]) => `- ${k}: ${v}`),
+    'Campaign to date:',
+    ...toDate(s.selfReported.toDate).map(([k, v]) => `- ${k}: ${v}`),
+    '',
+    disclaimer,
+  ].join('\n');
+  const table = (title: string, items: [string, string][], note?: string) =>
+    `<h2 style="font-size:16px;margin:24px 0 8px;color:#0f3d2e">${esc(title)}</h2>${note ? `<p style="margin:0 0 8px;font-size:13px;color:#475569">${esc(note)}</p>` : ''}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">${items
+      .map(([k, v]) => `<tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#334155">${esc(k)}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:600;color:#0f172a;white-space:nowrap">${esc(v)}</td></tr>`)
+      .join('')}</table>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
+<body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px"><tr><td style="padding:24px">
+<p style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#0f3d2e;font-weight:700">${BRAND}</p>
+<h1 style="font-size:20px;margin:4px 0 4px;color:#0f172a">Daily report for ${esc(s.influencerName)}</h1>
+<p style="margin:0;font-size:14px;color:#475569">${esc(s.campaignName)} · Reporting period: ${esc(period)}</p>
+${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaign to date: affiliate link', toDate(s.link.toDate))}
+${table('Self-reported (separate from your link)', rows(s.selfReported.period), selfNote)}${table('Campaign to date: self-reported', toDate(s.selfReported.toDate))}
+<p style="margin:24px 0 0;font-size:12px;color:#64748b">${esc(disclaimer)}</p></td></tr></table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+
+// ---- Transport ----
+export class EmailError extends Error {
+  constructor(
+    message: string,
+    readonly permanent: boolean,
+  ) {
+    super(message);
+  }
+}
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  idempotencyKey: string; // for a future provider: same key -> same message
+}
+/** Local/test transport: records messages in memory, never touches the network. */
+export const mockEmail = {
+  sent: [] as EmailMessage[],
+  fail: null as null | ((m: EmailMessage) => Error | undefined),
+  reset() {
+    this.sent = [];
+    this.fail = null;
+  },
+};
+/** Only the mock exists. Anything else (including 'live') delivers nothing: fail closed. */
+function emailTransport(env: Env): ((m: EmailMessage) => Promise<void>) | null {
+  if (config(env).emailMode !== 'mock') return null;
+  return async (m) => {
+    const err = mockEmail.fail?.(m);
+    if (err) throw err;
+    mockEmail.sent.push(m);
+  };
+}
+
+// ---- Generation ----
+/** Idempotent: one snapshot per completed Addis day (unique key). Safe to run on every cron tick. */
+export async function generateDailyReports(env: Env): Promise<number> {
+  const cfg = config(env);
+  if (!cfg.reportEnabled) return 0;
+  const db = env.DB;
+  const camp = await getCampaign(db);
+  if (!camp) return 0;
+  const now = clock.now();
+  const last = lastCompletedReportDay(now, cfg.reportDelayMs);
+  const opens = Date.parse(camp.opens_at);
+  const closes = Date.parse(camp.closes_at);
+  let ds: Dataset | null = null;
+  let created = 0;
+  for (let i = CATCH_UP_DAYS - 1; i >= 0; i--) {
+    const day = { start: last.start - i * DAY_MS, end: last.end - i * DAY_MS };
+    if (day.end <= opens || day.start >= closes) continue;
+    const exists = await db.prepare(`SELECT 1 FROM influencer_reports WHERE campaign_id = ? AND influencer = 'influencer1' AND period_start = ?`).bind(camp.id, new Date(day.start).toISOString()).first();
+    if (exists) continue;
+    ds ??= await loadDataset(db);
+    if (!ds) return created;
+    const snapshot = buildSnapshot(ds, camp, cfg.influencerNames.influencer1, day, now);
+    const r = await db
+      .prepare(
+        `INSERT OR IGNORE INTO influencer_reports (id, campaign_id, influencer, period_start, period_end, snapshot, generated_at, status, next_attempt_at) VALUES (?, ?, 'influencer1', ?, ?, ?, ?, 'pending', ?)`,
+      )
+      .bind(randomId('r_'), camp.id, new Date(day.start).toISOString(), new Date(day.end).toISOString(), JSON.stringify(snapshot), nowIso(), nowIso())
+      .run();
+    created += r.meta.changes;
+  }
+  return created;
+}
+
+interface ReportRow {
+  id: string;
+  snapshot: string;
+  attempts: number;
+  resend_count: number;
+  period_end: string;
+}
+
+/** Delivers due reports. With delivery disabled nothing changes: rows stay queued and visible as pending. */
+export async function deliverDailyReports(env: Env, limit = 10): Promise<{ delivered: number; failed: number }> {
+  const send = emailTransport(env);
+  if (!send) return { delivered: 0, failed: 0 };
+  const db = env.DB;
+  const recipient = env.INFLUENCER_1_EMAIL?.trim();
+  const due = await db.prepare(`SELECT id, snapshot, attempts, resend_count, period_end FROM influencer_reports WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY period_start LIMIT ?`).bind(nowIso(), limit).all<ReportRow>();
+  let delivered = 0;
+  let failed = 0;
+  for (const row of due.results) {
+    const lease = await db.prepare(`UPDATE influencer_reports SET next_attempt_at = ? WHERE id = ? AND status = 'pending' AND next_attempt_at <= ?`).bind(new Date(clock.now() + LEASE_MS).toISOString(), row.id, nowIso()).run();
+    if (lease.meta.changes !== 1) continue; // another run holds it
+    const finish = (status: string, error: string | null, extra = '') => db.prepare(`UPDATE influencer_reports SET status = ?, last_error = ?, transport = 'mock'${extra} WHERE id = ?`).bind(status, error, row.id);
+    if (!recipient) {
+      await finish('skipped', 'no_recipient_configured').run();
+      continue;
+    }
+    if (row.resend_count === 0 && clock.now() - Date.parse(row.period_end) > STALE_DELIVERY_MS) {
+      await finish('skipped', 'too_old_to_send').run();
+      continue;
+    }
+    const email = renderReportEmail(JSON.parse(row.snapshot) as ReportSnapshot);
+    try {
+      await send({ to: recipient, ...email, idempotencyKey: `report:${row.id}:${row.resend_count}` });
+      await db.prepare(`UPDATE influencer_reports SET status = 'simulated', attempts = attempts + 1, last_error = NULL, transport = 'mock', delivered_at = ? WHERE id = ?`).bind(nowIso(), row.id).run();
+      delivered++;
+    } catch (e) {
+      failed++;
+      const attempts = row.attempts + 1;
+      // Redacted: error class only, never the address or provider response body.
+      const reason = e instanceof EmailError ? (e.permanent ? 'permanent_failure' : 'temporary_failure') : 'unknown_outcome';
+      const status = !(e instanceof EmailError) ? 'ambiguous' : e.permanent || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
+      await db.batch([
+        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, transport = 'mock' WHERE id = ?`).bind(status, attempts, new Date(clock.now() + 2 ** attempts * 60_000).toISOString(), reason, row.id),
+        ...(status === 'pending' ? [] : alertAdmins(db, env, `email-report:${row.id}:${row.resend_count}`, `Daily influencer report ${row.id} is ${status} (${reason}). Check, then /resend_report ${row.id} <reason>.`)),
+      ]);
+    }
+  }
+  return { delivered, failed };
+}
+
+export async function resendReport(env: Env, actor: string, id: string, reason: string): Promise<string> {
+  if (!id || reason.length < 8) return 'Usage: /resend_report <reportId> <reason, 8+ characters>';
+  const db = env.DB;
+  const r = await db.batch([
+    db.prepare(`UPDATE influencer_reports SET status = 'pending', attempts = 0, resend_count = resend_count + 1, next_attempt_at = ?, last_error = NULL WHERE id = ? AND status IN ('sent', 'simulated', 'failed', 'ambiguous', 'skipped')`).bind(nowIso(), id),
+    db.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'report_resend', ?, ? WHERE changes() = 1`).bind(nowIso(), actor, id, JSON.stringify({ reason })),
+  ]);
+  if (r[0]!.meta.changes !== 1) return 'Report not found, or it is still queued; nothing changed.';
+  return `Report ${id} re-queued (same snapshot). If its earlier status was "ambiguous" or "sent", the recipient may get it twice.`;
+}
+

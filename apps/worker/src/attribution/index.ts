@@ -1,0 +1,142 @@
+// First-touch marketing attribution and the acquisition questionnaire (WO-040/041/042).
+// The first recorded source is final (DB trigger). Only an admin correction, with a reason and an append-only
+// correction row, can change it, and a correction never changes an existing enrollment's price.
+import { categoryOf, priceForCategory, SELF_REPORT_SOURCES, type Category, type SelfReportSource } from '@mc/domain';
+import { auditStmt, clock, config, getCampaign, nowIso, randomId, type Env } from '../core.ts';
+
+export interface ParticipantRow {
+  id: string;
+  telegram_user_id: string;
+  acquisition_source: string | null;
+  attribution_method: string | null;
+  attribution_affiliate_id: string | null;
+}
+
+const PROMPT_TTL_MS = 2 * 3600_000;
+const CHOICE_CODES: Record<string, SelfReportSource> = { i1: 'influencer1', i2: 'influencer2', ad: 'client_ads', or: 'organic', ot: 'other' };
+const CODE_OF = Object.fromEntries(Object.entries(CHOICE_CODES).map(([k, v]) => [v, k])) as Record<SelfReportSource, string>;
+export const CALLBACK_RE = /^src:([a-z0-9]{12}):(i1|i2|ad|or|ot)$/;
+export const QUESTION = 'How did you hear about our Trading Masterclass?';
+
+export function participantByTelegram(db: D1Database, tgId: string) {
+  return db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id FROM participants WHERE telegram_user_id = ?').bind(tgId).first<ParticipantRow>();
+}
+
+/** A unique bot user: one participant row per Telegram account, created on first contact (idempotent). */
+export async function ensureParticipant(db: D1Database, tgId: string): Promise<ParticipantRow> {
+  await db.prepare('INSERT OR IGNORE INTO participants (id, telegram_user_id, created_at) VALUES (?, ?, ?)').bind(randomId('p_'), tgId, nowIso()).run();
+  return (await participantByTelegram(db, tgId))!;
+}
+
+/** Records a source only if none exists yet. Returns true if this call set it. */
+export async function recordFirstTouch(db: D1Database, participantId: string, source: SelfReportSource, method: 'affiliate_link' | 'self_reported', affiliateId: string | null = null) {
+  const r = await db.batch([
+    db
+      .prepare(`UPDATE participants SET acquisition_source = ?, attribution_method = ?, attribution_affiliate_id = ?, source_selected_at = ? WHERE id = ? AND acquisition_source IS NULL`)
+      .bind(source, method, affiliateId, nowIso(), participantId),
+    db.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'attribution_recorded', ?, ? WHERE changes() = 1`).bind(nowIso(), participantId, JSON.stringify({ source, method })),
+  ]);
+  return r[0]!.meta.changes === 1;
+}
+
+export const categoryOfRow = (p: Pick<ParticipantRow, 'acquisition_source' | 'attribution_method'> | null): Category => categoryOf(p?.acquisition_source, p?.attribution_method);
+
+export function priceOf(env: Env, camp: { direct_price_minor: number; referral_price_minor: number }, category: Category) {
+  return priceForCategory(camp, category, config(env).discountCategories);
+}
+
+export function choiceLabels(env: Env): { value: SelfReportSource; label: string }[] {
+  const n = config(env).influencerNames;
+  return [
+    { value: 'influencer1', label: n.influencer1 },
+    { value: 'influencer2', label: n.influencer2 },
+    { value: 'client_ads', label: 'M_S Trading advertisements' },
+    { value: 'organic', label: 'Friend or recommendation' },
+    { value: 'other', label: 'Other / Not sure' },
+  ];
+}
+
+/** Opens (or replaces) the user's questionnaire; any older button set stops working. */
+export async function openPrompt(env: Env, tgId: string, campaignId: string) {
+  const nonce = randomId('', 12);
+  await env.DB.prepare(
+    `INSERT INTO bot_prompts (telegram_user_id, nonce, campaign_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (telegram_user_id) DO UPDATE SET nonce = excluded.nonce, campaign_id = excluded.campaign_id, expires_at = excluded.expires_at, created_at = excluded.created_at`,
+  )
+    .bind(tgId, nonce, campaignId, new Date(clock.now() + PROMPT_TTL_MS).toISOString(), nowIso())
+    .run();
+  return { inline_keyboard: choiceLabels(env).map((c) => [{ text: c.label, callback_data: `src:${nonce}:${CODE_OF[c.value]}` }]) };
+}
+
+export async function hasOpenPrompt(db: D1Database, tgId: string) {
+  return !!(await db.prepare('SELECT 1 FROM bot_prompts WHERE telegram_user_id = ? AND expires_at > ?').bind(tgId, nowIso()).first());
+}
+
+export type AnswerResult = { ok: true; source: SelfReportSource } | { ok: false; reason: 'invalid' | 'expired_or_used' | 'already_recorded' | 'enrolled' | 'no_campaign' };
+
+/**
+ * Applies one questionnaire answer. The caller has already checked: private chat, sender is the chat owner,
+ * not a bot. Here: payload shape, nonce bound to this Telegram user and campaign, not expired, single use,
+ * no attribution yet and no enrollment yet. All in one batch, so a replayed or raced press changes nothing.
+ */
+export async function answerPrompt(env: Env, tgId: string, data: string): Promise<AnswerResult> {
+  const m = CALLBACK_RE.exec(data);
+  if (!m) return { ok: false, reason: 'invalid' };
+  const source = CHOICE_CODES[m[2]!]!;
+  const db = env.DB;
+  const camp = await getCampaign(db);
+  if (!camp) return { ok: false, reason: 'no_campaign' };
+  const now = nowIso();
+  const r = await db.batch([
+    db
+      .prepare(
+        `UPDATE participants SET acquisition_source = ?, attribution_method = 'self_reported', source_selected_at = ?
+         WHERE telegram_user_id = ? AND acquisition_source IS NULL
+           AND EXISTS (SELECT 1 FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ? AND campaign_id = ? AND expires_at > ?)
+           AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.participant_id = participants.id)`,
+      )
+      .bind(source, now, tgId, tgId, m[1]!, camp.id, now),
+    db.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'attribution_recorded', ?, ? WHERE changes() = 1`).bind(now, `tg:${tgId}`, tgId, JSON.stringify({ source, method: 'self_reported' })),
+    // Single use: a matching nonce is consumed whatever the outcome.
+    db.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ?').bind(tgId, m[1]!),
+  ]);
+  if (r[0]!.meta.changes === 1) return { ok: true, source };
+  const p = await participantByTelegram(db, tgId);
+  if (p?.acquisition_source) return { ok: false, reason: 'already_recorded' };
+  if (p && (await db.prepare('SELECT 1 FROM enrollments WHERE participant_id = ?').bind(p.id).first())) return { ok: false, reason: 'enrolled' };
+  return { ok: false, reason: 'expired_or_used' };
+}
+
+/**
+ * Admin correction of a participant's source (e.g. a customer picked the wrong answer). Never changes a price:
+ * if an enrollment exists and the corrected category would price differently, the price is kept and the
+ * difference is recorded for a human decision (refund/top-up is outside the system).
+ */
+export async function correctAttribution(env: Env, actor: string, key: string, newSource: string, reason: string): Promise<string> {
+  if (!(SELF_REPORT_SOURCES as readonly string[]).includes(newSource)) return `Source must be one of: ${SELF_REPORT_SOURCES.join(', ')}.`;
+  if (reason.length < 8) return 'A reason (8+ characters) is required.';
+  const db = env.DB;
+  const p = await db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id FROM participants WHERE telegram_user_id = ? OR id = ?').bind(key, key).first<ParticipantRow>();
+  if (!p) return 'No participant found.';
+  if (p.acquisition_source === newSource) return 'That is already the recorded source; nothing changed.';
+  const camp = await getCampaign(db);
+  const e = await db.prepare('SELECT id, price_minor FROM enrollments WHERE participant_id = ?').bind(p.id).first<{ id: string; price_minor: number }>();
+  const newPrice = camp ? priceOf(env, camp, categoryOf(newSource, 'admin_correction')) : null;
+  const effect = !e ? 'no_enrollment_yet' : newPrice === e.price_minor ? 'none' : 'price_kept_differs';
+  await db.batch([
+    db
+      .prepare(`INSERT INTO attribution_corrections (id, participant_id, old_source, old_method, new_source, reason, price_effect, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(randomId('ac_'), p.id, p.acquisition_source, p.attribution_method, newSource, reason, effect, actor, nowIso()),
+    db
+      .prepare(`UPDATE participants SET acquisition_source = ?, attribution_method = 'admin_correction', attribution_affiliate_id = NULL, source_selected_at = COALESCE(source_selected_at, ?) WHERE id = ?`)
+      .bind(newSource, nowIso(), p.id),
+    auditStmt(db, actor, 'attribution_corrected', p.id, { from: p.acquisition_source, method: p.attribution_method, to: newSource, reason, priceEffect: effect }),
+  ]);
+  const note =
+    effect === 'price_kept_differs'
+      ? ` The enrollment price stays ${e!.price_minor / 100} ETB; the corrected source would price it at ${newPrice! / 100} ETB. Settle any difference outside the system.`
+      : effect === 'no_enrollment_yet'
+        ? ' No enrollment yet: the corrected source sets the price when they register.'
+        : '';
+  return `Source for ${p.id} corrected: ${p.acquisition_source ?? 'none'} → ${newSource}.${note}`;
+}

@@ -12,11 +12,15 @@ export const devicePairRequest = z.strictObject({
   label: z.string().min(1).max(60),
 });
 
+// A credit carries the provider reference, or (CBE incoming SMS has none) receiptKey: SHA-256 of the opaque
+// receipt-link path. receiptKey is a dedupe handle only, never a transaction reference (WO-031/032).
 export const deviceCreditEvent = z.strictObject({
   eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   type: z.literal('credit'),
   provider,
-  reference: z.string().min(6).max(40),
+  reference: z.string().min(6).max(40).nullable(),
+  receiptKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  timeSource: z.enum(['message', 'received']).optional(), // occurredAt from the SMS text, or SMS arrival time
   amountMinor: minor,
   currency: z.string().length(3),
   accountRef: z.string().regex(/^[0-9]{2,6}$/).nullable(),
@@ -24,7 +28,7 @@ export const deviceCreditEvent = z.strictObject({
   templateId: z.string().max(40),
   synthetic: z.boolean(),
   occurredAt: isoUtc,
-});
+}).refine((e) => (e.reference === null) !== (e.receiptKey === undefined), { message: 'exactly one of reference or receiptKey' });
 
 export const deviceReversalEvent = z.strictObject({
   eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
@@ -73,6 +77,8 @@ export const telegramLogin = z.strictObject({
 export const enrollRequest = z.strictObject({
   telegram: telegramLogin,
   ref: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/).optional(),
+  // Self-reported acquisition answer; only used if no first-touch source exists yet. Never an amount.
+  source: z.enum(['influencer1', 'influencer2', 'client_ads', 'organic', 'other']).optional(),
 });
 
 export const claimRequest = z.strictObject({

@@ -3,20 +3,23 @@ import type { Hono } from 'hono';
 import { audit, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
-import { sendMessage, telegram } from './client.ts';
-import { CUSTOMER_HELP, customerCommands } from './customer.ts';
+import { telegram } from './client.ts';
+import { CUSTOMER_HELP, customerCommands, plainText, sourceRecorded, type BotReply } from './customer.ts';
+import { answerPrompt } from '../attribution/index.ts';
+import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 
 interface Update {
   update_id: number;
   message?: { text?: string; chat: { id: number; type: string }; from?: { id: number; is_bot?: boolean }; forward_origin?: unknown; forward_date?: number };
-  callback_query?: { id: string; from: { id: number } };
+  callback_query?: { id: string; from: { id: number; is_bot?: boolean }; data?: string; message?: { chat: { id: number; type: string } } };
   chat_join_request?: JoinRequest;
 }
 
-async function reply(env: Env, chatId: string, text: string) {
+async function reply(env: Env, chatId: string, r: BotReply) {
+  const { text, reply_markup } = typeof r === 'string' ? { text: r, reply_markup: undefined } : r;
   try {
-    await sendMessage(env, chatId, text.slice(0, 4000));
+    await telegram(env)('sendMessage', { chat_id: chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(reply_markup ? { reply_markup } : {}) });
   } catch {
     // Replies are best-effort; state changes were already committed and audited.
   }
@@ -24,27 +27,20 @@ async function reply(env: Env, chatId: string, text: string) {
 
 export async function handleUpdate(env: Env, u: Update) {
   if (u.chat_join_request) return void (await handleJoinRequest(env, u.chat_join_request));
-  if (u.callback_query) {
-    // The bot issues no inline buttons, so callback data is never trusted or acted on; just stop the spinner.
-    try {
-      await telegram(env)('answerCallbackQuery', { callback_query_id: u.callback_query.id, text: 'This button is not active. Send /help.' });
-    } catch {
-      // best-effort
-    }
-    return;
-  }
+  if (u.callback_query) return handleCallback(env, u.callback_query);
   const m = u.message;
   // Groups and channels are ignored entirely: no replies, so nothing is disclosed outside private chats.
   if (!m || m.chat.type !== 'private' || !m.from || m.from.is_bot) return;
   const from = String(m.from.id);
   // A forwarded command was written by someone else: never execute it, even for an admin.
   if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, 'Forwarded messages are not processed. Type the command yourself. Send /help for the list.');
-  if (!m.text?.startsWith('/')) return reply(env, from, 'I only understand commands. Send /help to see them.');
+  if (!m.text?.startsWith('/')) return reply(env, from, await plainText(env, from));
   const [rawCmd = '', ...args] = m.text.trim().split(/\s+/);
   const cmd = rawCmd.slice(1).split('@')[0]!.toLowerCase();
   const admin = isAdmin(env, from);
 
   if (cmd === 'help' && admin) return reply(env, from, `${await commands.help!(env, `admin:${from}`, [])}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
+  if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from));
   const customer = Object.hasOwn(customerCommands, cmd) ? customerCommands[cmd] : undefined;
   if (customer) return reply(env, from, await customer(env, from, args));
 
@@ -54,6 +50,36 @@ export async function handleUpdate(env: Env, u: Update) {
     return reply(env, from, `Unknown command.\n${CUSTOMER_HELP}`);
   }
   await reply(env, from, await handler(env, `admin:${from}`, args));
+}
+
+const NOT_ACTIVE = 'This button is not active. Send /start.';
+const ANSWERS: Record<string, string> = {
+  invalid: NOT_ACTIVE,
+  expired_or_used: 'This question expired or was already answered. Send /start to see it again.',
+  already_recorded: 'Your answer was already recorded and cannot be changed here. Use /support if it is wrong.',
+  enrolled: 'You are already registered; your source cannot be changed here. Use /support if it is wrong.',
+  no_campaign: 'No masterclass is open for registration right now.',
+};
+
+/**
+ * Only questionnaire buttons are actionable, and only in the presser's own private chat. Callback data is
+ * untrusted: it is matched against a strict pattern and a single-use nonce bound to the presser.
+ */
+async function handleCallback(env: Env, cb: NonNullable<Update['callback_query']>) {
+  const from = String(cb.from.id);
+  const privateOwn = cb.message?.chat.type === 'private' && String(cb.message.chat.id) === from && !cb.from.is_bot;
+  const result = privateOwn && cb.data ? await answerPrompt(env, from, cb.data) : ({ ok: false, reason: 'invalid' } as const);
+  try {
+    await telegram(env)('answerCallbackQuery', { callback_query_id: cb.id, text: result.ok ? 'Thank you, recorded.' : ANSWERS[result.reason] });
+  } catch {
+    // best-effort
+  }
+  if (!privateOwn) return;
+  if (!result.ok) {
+    if (result.reason !== 'invalid') await reply(env, from, ANSWERS[result.reason]!);
+    return;
+  }
+  await reply(env, from, await sourceRecorded(env, from));
 }
 
 export function mountWebhook(app: Hono<{ Bindings: Env }>) {

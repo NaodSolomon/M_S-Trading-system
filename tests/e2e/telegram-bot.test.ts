@@ -1,6 +1,6 @@
 // Customer and admin bot behaviour on the mock transport (MC-INTEGRATION-003: WO-023/024/025).
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, call, command, enroll, inviteLinkFor, joinRequest, lastReply, makeEnv, mockTelegram, processOutbox, webhook } from '../helpers/env.ts';
+import { ADMIN, call, command, enroll, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, webhook } from '../helpers/env.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
 
 let env: Env;
@@ -21,33 +21,38 @@ async function paidEnrollment(tgId = USER) {
 }
 
 describe('customer commands', () => {
-  it('/start welcomes with brand, fixed prices and registration steps; never creates records', async () => {
+  it('/start: brand welcome, one unique bot user, and the source question when no source is known', async () => {
     await command(env, USER, '/start');
     const text = lastReply(USER);
     expect(text).toMatch(/^Welcome to M_S Trading\./);
-    expect(text).toContain('3,300 ETB regular, 3,000 ETB through an affiliate referral link');
-    expect(text).toContain('https://enroll.example.test/');
-    expect(text).toMatch(/never ask for payment/);
-    expect(count('enrollments')).toBe(0);
-    expect(count('participants')).toBe(0);
-  });
-
-  it('deep link passes only a recognised referral code; price is not set by the bot', async () => {
-    await command(env, USER, '/start ref_creator');
-    expect(lastReply(USER)).toContain('https://enroll.example.test/?ref=CREATOR');
-    expect(lastReply(USER)).toMatch(/Referral code CREATOR recognised/);
-    await command(env, USER, '/start ref_BOGUS');
-    expect(lastReply(USER)).toMatch(/not valid; the regular fee applies/);
-    expect(lastReply(USER)).not.toContain('?ref=');
-    await command(env, USER, '/start ref_<script>');
-    expect(lastReply(USER)).not.toContain('<script>');
-    expect(count('enrollments')).toBe(0);
-  });
-
-  it('enrollment closed: no registration steps', async () => {
-    ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
+    expect(text).toContain('Fee: 3,300 ETB. Customers who came through Influencer 1 or Influencer 2 pay 3,000 ETB.');
+    expect(text).toContain('How did you hear about our Trading Masterclass?');
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Influencer 1', 'Influencer 2', 'M_S Trading advertisements', 'Friend or recommendation', 'Other / Not sure']);
     await command(env, USER, '/start');
-    expect(lastReply(USER)).toMatch(/enrollment is not open yet/);
+    expect(count('participants')).toBe(1); // repeated /start: still one user
+    expect(count('enrollments')).toBe(0);
+  });
+
+  it('Flow A: a valid affiliate link fixes the source and the 3,000 ETB fee with no question', async () => {
+    await command(env, USER, '/start ref_creator');
+    expect(lastReply(USER)).toMatch(/Referral code CREATOR recognised/);
+    expect(lastReply(USER)).toContain('Your enrollment fee: 3,000 ETB (includes the 300 ETB partner discount)');
+    expect(lastReply(USER)).toContain('https://enroll.example.test/?ref=CREATOR');
+    expect(lastButtons(USER)).toEqual([]);
+    expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
+    // Invalid code: no discount, the question is asked instead.
+    await command(env, OTHER, '/start ref_BOGUS');
+    expect(lastReply(OTHER)).toMatch(/not valid, so no referral was recorded/);
+    expect(lastReply(OTHER)).toContain('How did you hear');
+    await command(env, OTHER, '/start ref_<script>');
+    expect(lastReply(OTHER)).not.toContain('<script>');
+    expect(count('enrollments')).toBe(0);
+  });
+
+  it('enrollment closed: fee shown, no registration steps', async () => {
+    ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
+    await command(env, USER, '/start ref_creator');
+    expect(lastReply(USER)).toMatch(/Enrollment is not open yet/);
     expect(lastReply(USER)).not.toMatch(/How to register/);
   });
 
@@ -78,7 +83,7 @@ describe('customer commands', () => {
 
   it('help, support, unknown commands and plain text get friendly answers', async () => {
     await command(env, USER, '/help');
-    expect(lastReply(USER)).toMatch(/\/status: your enrollment/);
+    expect(lastReply(USER)).toMatch(/\/status or \/payment: your enrollment/);
     expect(lastReply(USER)).not.toMatch(/approve/);
     await command(env, USER, '/support');
     expect(lastReply(USER)).toMatch(/^Support: contact M_S Trading/);
@@ -99,7 +104,7 @@ describe('admin security', () => {
     expect(mockTelegram.calls.filter((c) => String(c.params.chat_id) === '-100555')).toHaveLength(0);
   });
 
-  it('callback queries are answered but never acted on', async () => {
+  it('callback queries other than the questionnaire are answered but never acted on', async () => {
     const before = count('audit_log');
     await webhook(env, { callback_query: { id: 'cb1', from: { id: Number(ADMIN) }, data: '/revoke_access e_x because' } });
     expect(mockTelegram.calls.at(-1)).toMatchObject({ method: 'answerCallbackQuery', params: { callback_query_id: 'cb1' } });
@@ -122,6 +127,7 @@ describe('admin security', () => {
     const link = inviteLinkFor(USER)!;
     await command(env, ADMIN, `/participant ${USER}`);
     expect(lastReply(ADMIN)).toMatch(new RegExp(`Enrollment ${eid} \\[paid\\] 3,300 ETB direct`));
+    expect(lastReply(ADMIN)).toMatch(/Source: other \(self_reported\)/);
     await command(env, ADMIN, `/enrollment ${eid}`);
     expect(lastReply(ADMIN)).toMatch(/Claim c_\w+ cbe ref \*{8}4321 3,300 ETB \[approved\]/);
     expect(lastReply(ADMIN)).toMatch(/entitlement active; invites 1 \(latest active\); joined no/);

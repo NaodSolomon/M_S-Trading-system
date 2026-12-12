@@ -1,0 +1,139 @@
+// Client analytics dashboard (WO-044/045/046/050). Read-only. Every route below requires a session
+// (requireViewer); write actions (corrections, resends) exist only as audited admin bot commands.
+import type { Context, Hono } from 'hono';
+import { CATEGORIES, csvCell, resolveRange, type Category, type RangeKey } from '@mc/domain';
+import { audit, clock, config, getCampaign, missingConfig, type Env } from '../core.ts';
+import { computeAnalytics, loadDataset } from '../analytics/index.ts';
+import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
+import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
+import { DASHBOARD_JS, DASHBOARD_PAGE } from './page.ts';
+
+const STALE_DEVICE_MS = 30 * 60_000; // same threshold as the admin /devices command
+const RANGES: RangeKey[] = ['today', 'yesterday', '7d', '30d', 'campaign', 'custom'];
+export const DASHBOARD_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+type C = Context<{ Bindings: Env }>;
+
+export function categoryLabels(env: Env): Record<Category, string> {
+  const n = config(env).influencerNames;
+  return {
+    influencer1_link: `${n.influencer1}: affiliate link`,
+    influencer1_self: `${n.influencer1}: self-reported`,
+    influencer2: `${n.influencer2} (self-reported)`,
+    client_ads: 'M_S Trading advertisements',
+    organic: 'Friend or recommendation',
+    other: 'Other / not sure',
+    unclassified: 'Not answered yet',
+    legacy: 'Unclassified legacy',
+  };
+}
+
+/** Parses range and filters from the query string. Unknown values are rejected, never guessed. */
+async function query(c: C) {
+  const camp = await getCampaign(c.env.DB);
+  if (!camp) return { error: 'no_campaign' as const };
+  const key = (c.req.query('range') ?? 'campaign') as RangeKey;
+  if (!RANGES.includes(key)) return { error: 'invalid_range' as const };
+  const range = resolveRange(key, clock.now(), camp, c.req.query('from'), c.req.query('to'));
+  if (!range) return { error: 'invalid_range' as const };
+  const source = c.req.query('source');
+  let categories: Category[] | undefined;
+  if (source === 'influencer1') categories = ['influencer1_link', 'influencer1_self'];
+  else if (source) {
+    if (!(CATEGORIES as readonly string[]).includes(source)) return { error: 'invalid_source' as const };
+    categories = [source as Category];
+  }
+  const provider = c.req.query('provider');
+  if (provider && provider !== 'cbe' && provider !== 'telebirr') return { error: 'invalid_provider' as const };
+  return { camp, range, filters: { categories, provider: provider as 'cbe' | 'telebirr' | undefined } };
+}
+
+export function mountDashboard(app: Hono<{ Bindings: Env }>) {
+  mountDashboardAuth(app);
+
+  app.get('/dashboard/app.js', (c) => c.body(DASHBOARD_JS, 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }));
+
+  app.get('/dashboard', requireViewer, (c) => {
+    c.header('content-security-policy', DASHBOARD_CSP);
+    c.header('x-frame-options', 'DENY');
+    c.header('referrer-policy', 'no-referrer');
+    return c.html(DASHBOARD_PAGE);
+  });
+
+  app.get('/dashboard/api/analytics', requireViewer, async (c) => {
+    const q = await query(c);
+    if ('error' in q) return c.json({ error: q.error }, 400);
+    const ds = (await loadDataset(c.env.DB))!;
+    const result = computeAnalytics(ds, q.range, q.filters, clock.now());
+    return c.json({ campaign: { name: q.camp.name, directPriceMinor: q.camp.direct_price_minor, referralPriceMinor: q.camp.referral_price_minor }, labels: categoryLabels(c.env), ...result });
+  });
+
+  app.get('/dashboard/api/operations', requireViewer, async (c) => {
+    const db = c.env.DB;
+    const now = clock.now();
+    const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
+    const max = async (sql: string) => (await db.prepare(sql).first<{ v: string | null }>())?.v ?? null;
+    const devices = await db.prepare('SELECT id, label, status, last_seen_at, last_credit_at, last_status FROM devices ORDER BY created_at').all<{ id: string; label: string; status: string; last_seen_at: string | null; last_credit_at: string | null; last_status: string | null }>();
+    const cfg = config(c.env);
+    return c.json({
+      generatedAt: new Date(now).toISOString(),
+      staleDeviceMinutes: STALE_DEVICE_MS / 60_000,
+      devices: devices.results.map((d) => {
+        const hb = d.last_status ? (JSON.parse(d.last_status) as { smsPermission?: boolean; queueDepth?: number; appVersion?: string; at?: string }) : null;
+        const recent = !!d.last_seen_at && now - Date.parse(d.last_seen_at) <= STALE_DEVICE_MS;
+        return { id: d.id, label: d.label, status: d.status, contact: d.status !== 'active' ? 'revoked' : recent ? 'recent_contact' : 'no_recent_contact', lastSeenAt: d.last_seen_at, lastCreditAt: d.last_credit_at, smsPermission: hb?.smsPermission ?? null, queueDepth: hb?.queueDepth ?? null, appVersion: hb?.appVersion ?? null };
+      }),
+      lastCreditAt: await max('SELECT max(received_at) v FROM incoming_credits'),
+      creditsWithoutReference: await one(`SELECT count(*) n FROM incoming_credits WHERE status = 'available' AND reference_norm LIKE 'RCPTX%'`),
+      pendingReviews: await one(`SELECT count(*) n FROM payment_claims WHERE status = 'review'`),
+      pendingClaims: await one(`SELECT count(*) n FROM payment_claims WHERE status = 'pending'`),
+      outstandingInvites: await one(`SELECT count(*) n FROM outbox WHERE kind = 'issue_invite' AND status = 'pending'`),
+      failedAccessOperations: await one(`SELECT count(*) n FROM outbox WHERE kind IN ('issue_invite', 'revoke_link') AND status IN ('failed', 'ambiguous')`),
+      pendingJoinRequests: null, // not queued: the bot approves or declines each join request when it arrives
+      email: {
+        mode: cfg.emailMode,
+        recipientConfigured: !!c.env.INFLUENCER_1_EMAIL,
+        reportingEnabled: cfg.reportEnabled,
+        lastCompletedPeriod: await max(`SELECT max(period_start) v FROM influencer_reports`),
+        lastSimulatedDelivery: await max(`SELECT max(delivered_at) v FROM influencer_reports WHERE status = 'simulated'`),
+        lastRealDelivery: await max(`SELECT max(delivered_at) v FROM influencer_reports WHERE status = 'sent'`),
+        needsAttention: await one(`SELECT count(*) n FROM influencer_reports WHERE status IN ('failed', 'ambiguous')`),
+        queued: await one(`SELECT count(*) n FROM influencer_reports WHERE status = 'pending'`),
+      },
+      flags: { paymentFlow: cfg.paymentFlow, syntheticEventsAllowed: cfg.allowSynthetic, autoMatch: cfg.autoMatchEnv, telegramMode: c.env.TELEGRAM_MODE ?? 'disabled' },
+      missingConfig: missingConfig(c.env),
+    });
+  });
+
+  app.get('/dashboard/api/reports', requireViewer, async (c) => {
+    const rows = await c.env.DB.prepare(
+      `SELECT id, influencer, period_start, period_end, status, transport, attempts, next_attempt_at, delivered_at, last_error, resend_count, generated_at, json_extract(snapshot, '$.influencerName') AS influencer_name, json_extract(snapshot, '$.periodStartDate') AS report_date
+       FROM influencer_reports ORDER BY period_start DESC LIMIT 60`,
+    ).all();
+    return c.json({ reports: rows.results });
+  });
+
+  app.get('/dashboard/api/reports/:id/preview', requireViewer, async (c) => {
+    const row = await c.env.DB.prepare('SELECT snapshot FROM influencer_reports WHERE id = ?').bind(c.req.param('id')).first<{ snapshot: string }>();
+    if (!row) return c.json({ error: 'not_found' }, 404);
+    const email = renderReportEmail(JSON.parse(row.snapshot) as ReportSnapshot);
+    c.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    return c.html(email.html);
+  });
+
+  app.get('/dashboard/api/export.csv', requireViewer, async (c) => {
+    const q = await query(c);
+    if ('error' in q) return c.json({ error: q.error }, 400);
+    const a = computeAnalytics((await loadDataset(c.env.DB))!, q.range, q.filters, clock.now());
+    const labels = categoryLabels(c.env);
+    const etb = (m: number) => (m / 100).toFixed(2);
+    const head = ['section', 'category', 'label', 'acquired_users', 'registrations_started', 'registrations_completed', 'payments_submitted', 'verified_payments', 'verified_revenue_etb', 'discount_etb', 'admitted', 'conversion_pct'];
+    const lines = [head.join(',')];
+    for (const r of a.byCategory) lines.push(['cohort', r.category, labels[r.category], r.users, r.registrationStarted, r.registrationCompleted, r.paymentSubmitted, r.verified, etb(r.verifiedRevenueMinor), etb(r.discountMinor), r.admitted, r.conversion ?? ''].map(csvCell).join(','));
+    const t = a.activity;
+    lines.push(['period_activity', 'all_selected', 'Events in period', t.newUsers, t.registrationStarted, t.registrationCompleted, t.claimsSubmitted, t.verifiedPayments, etb(t.verifiedRevenueMinor), etb(t.discountMinor), t.admissions, ''].map(csvCell).join(','));
+    for (const [p, v] of Object.entries(t.providers)) lines.push(['provider', p, p.toUpperCase(), '', '', '', '', v.count, etb(v.revenueMinor), '', '', ''].map(csvCell).join(','));
+    lines.push(['range', a.range.startDate, `to ${a.range.endDateInclusive} (Addis Ababa)`, '', '', '', '', '', '', '', '', ''].map(csvCell).join(','));
+    await audit(c.env.DB, `tg:${(await sessionViewer(c)) ?? 'unknown'}`, 'dashboard_export', null, { range: a.range.startDate + '..' + a.range.endDateInclusive });
+    return c.body(lines.join('\r\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="ms-trading-analytics-${a.range.startDate}-${a.range.endDateInclusive}.csv"`, 'cache-control': 'no-store' });
+  });
+}

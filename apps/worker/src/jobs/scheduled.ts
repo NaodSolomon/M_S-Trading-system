@@ -1,11 +1,12 @@
 import { clock, type Env } from '../core.ts';
 import { processOutbox } from './outbox.ts';
-import { enqueueReports } from '../reports/index.ts';
+import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
 import { tryMatchClaim } from '../payments/index.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
-  // Every tick: idempotent, so a missed report cron is caught up by the next 5-minute tick.
-  await enqueueReports(env);
+  // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next 5-minute tick.
+  // The former 6-hour Telegram affiliate reports are no longer sent (WO-048); /report keeps an on-demand preview.
+  await generateDailyReports(env);
   const dayAgo = new Date(clock.now() - 86400_000).toISOString();
   // Retention: replay-protection rows are only needed for their freshness window.
   await env.DB.batch([
@@ -19,4 +20,5 @@ export async function runScheduled(env: Env, _cron: string) {
   ).all<{ id: string }>();
   for (const s of stuck.results) await tryMatchClaim(env, s.id);
   await processOutbox(env);
+  await deliverDailyReports(env);
 }

@@ -1,6 +1,6 @@
 // Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
 // trigger) is the final authority; this module only decides which allocations to attempt.
-import { evaluateMatch, type Provider } from '@mc/domain';
+import { evaluateMatch, isUnresolvedReference, type Provider } from '@mc/domain';
 import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 
 interface ClaimRow {
@@ -171,6 +171,37 @@ export async function approveFromStatement(env: Env, actor: string, claimId: str
   }
 }
 
+/**
+ * A credit recorded without a provider reference (CBE incoming SMS) is linked to a claim by a reviewer who
+ * checked the merchant statement. One atomic batch: the placeholder reference becomes the claim's reference
+ * (trigger: only once, only while available), then the normal guarded allocation runs. Any refusal rolls back.
+ */
+export async function linkCredit(env: Env, actor: string, claimId: string, creditId: string, reason: string): Promise<string> {
+  if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the statement entry and payer check is required.';
+  const claim = await loadClaim(env.DB, claimId);
+  if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
+  const credit = await env.DB.prepare('SELECT reference_norm, status FROM incoming_credits WHERE id = ?').bind(creditId).first<{ reference_norm: string; status: string }>();
+  if (!credit || !isUnresolvedReference(credit.reference_norm) || credit.status !== 'available') return 'Credit not found, already linked, or it has its own reference (use /approve).';
+  const resolve = env.DB.prepare(
+    `UPDATE incoming_credits SET reference_norm = ? WHERE id = ? AND status = 'available' AND provider = ? AND amount_minor = ? AND reference_norm LIKE 'RCPTX%'`,
+  ).bind(claim.reference_norm, creditId, claim.provider, claim.price_minor);
+  try {
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `linked unresolved credit: ${reason}` }, [resolve]);
+    return r ? `Linked ${creditId} to ${claimId} and approved. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
+  } catch {
+    return 'Refused: provider or amount differ from the order, or that reference is already recorded on another credit.';
+  }
+}
+
+/** Unresolved credits that could belong to a claim: same provider and exact order amount. Candidates only. */
+export async function unresolvedCandidates(db: D1Database, provider: string, amountMinor: number) {
+  const rows = await db
+    .prepare(`SELECT id, amount_minor, account_ref, occurred_at, time_source, synthetic FROM incoming_credits WHERE status = 'available' AND reference_norm LIKE 'RCPTX%' AND provider = ? AND amount_minor = ? ORDER BY occurred_at DESC LIMIT 10`)
+    .bind(provider, amountMinor)
+    .all<{ id: string; amount_minor: number; account_ref: string | null; occurred_at: string; time_source: string | null; synthetic: number }>();
+  return rows.results;
+}
+
 export async function rejectClaim(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) is required.';
   const claim = await loadClaim(env.DB, claimId);
@@ -202,7 +233,7 @@ export async function recordRefund(env: Env, actor: string, enrollmentId: string
     .all<{ id: string; invite_link: string }>();
   const r = await db.batch([
     db.prepare(`UPDATE enrollments SET status = 'refunded', refunded_at = ? WHERE id = ? AND status = 'paid'`).bind(nowIso(), enrollmentId),
-    db.prepare(`UPDATE entitlements SET status = 'revoked' WHERE enrollment_id = ? AND EXISTS (SELECT 1 FROM enrollments WHERE id = ? AND status = 'refunded')`).bind(enrollmentId, enrollmentId),
+    db.prepare(`UPDATE entitlements SET status = 'revoked', revoked_at = ? WHERE enrollment_id = ? AND status = 'active' AND EXISTS (SELECT 1 FROM enrollments WHERE id = ? AND status = 'refunded')`).bind(nowIso(), enrollmentId, enrollmentId),
     db.prepare(`UPDATE invites SET status = 'revoked' WHERE status IN ('creating', 'active') AND entitlement_id IN (SELECT id FROM entitlements WHERE enrollment_id = ? AND status = 'revoked')`).bind(enrollmentId),
     ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
     auditStmt(db, actor, 'refund_recorded', enrollmentId, { reason }),

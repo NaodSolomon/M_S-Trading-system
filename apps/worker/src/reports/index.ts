@@ -1,8 +1,9 @@
-// Affiliate aggregate reports: counts only, no participant, payer or bank data.
+// Admin-only on-demand affiliate preview (/report): counts only. Since MC-INTEGRATION-004 nothing here is sent to
+// the affiliate automatically; the external report is the daily email (reports/daily.ts).
 // Windows are [start, end) six-hour buckets at 00/06/12/18 Addis Ababa. Events count in the window in which
 // they happened (a late payment is counted when it was confirmed, not when the person registered).
-import { completedWindows, formatAddis, REPORT_PERIOD_MS, reportWindowAt } from '@mc/domain';
-import { clock, getCampaign, nowIso, randomId, type Campaign, type Env } from '../core.ts';
+import { formatAddis, REPORT_PERIOD_MS, reportWindowAt } from '@mc/domain';
+import { clock, getCampaign, type Campaign, type Env } from '../core.ts';
 
 interface Affiliate {
   id: string;
@@ -41,36 +42,6 @@ export async function reportText(db: D1Database, campaign: Campaign, aff: Affili
     `Cumulative: registrations ${m.cumulative.registrations}, confirmed payments ${m.cumulative.payments}, joined ${m.cumulative.joined}, refunds ${m.cumulative.refunds}, awaiting payment ${m.cumulative.awaitingPayment}`,
     'Referral link enrollments only. Counts only; no participant or payment details.',
   ].join('\n');
-}
-
-/** Cron: queue one report per affiliate per completed window. Re-running is a no-op (dedupe key). */
-export async function enqueueReports(env: Env): Promise<number> {
-  const db = env.DB;
-  const campaign = await getCampaign(db);
-  if (!campaign) return 0;
-  const affiliates = await db.prepare('SELECT id, code, display_name, report_chat_id FROM affiliates WHERE campaign_id = ? AND active = 1').bind(campaign.id).all<Affiliate>();
-  const opens = Date.parse(campaign.opens_at);
-  const closes = Date.parse(campaign.closes_at);
-  let queued = 0;
-  for (const w of completedWindows(opens, clock.now())) {
-    if (w.start >= closes) continue; // campaign over: the window containing the close is the last report
-    for (const aff of affiliates.results) {
-      const text = await reportText(db, campaign, aff, w.start, w.end);
-      const r = await db
-        .prepare(`INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, status, next_attempt_at, created_at) VALUES (?, 'report', ?, ?, ?, ?, ?)`)
-        .bind(
-          randomId('o_'),
-          `report:${campaign.id}:${aff.id}:${iso(w.start)}`,
-          JSON.stringify({ chatId: aff.report_chat_id, text }),
-          aff.report_chat_id ? 'pending' : 'skipped', // no authorized recipient configured: never sent
-          nowIso(),
-          nowIso(),
-        )
-        .run();
-      queued += r.meta.changes;
-    }
-  }
-  return queued;
 }
 
 /** Admin preview: last completed window and the current partial window, per affiliate. */

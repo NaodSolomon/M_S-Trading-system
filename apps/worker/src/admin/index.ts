@@ -1,9 +1,11 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { csvCell, formatAddis, maskId } from '@mc/domain';
-import { audit, auditStmt, clock, config, getCampaign, getSetting, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { audit, auditStmt, clock, config, getCampaign, getSetting, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { correctAttribution } from '../attribution/index.ts';
+import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
-import { approveFromStatement, approveWithCredit, loadClaim, recordRefund, rejectClaim } from '../payments/index.ts';
+import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
   return config(env).admins.includes(telegramUserId);
@@ -20,11 +22,16 @@ export const commands: Record<string, Command> = {
       '/stats  /pending  /claim <id>',
       '/approve <claimId> <reason>: allocate the recorded SMS credit (you verified payer + merchant evidence)',
       '/approve_statement <claimId> <reason>: no SMS; you verified it in the merchant statement',
+      '/credits: credits without a transaction reference (CBE receipt-link SMS)',
+      '/link_credit <claimId> <creditId> <reason>: link such a credit after checking the statement',
       '/reject <claimId> <reason>   /refund <enrollmentId> <reason>',
       '/pause  /resume  /automatch on|off',
       '/devices  /paircode  /revoke_device <id>',
       '/participant <telegramUserId|participantId>  /enrollment <enrollmentId>',
       '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
+      '/correct_source <telegramUserId|participantId> <influencer1|influencer2|client_ads|organic|other> <reason>',
+      '/resend_report <reportId> <reason>: re-queue a daily influencer email',
+      '/dashboard: client dashboard sign-in link',
       '/health  /report  /retry <outboxId>  /export',
     ].join('\n');
   },
@@ -42,21 +49,24 @@ export const commands: Record<string, Command> = {
       `Outbox: pending ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}, failed ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}, ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
       `Devices: active ${await one(`SELECT count(*) n FROM devices WHERE status = 'active'`)}, no contact for 30+ min ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(staleBefore).first<{ n: number }>())?.n ?? 0}`,
       `Last credit recorded ${when(await max('SELECT max(received_at) v FROM incoming_credits'))}`,
+      `Email reports: ${config(env).emailMode === 'mock' ? 'MOCK (simulated, nothing is sent)' : 'delivery disabled'}`,
+      `Missing configuration: ${missingConfig(env).join(', ') || 'none'}`,
     ].join('\n');
   },
 
   async participant(env, _actor, [key]) {
     if (!key) return 'Usage: /participant <telegramUserId|participantId>';
     const rows = await env.DB.prepare(
-      `SELECT p.id, p.telegram_user_id, p.display_name, p.created_at, e.id AS eid, e.status, e.price_minor, e.affiliate_id
+      `SELECT p.id, p.telegram_user_id, p.display_name, p.created_at, p.acquisition_source, p.attribution_method, e.id AS eid, e.status, e.price_minor, e.affiliate_id
        FROM participants p LEFT JOIN enrollments e ON e.participant_id = p.id WHERE p.telegram_user_id = ? OR p.id = ?`,
     )
       .bind(key, key)
-      .all<{ id: string; telegram_user_id: string; display_name: string | null; created_at: string; eid: string | null; status: string | null; price_minor: number | null; affiliate_id: string | null }>();
+      .all<{ id: string; telegram_user_id: string; display_name: string | null; created_at: string; acquisition_source: string | null; attribution_method: string | null; eid: string | null; status: string | null; price_minor: number | null; affiliate_id: string | null }>();
     const p = rows.results[0];
     if (!p) return 'No participant found.';
     return [
       `Participant ${p.id}: Telegram ${p.telegram_user_id}, "${p.display_name ?? '-'}", since ${when(p.created_at)}`,
+      `Source: ${p.acquisition_source ?? 'not answered'}${p.attribution_method ? ` (${p.attribution_method})` : ''}`,
       ...rows.results.map((r) => (r.eid ? `Enrollment ${r.eid} [${r.status}] ${birr(r.price_minor ?? 0)} ${r.affiliate_id ? 'referral' : 'direct'}` : 'No enrollment.')),
     ].join('\n');
   },
@@ -94,7 +104,7 @@ export const commands: Record<string, Command> = {
     if (!ent) return 'No active access for that enrollment; nothing changed.';
     const links = await db.prepare(`SELECT id, invite_link FROM invites WHERE entitlement_id = ? AND status = 'active'`).bind(ent.id).all<{ id: string; invite_link: string }>();
     await db.batch([
-      db.prepare(`UPDATE entitlements SET status = 'revoked' WHERE id = ? AND status = 'active'`).bind(ent.id),
+      db.prepare(`UPDATE entitlements SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = 'active'`).bind(new Date(clock.now()).toISOString(), ent.id),
       db.prepare(`UPDATE invites SET status = 'revoked' WHERE entitlement_id = ? AND status IN ('creating', 'active')`).bind(ent.id),
       ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
       auditStmt(db, actor, 'access_revoked', id, { reason }),
@@ -141,9 +151,22 @@ export const commands: Record<string, Command> = {
       credit
         ? `Credit ${credit.id} [${credit.status}] source ${credit.source}, ${birr(Number(credit.amount_minor))} ${credit.currency}, account …${credit.account_ref ?? '?'}, payer ${credit.payer_hint ?? '-'}, template ${credit.template_id ?? '-'}${credit.synthetic ? ' SYNTHETIC' : ''}, at ${when(String(credit.occurred_at))}`
         : 'No recorded credit for this reference. Check the merchant statement before /approve_statement.',
+      ...(credit
+        ? []
+        : (await unresolvedCandidates(env.DB, c.provider, c.price_minor)).map(
+            (k) => `Possible credit without reference (verify in statement first, never by amount alone): ${k.id} ${birr(k.amount_minor)} account …${k.account_ref ?? '?'} ${k.time_source === 'received' ? 'SMS received' : 'at'} ${when(k.occurred_at)}${k.synthetic ? ' SYNTHETIC' : ''}`,
+          )),
     ].join('\n');
   },
 
+  async credits(env) {
+    const rows = await env.DB.prepare(`SELECT id, provider, amount_minor, account_ref, occurred_at, time_source, synthetic FROM incoming_credits WHERE status = 'available' AND reference_norm LIKE 'RCPTX%' ORDER BY occurred_at DESC LIMIT 20`).all<{ id: string; provider: string; amount_minor: number; account_ref: string | null; occurred_at: string; time_source: string | null; synthetic: number }>();
+    if (!rows.results.length) return 'No unlinked credits without a reference.';
+    return rows.results.map((k) => `${k.id} ${k.provider} ${birr(k.amount_minor)} account …${k.account_ref ?? '?'} ${k.time_source === 'received' ? 'SMS received' : 'at'} ${when(k.occurred_at)}${k.synthetic ? ' SYNTHETIC' : ''}`).join('\n');
+  },
+  link_credit: (env, actor, [claimId, creditId, ...reason]) => linkCredit(env, actor, claimId ?? '', creditId ?? '', reason.join(' ')),
+  correct_source: (env, actor, [key, source, ...reason]) => (key && source ? correctAttribution(env, actor, key, source, reason.join(' ')) : Promise.resolve('Usage: /correct_source <telegramUserId|participantId> <source> <reason>')),
+  resend_report: (env, actor, [id, ...reason]) => resendReport(env, actor, id ?? '', reason.join(' ')),
   approve: (env, actor, [id, ...reason]) => approveWithCredit(env, actor, id ?? '', reason.join(' ')),
   approve_statement: (env, actor, [id, ...reason]) => approveFromStatement(env, actor, id ?? '', reason.join(' ')),
   reject: (env, actor, [id, ...reason]) => rejectClaim(env, actor, id ?? '', reason.join(' ')),

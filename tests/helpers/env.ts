@@ -68,9 +68,21 @@ export function joinRequest(env: Env, from: string, link: string | undefined, ch
   return webhook(env, { chat_join_request: { chat: { id: Number(chatId) }, from: { id: Number(from) }, ...(link ? { invite_link: { invite_link: link } } : {}) } });
 }
 
-export async function enroll(env: Env, tgId: string, ref?: string) {
-  const r = await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(tgId, undefined, tgId), ...(ref ? { ref } : {}) });
-  return r;
+/** Web enrollment. Without a referral link a self-reported source is needed; default 'other' (regular price). */
+export async function enroll(env: Env, tgId: string, ref?: string, source: string | null = ref ? null : 'other') {
+  return call(env, 'POST', '/api/enroll', { telegram: telegramLogin(tgId, undefined, tgId), ...(ref ? { ref } : {}), ...(source ? { source } : {}) });
+}
+
+/** Presses an inline button in the user's private chat. */
+export function press(env: Env, from: string, data: string, chat: { id: number; type: string } = { id: Number(from), type: 'private' }) {
+  return webhook(env, { callback_query: { id: `cb${updateId}`, from: { id: Number(from) }, data, message: { chat } } });
+}
+
+/** The inline keyboard of the last message sent to a user, as [label, callback_data] pairs. */
+export function lastButtons(to: string): [string, string][] {
+  const m = [...mockTelegram.calls].reverse().find((c) => c.method === 'sendMessage' && String(c.params.chat_id) === to && c.params.reply_markup);
+  const kb = (m?.params.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] } | undefined)?.inline_keyboard ?? [];
+  return kb.map(([b]) => [b!.text, b!.callback_data]);
 }
 
 export function lastReply(to: string) {

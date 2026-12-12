@@ -1,4 +1,5 @@
 // Shared environment, config and small helpers. Every flag fails closed.
+import { CATEGORIES, DEFAULT_DISCOUNT_CATEGORIES, type Category } from '@mc/domain';
 
 export interface Env {
   DB: D1Database;
@@ -18,6 +19,18 @@ export interface Env {
   PAYMENT_WINDOW_HOURS?: string;
   PUBLIC_BASE_URL?: string; // enrollment page origin shown by the bot (https in production)
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
+  COURSE_DESCRIPTION?: string; // owner-approved course text; unset -> no description is shown (never invented)
+  // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
+  INFLUENCER_1_NAME?: string;
+  INFLUENCER_2_NAME?: string;
+  DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer1_self,influencer2
+  // Daily Influencer 1 report (WO-047..049)
+  INFLUENCER_1_EMAIL?: string; // unset -> reports are generated but never delivered
+  INFLUENCER_REPORT_ENABLED?: string; // 'false' stops generation
+  REPORT_DELAY_MINUTES?: string; // after Addis midnight; default 5 (00:05 EAT)
+  EMAIL_MODE?: string; // disabled (default) | mock. No live provider is implemented.
+  // Client dashboard (WO-050): Telegram IDs allowed read-only access, in addition to admins.
+  DASHBOARD_VIEWER_IDS?: string;
 }
 
 const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -35,6 +48,12 @@ export function config(env: Env) {
     allowedTemplates: list(env.ALLOWED_TEMPLATES).filter((t) => !(production && t.startsWith('synthetic-'))),
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
+    viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
+    discountCategories: env.DISCOUNT_CATEGORIES === undefined ? DEFAULT_DISCOUNT_CATEGORIES : (list(env.DISCOUNT_CATEGORIES).filter((c) => (CATEGORIES as readonly string[]).includes(c)) as Category[]),
+    influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Influencer 1', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Influencer 2' },
+    reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
+    reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
+    emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : ('disabled' as const),
   };
 }
 
@@ -85,6 +104,23 @@ export function outboxStmt(db: D1Database, kind: string, dedupeKey: string, payl
 /** Queue a text notification to every configured admin (deduplicated by key). */
 export function alertAdmins(db: D1Database, env: Env, key: string, text: string) {
   return config(env).admins.map((chatId) => outboxStmt(db, 'notify', `alert:${key}:${chatId}`, { chatId, text }));
+}
+
+/** Missing owner/client configuration, for /health and the dashboard. Names only, never values. */
+export function missingConfig(env: Env): string[] {
+  const out: string[] = [];
+  const cfg = config(env);
+  if (!cfg.admins.length) out.push('ADMIN_TELEGRAM_IDS');
+  if (!cfg.chatId) out.push('MASTERCLASS_CHAT_ID');
+  if (!env.SUPPORT_CONTACT) out.push('SUPPORT_CONTACT');
+  if (!env.PUBLIC_BASE_URL) out.push('PUBLIC_BASE_URL');
+  if (!env.COURSE_DESCRIPTION) out.push('COURSE_DESCRIPTION');
+  if (!env.INFLUENCER_1_NAME) out.push('INFLUENCER_1_NAME');
+  if (!env.INFLUENCER_2_NAME) out.push('INFLUENCER_2_NAME');
+  if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');
+  if (!cfg.viewers.length) out.push('DASHBOARD_VIEWER_IDS');
+  if (env.EMAIL_MODE && !['mock', 'disabled'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (no live provider)`);
+  return out;
 }
 
 export async function getSetting(db: D1Database, key: string): Promise<string | null> {

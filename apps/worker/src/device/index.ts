@@ -3,7 +3,7 @@
 // an event that sat in the offline queue for hours is still accepted with its original occurredAt.
 import type { Context, Hono } from 'hono';
 import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
-import { normalizePayerHint, normalizeReference } from '@mc/domain';
+import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolvedReference } from '@mc/domain';
 import { alertAdmins, audit, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -94,8 +94,10 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
     return ack('accepted');
   }
   if (ev.synthetic && !config(env).allowSynthetic) return ack('rejected', 'synthetic_not_allowed');
-  const ref = normalizeReference(ev.reference);
-  if (!ref) return ack('rejected', 'invalid_reference');
+  const unresolved = ev.type === 'credit' && ev.reference === null;
+  // The contract guarantees receiptKey whenever reference is null.
+  const ref = ev.reference === null ? unresolvedReference(ev.type === 'credit' ? (ev.receiptKey ?? '') : '') : normalizeReference(ev.reference);
+  if (!ref || (!unresolved && isUnresolvedReference(ref))) return ack('rejected', 'invalid_reference');
   if (ev.type === 'reversal') {
     const r = await reverseCredit(env, `device:${deviceId}`, ev.provider, ref);
     return ack(r === 'duplicate' ? 'duplicate' : 'accepted');
@@ -109,10 +111,10 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
     await db.batch([
       db
         .prepare(
-          `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
-           VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at, time_source)
+           VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, normalizePayerHint(ev.payerHint), ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso()),
+        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, normalizePayerHint(ev.payerHint), ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso(), ev.timeSource ?? null),
       db.prepare('UPDATE devices SET last_credit_at = ? WHERE id = ?').bind(nowIso(), deviceId),
     ]);
   } catch (e) {
@@ -123,6 +125,14 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
       ...alertAdmins(db, env, `dupref:${ev.provider}:${ref}`, `A second ${ev.provider} credit with reference …${ref.slice(-4)} was received; the first record was kept. Verify in the merchant statement.`),
     ]);
     return ack('duplicate', 'reference_already_recorded');
+  }
+  if (unresolved) {
+    // No provider reference: never auto-matched. A reviewer links it to a claim after checking the statement.
+    await db.batch([
+      auditStmt(db, `device:${deviceId}`, 'credit_without_reference', ev.eventId, { provider: ev.provider }),
+      ...alertAdmins(db, env, `unresolved:${ev.eventId}`, `${ev.provider.toUpperCase()} credit of ${ev.amountMinor / 100} ETB to account …${ev.accountRef ?? '?'} has no transaction reference (receipt link only). It stays unmatched until you verify it in the merchant statement and link it: /credits, then /link_credit <claimId> <creditId> <reason>.`),
+    ]);
+    return ack('accepted');
   }
   await onCreditRecorded(env, ev.provider, ref);
   return ack('accepted');

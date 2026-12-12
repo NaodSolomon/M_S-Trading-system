@@ -37,7 +37,7 @@ describe('direct enrollment with manual statement approval', () => {
   it('runs end to end and admits only the right account', async () => {
     const e = await enroll(env, '7000000001');
     expect(e.status).toBe(200);
-    expect(e.json).toMatchObject({ priceMinor: 330000, attribution: 'direct', status: 'pending_payment', alreadyEnrolled: false });
+    expect(e.json).toMatchObject({ priceMinor: 330000, discounted: false, status: 'pending_payment', alreadyEnrolled: false });
 
     const c = await claim(e.cookie!, 'ft00a1234567', 330000);
     expect(c.status).toBe(201);
@@ -83,16 +83,16 @@ describe('direct enrollment with manual statement approval', () => {
 describe('referral attribution and identity', () => {
   it('prices referral at 300000 and freezes first-touch attribution', async () => {
     const a = await enroll(env, '7000000002', 'creator');
-    expect(a.json).toMatchObject({ priceMinor: 300000, attribution: 'referral' });
+    expect(a.json).toMatchObject({ priceMinor: 300000, discounted: true });
     clock.now = () => T0 + 1000;
     const again = await enroll(env, '7000000002');
-    expect(again.json).toMatchObject({ priceMinor: 300000, attribution: 'referral', alreadyEnrolled: true });
+    expect(again.json).toMatchObject({ priceMinor: 300000, discounted: true, alreadyEnrolled: true });
     // Direct user cannot later switch to the referral price.
     const d = await enroll(env, '7000000003');
     clock.now = () => T0 + 2000;
     const d2 = await enroll(env, '7000000003', 'CREATOR');
     expect(d.json.priceMinor).toBe(330000);
-    expect(d2.json).toMatchObject({ priceMinor: 330000, attribution: 'direct' });
+    expect(d2.json).toMatchObject({ priceMinor: 330000, discounted: false });
     expect(count('enrollments')).toBe(2);
   });
 
@@ -100,8 +100,8 @@ describe('referral attribution and identity', () => {
     expect((await enroll(env, '7000000004', 'NOPE')).json.error).toBe('unknown_referral_code');
     const login = telegramLogin('7000000005');
     expect((await call(env, 'POST', '/api/enroll', { telegram: { ...login, id: 7000000006 } })).json.error).toBe('telegram_login_invalid');
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login })).status).toBe(200);
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login })).json.error).toBe('telegram_login_replayed');
+    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'organic' })).status).toBe(200);
+    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'organic' })).json.error).toBe('telegram_login_replayed');
     const old = telegramLogin('7000000007', Math.floor(T0 / 1000) - 3600);
     expect((await call(env, 'POST', '/api/enroll', { telegram: old })).json.error).toBe('telegram_login_invalid');
   });

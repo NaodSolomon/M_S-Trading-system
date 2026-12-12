@@ -1,7 +1,6 @@
 // Affiliate reports, admin controls and receipt hints. Synthetic data; mock Telegram transport.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, call, clock, command, enroll, inviteLinkFor, joinRequest, lastReply, makeEnv, mockTelegram, processOutbox } from '../helpers/env.ts';
-import { enqueueReports } from '../../apps/worker/src/reports/index.ts';
+import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, mockTelegram, processOutbox } from '../helpers/env.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
@@ -21,89 +20,37 @@ async function enrollPaid(tgId: string, reference: string, ref?: string) {
 
 beforeEach(() => ({ env, db } = makeEnv()));
 
-describe('affiliate reports', () => {
-  async function timeline() {
+describe('former 6-hour affiliate reports (WO-048)', () => {
+  it('are no longer queued or sent to the affiliate by the scheduler; replay rows are still purged', async () => {
     at('2026-12-11T09:10:00Z');
-    const a = await enrollPaid('7200000001', 'FT2000000001', 'CREATOR');
-    at('2026-12-11T09:20:00Z');
-    await enrollPaid('7200000002', 'FT2000000002'); // direct: must never appear in the creator's counts
-    at('2026-12-11T10:00:00Z');
-    const c = await enrollPaid('7200000003', 'FT2000000003', 'CREATOR');
-    at('2026-12-11T11:00:00Z');
-    await command(env, ADMIN, `/approve_statement ${a.claimId} verified in statement`);
-    await processOutbox(env);
-    at('2026-12-11T11:30:00Z');
-    await joinRequest(env, '7200000001', inviteLinkFor('7200000001'));
-    at('2026-12-11T15:30:00Z'); // late payment lands in the next window
-    await command(env, ADMIN, `/approve_statement ${c.claimId} verified in statement`);
-    at('2026-12-11T16:00:00Z');
-    await command(env, ADMIN, `/refund ${a.enrollmentId} merchant refunded outside system`);
-  }
-
-  it('counts per [start,end) window and cumulatively, referral only, no personal data', async () => {
-    await timeline();
-    at('2026-12-11T21:05:00Z');
-    expect(await enqueueReports(env)).toBe(4); // 21-03 (empty), 03-09 (empty), 09-15, 15-21 UTC
-    expect(await enqueueReports(env)).toBe(0); // durable window key: no duplicates
-    mockTelegram.calls = [];
-    await processOutbox(env);
-    const sent = reports();
-    expect(sent).toHaveLength(4);
-    expect(sent[0]).toMatch(/2026-12-11 00:00 \(Addis Ababa\) → 2026-12-11 06:00/);
-    expect(sent[0]).toMatch(/This window: registrations 0, confirmed payments 0, joined 0, refunds 0/);
-    expect(sent[2]).toMatch(/This window: registrations 2, confirmed payments 1, joined 1, refunds 0/);
-    expect(sent[2]).toMatch(/Cumulative: registrations 2, confirmed payments 1, joined 1, refunds 0, awaiting payment 1/);
-    expect(sent[3]).toMatch(/This window: registrations 0, confirmed payments 1, joined 0, refunds 1/);
-    expect(sent[3]).toMatch(/Cumulative: registrations 2, confirmed payments 2, joined 1, refunds 1, awaiting payment 0/);
-    for (const t of sent) expect(t).not.toMatch(/FT2|7200000|User/);
+    await enrollPaid('7200000001', 'FT2000000001', 'CREATOR');
+    at('2026-12-12T10:00:00Z');
+    await runScheduled(env, '*/5 * * * *');
+    await runScheduled(env, '5 21 * * *');
+    expect(reports()).toHaveLength(0);
+    expect(db.raw.prepare(`SELECT count(*) n FROM outbox WHERE kind = 'report'`).get()).toEqual({ n: 0 });
+    expect(db.raw.prepare('SELECT count(*) n FROM auth_replays').get()).toEqual({ n: 0 });
   });
 
-  it('stops after the window that contains campaign close', async () => {
-    db.raw.exec(`UPDATE campaigns SET closes_at = '2026-12-11T10:00:00.000Z'`);
-    at('2026-12-12T03:05:00Z');
-    expect(await enqueueReports(env)).toBe(3);
-  });
-
-  it('no configured recipient -> generated but never sent', async () => {
-    db.raw.exec(`UPDATE affiliates SET report_chat_id = NULL`);
+  it('a legacy queued report: definite failures retry, ambiguous sends stop and alert, admin /retry re-queues', async () => {
     at('2026-12-11T03:05:00Z');
-    await enqueueReports(env);
-    await processOutbox(env);
-    expect(db.raw.prepare(`SELECT status FROM outbox WHERE kind = 'report'`).get()).toEqual({ status: 'skipped' });
-    expect(mockTelegram.calls.filter((c) => c.method === 'sendMessage')).toHaveLength(0);
-  });
-
-  it('definite failures retry with backoff; ambiguous sends stop and alert; admin /retry re-queues', async () => {
-    at('2026-12-11T03:05:00Z');
-    await enqueueReports(env);
+    db.raw.prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) VALUES ('o_legacy', 'report', 'legacy', ?, ?, ?)`).run(JSON.stringify({ chatId: CREATOR_CHAT, text: 'legacy' }), '2026-12-11T03:05:00.000Z', '2026-12-11T03:05:00.000Z');
     mockTelegram.fail = (m, p) => (m === 'sendMessage' && p.chat_id === CREATOR_CHAT ? new TelegramApiError(m, 'Forbidden: bot was blocked by the user', 403) : undefined);
     await processOutbox(env);
     expect(db.raw.prepare(`SELECT status, attempts FROM outbox WHERE kind = 'report'`).get()).toEqual({ status: 'pending', attempts: 1 });
-
     at('2026-12-11T03:30:00Z');
     mockTelegram.fail = (m, p) => (m === 'sendMessage' && p.chat_id === CREATOR_CHAT ? new Error('fetch failed: socket closed') : undefined);
     await processOutbox(env);
-    const row = db.raw.prepare(`SELECT id, status FROM outbox WHERE kind = 'report'`).get() as { id: string; status: string };
-    expect(row.status).toBe('ambiguous');
+    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = 'o_legacy'`).get()).toEqual({ status: 'ambiguous' });
     mockTelegram.fail = null;
     await processOutbox(env);
     expect(lastReply(ADMIN)).toMatch(/ambiguous/);
-
-    await command(env, '7200000009', `/retry ${row.id}`);
+    await command(env, '7200000009', '/retry o_legacy');
     expect(lastReply('7200000009')).toMatch(/Unknown command/);
-    await command(env, ADMIN, `/retry ${row.id}`);
+    await command(env, ADMIN, '/retry o_legacy');
     expect(lastReply(ADMIN)).toMatch(/twice/);
     await processOutbox(env);
-    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = ?`).get(row.id)).toEqual({ status: 'sent' });
-  });
-
-  it('scheduled handler enqueues, sends and purges replay rows', async () => {
-    at('2026-12-11T03:01:00Z');
-    await enroll(env, '7200000010');
-    at('2026-12-12T09:00:00Z');
-    await runScheduled(env, '0 3,9,15,21 * * *');
-    expect(reports().length).toBeGreaterThan(0);
-    expect(db.raw.prepare('SELECT count(*) n FROM auth_replays').get()).toEqual({ n: 0 });
+    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = 'o_legacy'`).get()).toEqual({ status: 'sent' });
   });
 });
 

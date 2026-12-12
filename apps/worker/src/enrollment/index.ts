@@ -3,9 +3,10 @@
 import type { Context, Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { claimRequest, enrollRequest } from '@mc/contracts';
-import { extractReceiptHints, maskId, normalizePayerHint, normalizeReference, priceFor } from '@mc/domain';
+import { extractReceiptHints, isUnresolvedReference, maskId, normalizePayerHint, normalizeReference } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, timingSafeEqual, type Env } from '../core.ts';
 import { tryMatchClaim } from '../payments/index.ts';
+import { categoryOfRow, choiceLabels, participantByTelegram, priceOf, QUESTION, recordFirstTouch } from '../attribution/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { PAGE, PAGE_CSP } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -36,10 +37,10 @@ export async function verifyTelegramLogin(data: Record<string, unknown>, botToke
   return typeof hash === 'string' && timingSafeEqual(hex, hash) && age <= LOGIN_MAX_AGE_S && age >= -60;
 }
 
-type EnrollmentRow = { id: string; participant_id: string; affiliate_id: string | null; price_minor: number; status: string; created_at: string };
+type EnrollmentRow = { id: string; participant_id: string; affiliate_id: string | null; price_minor: number; status: string; created_at: string; pricing_basis: string | null; direct_price_minor: number };
 
 function enrollmentByKeyHash(db: D1Database, keyHash: string) {
-  return db.prepare('SELECT * FROM enrollments WHERE web_key_hash = ?').bind(keyHash).first<EnrollmentRow>();
+  return db.prepare('SELECT e.*, c.direct_price_minor FROM enrollments e JOIN campaigns c ON c.id = e.campaign_id WHERE e.web_key_hash = ?').bind(keyHash).first<EnrollmentRow>();
 }
 
 async function enrollmentFromCookie(c: C) {
@@ -66,7 +67,8 @@ async function statusBody(db: D1Database, e: EnrollmentRow) {
     status: e.status,
     priceMinor: e.price_minor,
     currency: 'ETB',
-    attribution: e.affiliate_id ? 'referral' : 'direct',
+    discounted: e.price_minor < e.direct_price_minor,
+    pricingBasis: e.pricing_basis ?? 'legacy',
     claims: claims.results.map((x) => ({ id: x.id, provider: x.provider, reference: maskId(x.reference_norm), status: x.status })),
     access: { entitled: access?.entitlement === 'active', invited: !!access?.invited, joined: !!access?.joined },
   };
@@ -102,9 +104,6 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     if (!(await verifyTelegramLogin(tgLogin, token))) return c.json({ error: 'telegram_login_invalid' }, 401);
 
     const db = c.env.DB;
-    const replay = await db.prepare('INSERT OR IGNORE INTO auth_replays (hash, created_at) VALUES (?, ?)').bind(tgLogin.hash, nowIso()).run();
-    if (replay.meta.changes !== 1) return c.json({ error: 'telegram_login_replayed' }, 401);
-
     const camp = await getCampaign(db);
     const now = clock.now();
     if (!camp || camp.status !== 'active' || now < Date.parse(camp.opens_at) || now >= Date.parse(camp.closes_at)) return c.json({ error: 'campaign_not_open' }, 409);
@@ -117,25 +116,43 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     }
 
     const tgId = String(tgLogin.id);
+    // Source must be known before the price is fixed. Checked before the login is marked used, so the page can
+    // ask the question and resubmit the same signed login.
+    const known = await participantByTelegram(db, tgId);
+    const hasEnrollment = known && (await db.prepare('SELECT 1 FROM enrollments WHERE participant_id = ?').bind(known.id).first());
+    if (!known?.acquisition_source && !affiliateId && !body.data.source && !hasEnrollment) return c.json({ error: 'source_required', question: QUESTION, choices: choiceLabels(c.env) }, 409);
+
+    const replay = await db.prepare('INSERT OR IGNORE INTO auth_replays (hash, created_at) VALUES (?, ?)').bind(tgLogin.hash, nowIso()).run();
+    if (replay.meta.changes !== 1) return c.json({ error: 'telegram_login_replayed' }, 401);
+
     const name = [tgLogin.first_name, tgLogin.last_name].filter(Boolean).join(' ').slice(0, 128) || null;
     await db
-      .prepare('INSERT INTO participants (id, telegram_user_id, display_name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (telegram_user_id) DO UPDATE SET display_name = excluded.display_name')
-      .bind(randomId('p_'), tgId, name, nowIso())
+      .prepare(
+        'INSERT INTO participants (id, telegram_user_id, display_name, created_at, registration_started_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (telegram_user_id) DO UPDATE SET display_name = excluded.display_name, registration_started_at = COALESCE(registration_started_at, excluded.registration_started_at)',
+      )
+      .bind(randomId('p_'), tgId, name, nowIso(), nowIso())
       .run();
-    const participant = (await db.prepare('SELECT id FROM participants WHERE telegram_user_id = ?').bind(tgId).first<{ id: string }>())!;
+    let participant = (await participantByTelegram(db, tgId))!;
+    // First touch: an existing source always wins; otherwise a validated link, otherwise the self-reported answer.
+    if (!participant.acquisition_source && (affiliateId || body.data.source)) {
+      await (affiliateId ? recordFirstTouch(db, participant.id, 'influencer1', 'affiliate_link', affiliateId) : recordFirstTouch(db, participant.id, body.data.source!, 'self_reported'));
+      participant = (await participantByTelegram(db, tgId))!;
+    }
+    const category = categoryOfRow(participant);
 
     const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
     const keyHash = await sha256Hex(key);
     const enrollmentId = randomId('e_');
+    const enrollmentAffiliate = category === 'influencer1_link' ? participant.attribution_affiliate_id : null;
     const ins = await db
       .prepare(
-        `INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, 'ETB', ?, ?) ON CONFLICT (campaign_id, participant_id) DO NOTHING`,
+        `INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at, pricing_basis)
+         VALUES (?, ?, ?, ?, ?, 'ETB', ?, ?, ?) ON CONFLICT (campaign_id, participant_id) DO NOTHING`,
       )
-      .bind(enrollmentId, camp.id, participant.id, affiliateId, priceFor(camp, affiliateId !== null), keyHash, nowIso())
+      .bind(enrollmentId, camp.id, participant.id, enrollmentAffiliate, priceOf(c.env, camp, category), keyHash, nowIso(), category)
       .run();
     if (ins.meta.changes === 1) {
-      await auditStmt(db, `tg:${tgId}`, 'enrollment_created', enrollmentId, { attribution: affiliateId ? 'referral' : 'direct' }).run();
+      await auditStmt(db, `tg:${tgId}`, 'enrollment_created', enrollmentId, { pricingBasis: category }).run();
     } else {
       // Returning participant (new device/browser). Attribution and price stay as first recorded.
       await db.prepare('UPDATE enrollments SET web_key_hash = ? WHERE campaign_id = ? AND participant_id = ?').bind(keyHash, camp.id, participant.id).run();
@@ -160,7 +177,7 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     const body = claimRequest.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'invalid_request' }, 400);
     const ref = normalizeReference(body.data.reference);
-    if (!ref) return c.json({ error: 'invalid_reference' }, 400);
+    if (!ref || isUnresolvedReference(ref)) return c.json({ error: 'invalid_reference' }, 400);
     // No automatic over/underpayment acceptance: the order price is the only valid amount.
     if (body.data.amountMinor !== e.price_minor) return c.json({ error: 'amount_must_equal_price', priceMinor: e.price_minor }, 400);
     const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
