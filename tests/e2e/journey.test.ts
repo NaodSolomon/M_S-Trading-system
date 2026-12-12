@@ -1,5 +1,6 @@
 // WO-037: the whole synthetic customer journey, steps 1-19, for a discounted (affiliate link, CBE) and a regular
-// (questionnaire, telebirr) customer. Mock Telegram transport, synthetic device, synthetic receipts. Receipt
+// (questionnaire, telebirr) customer, through the OPTIONAL website channel (receipt recognition is browser-side).
+// The primary Telegram-only journey is tests/e2e/telegram-first.test.ts. Mock Telegram transport, synthetic device, synthetic receipts. Receipt
 // recognition runs in the browser; here the same domain extractor reads the OCR-shaped synthetic text.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, call, clock, command, enroll, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, press, processOutbox } from '../helpers/env.ts';
@@ -37,12 +38,12 @@ async function journey(user: string, how: { link?: string; answer?: string }, re
   return { cookie: e.cookie!, claimId: String(c.json.claimId), price: Number(e.json.priceMinor), ref: hints.reference!, provider: hints.provider! };
 }
 
-describe('integrated synthetic enrollment journey (WO-037)', () => {
+describe('integrated synthetic enrollment journey via the optional website (WO-037)', () => {
   it('discounted and regular customers go from /start to admission, analytics and the daily report', async () => {
     const device = await pairDevice(env);
     const A = '7600000001', B = '7600000002';
     const a = await journey(A, { link: 'ref_CREATOR' }, cbeScreenshot('3,000.00', 'FT26345J0URA'), T0 + 60_000);
-    const b = await journey(B, { answer: 'M_S Trading advertisements' }, telebirrReceipt('3,300', 'DLJOURNEYB1'), T0 + 120_000);
+    const b = await journey(B, { answer: 'M_S Trading' }, telebirrReceipt('3,300', 'DLJOURNEYB1'), T0 + 120_000);
     expect([a.price, b.price]).toEqual([300000, 330000]);
     expect(q(`SELECT pricing_basis FROM enrollments WHERE id = (SELECT e.id FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?)`, A)).toEqual({ pricing_basis: 'influencer1_link' });
 
@@ -99,7 +100,7 @@ describe('integrated synthetic enrollment journey (WO-037)', () => {
     const snap = JSON.parse(q<{ snapshot: string }>(`SELECT snapshot FROM influencer_reports`).snapshot) as ReportSnapshot;
     expect(snap.periodStartDate).toBe('2026-12-11');
     expect(snap.link.period).toMatchObject({ newUsers: 1, registrationCompleted: 1, verifiedPayments: 1, admissions: 1, verifiedRevenueMinor: 300000, pendingConfirmations: 0 });
-    expect(snap.selfReported.period).toMatchObject({ newUsers: 0, verifiedPayments: 0 });
+    expect((snap as unknown as Record<string, unknown>).selfReported).toBeUndefined();
     expect(JSON.stringify(snap)).not.toMatch(new RegExp(`${A}|${B}|${a.ref}|${b.ref}|330000`));
   });
 });

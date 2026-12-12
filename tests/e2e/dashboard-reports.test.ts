@@ -84,22 +84,25 @@ describe('dashboard authentication', () => {
     const csv = await req('/dashboard/api/export.csv?range=campaign', h);
     expect(csv.headers.get('content-type')).toMatch(/text\/csv/);
     expect(csv.text).toMatch(/^section,category,label,acquired_users/);
-    expect(csv.text).toContain('influencer1_link,Creator One (SYNTHETIC): affiliate link,1,1,1,0,0');
+    expect(csv.text).toContain('influencer1_link,Creator One (SYNTHETIC) (affiliate link),1,1,1,0,0');
     expect(csv.text).not.toMatch(/7500000002|User7500000002|ref|FT/);
     await req('/dashboard/logout', { method: 'POST', ...h });
     expect((await req('/dashboard/api/reports', h)).status).toBe(401);
   });
 });
 
-/** Influencer 1 link user pays, a self-reported user registers, an Influencer 2 user pays, all on 2026-12-12 Addis. */
+/** Influencer 1 link user pays, an M_S Trading user pays, an Influencer 2 user pays, one user never answers; all 2026-12-12 Addis. */
 async function campaignDay() {
   at('2026-12-12T06:00:00Z');
   const a = await enroll(env, '7500000010', 'CREATOR');
   const ca = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00001', amountMinor: 300000 }, a.cookie);
   await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} statement line checked, synthetic`);
   await command(env, '7500000011', '/start');
-  await press(env, '7500000011', lastButtons('7500000011')[0]![1]); // Influencer 1, self-reported
-  await enroll(env, '7500000011', undefined, null);
+  await press(env, '7500000011', lastButtons('7500000011')[1]![1]); // M_S Trading
+  const b = await enroll(env, '7500000011', undefined, null);
+  const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 330000 }, b.cookie);
+  await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} statement line checked, synthetic`);
+  await command(env, '7500000013', '/start'); // pending: never answers
   const c = await enroll(env, '7500000012', undefined, 'influencer2');
   const cc = await call(env, 'POST', '/api/claims', { provider: 'telebirr', reference: 'TB26RPT0001', amountMinor: 300000 }, c.cookie);
   await command(env, ADMIN, `/approve_statement ${String(cc.json.claimId)} statement line checked, synthetic`);
@@ -119,14 +122,14 @@ describe('daily Influencer 1 report', () => {
     expect(r).toMatchObject({ status: 'simulated', period_start: '2026-12-11T21:00:00.000Z', period_end: '2026-12-12T21:00:00.000Z' });
     const s = JSON.parse(r.snapshot);
     expect(s.link.period).toEqual({ newUsers: 1, registrationStarted: 1, registrationCompleted: 1, verifiedPayments: 1, pendingConfirmations: 0, admissions: 0, verifiedRevenueMinor: 300000, registrationRate: 100, paymentRate: 100 });
-    expect(s.selfReported.period).toMatchObject({ newUsers: 1, registrationCompleted: 1, verifiedPayments: 0 });
+    expect(s.selfReported).toBeUndefined(); // validated affiliate-link performance only (WO-055)
     expect(s.link.toDate).toEqual({ users: 1, verifiedPayments: 1, verifiedRevenueMinor: 300000, paymentRate: 100 });
     // Exactly one simulated email per report day, to the configured address only.
     expect(mockEmail.sent).toHaveLength(2);
     expect(new Set(mockEmail.sent.map((m) => m.to))).toEqual(new Set(['influencer1@example.invalid']));
   });
 
-  it('email content: brand, period, separate self-reported block; no PII, no other influencer, no client totals', async () => {
+  it('email content: brand, period, affiliate link only; no self-reported block, no PII, no other source, no client totals', async () => {
     await campaignDay();
     at('2026-12-12T21:10:00Z');
     await runScheduled(env, '*/5 * * * *');
@@ -134,10 +137,11 @@ describe('daily Influencer 1 report', () => {
     expect(m.subject).toBe('M_S Trading daily report for Creator One (SYNTHETIC): 2026-12-12');
     expect(m.text).toContain('Reporting period: 2026-12-12 00:00 to 24:00 (Addis Ababa time)');
     expect(m.text).toContain('- Verified enrollment revenue: 3,000.00 ETB');
-    expect(m.text).toMatch(/SELF-REPORTED \(separate from your link\)\nCustomers who said/);
+    expect(m.text).toContain('YOUR AFFILIATE LINK (validated)\n- New users who started the bot: 1');
+    expect(m.text).toContain('- Verified paying customers: 1');
     expect(m.html).toMatch(/<html lang="en">/);
     for (const body of [m.text, m.html]) {
-      expect(body).not.toMatch(/7500000010|7500000011|7500000012|User75|FT26RPT|TB26RPT|Creator Two|6,000|commission:/);
+      expect(body).not.toMatch(/7500000010|7500000011|7500000012|7500000013|User75|FT26RPT|TB26RPT|Creator Two|self-reported|questionnaire|M_S Trading \(|9,300|6,300|6,000|commission:/i);
     }
   });
 
@@ -247,6 +251,13 @@ describe('daily Influencer 1 report', () => {
     expect(preview.headers.get('content-security-policy')).toMatch(/sandbox/);
     expect(preview.text).toContain('Daily report for Creator One (SYNTHETIC)');
     const an = JSON.parse((await req('/dashboard/api/analytics?range=yesterday', h)).text);
-    expect(an.activity).toMatchObject({ newUsers: 3, verifiedPayments: 2, verifiedRevenueMinor: 600000, discountMinor: 60000 });
+    expect(an.activity).toMatchObject({ newUsers: 4, newUsersClassified: 3, newUsersPending: 1, newUsersLegacy: 0, verifiedPayments: 3, verifiedRevenueMinor: 930000, discountMinor: 60000 });
+    // Three active sources, each with its own row; the unanswered user is pending, never M_S Trading.
+    const by = Object.fromEntries(an.byCategory.map((r: { category: string }) => [r.category, r]));
+    expect(by.influencer1_link).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
+    expect(by.influencer2).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
+    expect(by.client_ads).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 330000, discountMinor: 0 });
+    expect(by.pending).toMatchObject({ users: 1, registrationCompleted: 0, verified: 0 });
+    expect(an.labels).toMatchObject({ influencer1_link: 'Creator One (SYNTHETIC) (affiliate link)', influencer2: 'Creator Two (SYNTHETIC) (questionnaire)', client_ads: 'M_S Trading (questionnaire)' });
   });
 });

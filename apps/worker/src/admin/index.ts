@@ -29,7 +29,7 @@ export const commands: Record<string, Command> = {
       '/devices  /paircode  /revoke_device <id>',
       '/participant <telegramUserId|participantId>  /enrollment <enrollmentId>',
       '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
-      '/correct_source <telegramUserId|participantId> <influencer1|influencer2|client_ads|organic|other> <reason>',
+      '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: Influencer 1 needs their link',
       '/resend_report <reportId> <reason>: re-queue a daily influencer email',
       '/dashboard: client dashboard sign-in link',
       '/health  /report  /retry <outboxId>  /export',

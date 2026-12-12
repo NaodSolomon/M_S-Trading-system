@@ -1,0 +1,62 @@
+// Canonical enrollment and payment-claim creation, shared by the Telegram bot (primary, WO-056) and the optional
+// website. One code path, so price, attribution and claim rules cannot drift between the two channels.
+import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Provider } from '@mc/domain';
+import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
+import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
+import { tryMatchClaim } from '../payments/index.ts';
+
+const MAX_CLAIMS_PER_ENROLLMENT = 5;
+
+export const enrollmentOpen = (env: Env, camp: Campaign | null) => {
+  const now = clock.now();
+  return !!camp && config(env).paymentFlow && camp.status === 'active' && now >= Date.parse(camp.opens_at) && now < Date.parse(camp.closes_at);
+};
+
+/** A web key nobody holds: bot enrollments still satisfy web_key_hash NOT NULL UNIQUE; signing in on the website replaces it. */
+export const unusedKeyHash = () => sha256Hex(crypto.getRandomValues(new Uint8Array(32)));
+
+/**
+ * Creates the participant's enrollment, priced server-side from the recorded first-touch source. Refuses while the
+ * source is still pending: a price is never fixed before the questionnaire is answered (WO-053). Idempotent: a
+ * second call returns created=false and changes nothing.
+ */
+export async function createEnrollment(env: Env, camp: Campaign, participant: ParticipantRow, keyHash: string, actor: string) {
+  const category = categoryOfRow(participant);
+  if (category === 'pending') return { error: 'source_required' as const };
+  const enrollmentId = randomId('e_');
+  const db = env.DB;
+  const ins = await db
+    .prepare(
+      `INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at, pricing_basis)
+       VALUES (?, ?, ?, ?, ?, 'ETB', ?, ?, ?) ON CONFLICT (campaign_id, participant_id) DO NOTHING`,
+    )
+    .bind(enrollmentId, camp.id, participant.id, category === 'influencer1_link' ? participant.attribution_affiliate_id : null, priceOf(env, camp, category), keyHash, nowIso(), category)
+    .run();
+  if (ins.meta.changes === 1) await auditStmt(db, actor, 'enrollment_created', enrollmentId, { pricingBasis: category }).run();
+  return { created: ins.meta.changes === 1 };
+}
+
+export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' };
+
+/** Records a payment claim for the enrollment's own fixed price (the customer never supplies an amount here). */
+export async function submitClaim(env: Env, e: { id: string; status: string; price_minor: number }, provider: Provider, rawReference: string, rawPayerHint: string | undefined, actor: string): Promise<ClaimResult> {
+  const db = env.DB;
+  if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
+  if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
+  const ref = normalizeReference(rawReference);
+  if (!ref || isUnresolvedReference(ref)) return { error: 'invalid_reference' };
+  const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
+  if ((count?.n ?? 0) >= MAX_CLAIMS_PER_ENROLLMENT) return { error: 'too_many_claims' };
+  const claimId = randomId('c_');
+  try {
+    await db.batch([
+      db
+        .prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), nowIso()),
+      auditStmt(db, actor, 'claim_submitted', claimId),
+    ]);
+  } catch {
+    return { error: 'claim_already_open' };
+  }
+  return { claimId, outcome: await tryMatchClaim(env, claimId) };
+}

@@ -18,8 +18,8 @@ export interface ReportSnapshot {
   campaignName: string;
   periodStartDate: string; // Addis calendar date covered
   generatedAt: string;
-  link: { period: Block; toDate: ToDate };
-  selfReported: { period: Block; toDate: ToDate };
+  link: { period: Block; toDate: ToDate }; // validated affiliate-link customers only (WO-055)
+  // Snapshots generated before MC-INTEGRATION-005A also hold a 'selfReported' block; it is never rendered.
 }
 interface Block {
   newUsers: number;
@@ -39,9 +39,10 @@ interface ToDate {
   paymentRate: number | null;
 }
 
-/** Only aggregate counts of Influencer 1's own customers: no names, IDs, references or client-wide totals. */
+/** Only aggregate counts of Influencer 1's validated-link customers: no names, IDs, references, self-reported
+ *  answers, other sources or client-wide totals. */
 export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number): ReportSnapshot {
-  const part = (category: 'influencer1_link' | 'influencer1_self') => {
+  const part = (category: 'influencer1_link') => {
     const p = computeAnalytics(ds, day, { categories: [category] }, now);
     const c = computeAnalytics(ds, { start: Math.min(Date.parse(campaign.opens_at), day.start), end: day.end }, { categories: [category] }, now);
     return {
@@ -60,7 +61,7 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
       toDate: { users: c.activity.newUsers, verifiedPayments: c.activity.verifiedPayments, verifiedRevenueMinor: c.activity.verifiedRevenueMinor, paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers) },
     };
   };
-  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link'), selfReported: part('influencer1_self') };
+  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link') };
 }
 
 const etb = (minor: number) => `${Math.trunc(minor / 100).toLocaleString('en-US')}.${String(Math.abs(minor % 100)).padStart(2, '0')} ETB`;
@@ -88,7 +89,6 @@ export function renderReportEmail(s: ReportSnapshot) {
   ];
   const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
   const disclaimer = `Automatic report from ${BRAND}. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. No commission is calculated in this report.`;
-  const selfNote = 'Customers who said they heard about the masterclass from you, without using your link. Self-reported, not validated link traffic.';
   const text = [
     subject,
     `Reporting period: ${period}`,
@@ -97,12 +97,6 @@ export function renderReportEmail(s: ReportSnapshot) {
     ...rows(s.link.period).map(([k, v]) => `- ${k}: ${v}`),
     'Campaign to date:',
     ...toDate(s.link.toDate).map(([k, v]) => `- ${k}: ${v}`),
-    '',
-    'SELF-REPORTED (separate from your link)',
-    selfNote,
-    ...rows(s.selfReported.period).map(([k, v]) => `- ${k}: ${v}`),
-    'Campaign to date:',
-    ...toDate(s.selfReported.toDate).map(([k, v]) => `- ${k}: ${v}`),
     '',
     disclaimer,
   ].join('\n');
@@ -117,7 +111,6 @@ export function renderReportEmail(s: ReportSnapshot) {
 <h1 style="font-size:20px;margin:4px 0 4px;color:#0f172a">Daily report for ${esc(s.influencerName)}</h1>
 <p style="margin:0;font-size:14px;color:#475569">${esc(s.campaignName)} · Reporting period: ${esc(period)}</p>
 ${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaign to date: affiliate link', toDate(s.link.toDate))}
-${table('Self-reported (separate from your link)', rows(s.selfReported.period), selfNote)}${table('Campaign to date: self-reported', toDate(s.selfReported.toDate))}
 <p style="margin:24px 0 0;font-size:12px;color:#64748b">${esc(disclaimer)}</p></td></tr></table></td></tr></table></body></html>`;
   return { subject, text, html };
 }

@@ -4,14 +4,14 @@ import { audit, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { telegram } from './client.ts';
-import { CUSTOMER_HELP, customerCommands, plainText, sourceRecorded, type BotReply } from './customer.ts';
+import { ATTACHMENT_REPLY, CUSTOMER_HELP, customerCommands, plainText, sourceRecorded, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 
 interface Update {
   update_id: number;
-  message?: { text?: string; chat: { id: number; type: string }; from?: { id: number; is_bot?: boolean }; forward_origin?: unknown; forward_date?: number };
+  message?: { text?: string; chat: { id: number; type: string }; from?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string }; forward_origin?: unknown; forward_date?: number; photo?: unknown; document?: unknown };
   callback_query?: { id: string; from: { id: number; is_bot?: boolean }; data?: string; message?: { chat: { id: number; type: string } } };
   chat_join_request?: JoinRequest;
 }
@@ -34,7 +34,10 @@ export async function handleUpdate(env: Env, u: Update) {
   const from = String(m.from.id);
   // A forwarded command was written by someone else: never execute it, even for an admin.
   if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, 'Forwarded messages are not processed. Type the command yourself. Send /help for the list.');
-  if (!m.text?.startsWith('/')) return reply(env, from, await plainText(env, from));
+  // Receipts sent as photos or files are never downloaded (no getFile call): the reference is typed (WO-057).
+  if (m.photo !== undefined || m.document !== undefined) return reply(env, from, ATTACHMENT_REPLY);
+  const who = { id: from, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(' ').slice(0, 128) || null };
+  if (!m.text?.startsWith('/')) return reply(env, from, await plainText(env, who, m.text ?? ''));
   const [rawCmd = '', ...args] = m.text.trim().split(/\s+/);
   const cmd = rawCmd.slice(1).split('@')[0]!.toLowerCase();
   const admin = isAdmin(env, from);
@@ -42,7 +45,7 @@ export async function handleUpdate(env: Env, u: Update) {
   if (cmd === 'help' && admin) return reply(env, from, `${await commands.help!(env, `admin:${from}`, [])}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
   if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from));
   const customer = Object.hasOwn(customerCommands, cmd) ? customerCommands[cmd] : undefined;
-  if (customer) return reply(env, from, await customer(env, from, args));
+  if (customer) return reply(env, from, await customer(env, who, args));
 
   const handler = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!handler || !admin) {

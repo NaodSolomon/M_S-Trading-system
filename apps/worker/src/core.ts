@@ -20,10 +20,11 @@ export interface Env {
   PUBLIC_BASE_URL?: string; // enrollment page origin shown by the bot (https in production)
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
   COURSE_DESCRIPTION?: string; // owner-approved course text; unset -> no description is shown (never invented)
+  PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text shown by the bot; unset -> generic wording
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
   INFLUENCER_2_NAME?: string;
-  DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer1_self,influencer2
+  DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer2 (+ legacy_influencer1_self, D22)
   // Daily Influencer 1 report (WO-047..049)
   INFLUENCER_1_EMAIL?: string; // unset -> reports are generated but never delivered
   INFLUENCER_REPORT_ENABLED?: string; // 'false' stops generation
@@ -115,6 +116,7 @@ export function missingConfig(env: Env): string[] {
   if (!env.SUPPORT_CONTACT) out.push('SUPPORT_CONTACT');
   if (!env.PUBLIC_BASE_URL) out.push('PUBLIC_BASE_URL');
   if (!env.COURSE_DESCRIPTION) out.push('COURSE_DESCRIPTION');
+  if (!env.PAYMENT_INSTRUCTIONS) out.push('PAYMENT_INSTRUCTIONS');
   if (!env.INFLUENCER_1_NAME) out.push('INFLUENCER_1_NAME');
   if (!env.INFLUENCER_2_NAME) out.push('INFLUENCER_2_NAME');
   if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');

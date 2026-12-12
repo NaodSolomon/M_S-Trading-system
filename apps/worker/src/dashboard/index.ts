@@ -16,14 +16,14 @@ type C = Context<{ Bindings: Env }>;
 export function categoryLabels(env: Env): Record<Category, string> {
   const n = config(env).influencerNames;
   return {
-    influencer1_link: `${n.influencer1}: affiliate link`,
-    influencer1_self: `${n.influencer1}: self-reported`,
-    influencer2: `${n.influencer2} (self-reported)`,
-    client_ads: 'M_S Trading advertisements',
-    organic: 'Friend or recommendation',
-    other: 'Other / not sure',
-    unclassified: 'Not answered yet',
-    legacy: 'Unclassified legacy',
+    influencer1_link: `${n.influencer1} (affiliate link)`,
+    influencer2: `${n.influencer2} (questionnaire)`,
+    client_ads: 'M_S Trading (questionnaire)',
+    pending: 'Pending: question not answered yet',
+    legacy_influencer1_self: `Legacy: ${n.influencer1}, self-reported (retired answer)`,
+    legacy_organic: 'Legacy: friend or recommendation (retired answer)',
+    legacy_other: 'Legacy: other / not sure (retired answer)',
+    legacy: 'Legacy: before attribution existed',
   };
 }
 
@@ -37,8 +37,7 @@ async function query(c: C) {
   if (!range) return { error: 'invalid_range' as const };
   const source = c.req.query('source');
   let categories: Category[] | undefined;
-  if (source === 'influencer1') categories = ['influencer1_link', 'influencer1_self'];
-  else if (source) {
+  if (source) {
     if (!(CATEGORIES as readonly string[]).includes(source)) return { error: 'invalid_source' as const };
     categories = [source as Category];
   }

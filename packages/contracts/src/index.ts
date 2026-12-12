@@ -78,7 +78,7 @@ export const enrollRequest = z.strictObject({
   telegram: telegramLogin,
   ref: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/).optional(),
   // Self-reported acquisition answer; only used if no first-touch source exists yet. Never an amount.
-  source: z.enum(['influencer1', 'influencer2', 'client_ads', 'organic', 'other']).optional(),
+  source: z.enum(['influencer2', 'client_ads']).optional(), // the two active questionnaire answers (D21)
 });
 
 export const claimRequest = z.strictObject({

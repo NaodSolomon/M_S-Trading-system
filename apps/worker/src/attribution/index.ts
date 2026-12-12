@@ -13,9 +13,10 @@ export interface ParticipantRow {
 }
 
 const PROMPT_TTL_MS = 2 * 3600_000;
-const CHOICE_CODES: Record<string, SelfReportSource> = { i1: 'influencer1', i2: 'influencer2', ad: 'client_ads', or: 'organic', ot: 'other' };
+// Exactly two answers (owner decision D21). Influencer 1 is never a choice: only a validated link attributes to them.
+const CHOICE_CODES: Record<string, SelfReportSource> = { i2: 'influencer2', ad: 'client_ads' };
 const CODE_OF = Object.fromEntries(Object.entries(CHOICE_CODES).map(([k, v]) => [v, k])) as Record<SelfReportSource, string>;
-export const CALLBACK_RE = /^src:([a-z0-9]{12}):(i1|i2|ad|or|ot)$/;
+export const CALLBACK_RE = /^src:([a-z0-9]{12}):(i2|ad)$/;
 export const QUESTION = 'How did you hear about our Trading Masterclass?';
 
 export function participantByTelegram(db: D1Database, tgId: string) {
@@ -29,7 +30,7 @@ export async function ensureParticipant(db: D1Database, tgId: string): Promise<P
 }
 
 /** Records a source only if none exists yet. Returns true if this call set it. */
-export async function recordFirstTouch(db: D1Database, participantId: string, source: SelfReportSource, method: 'affiliate_link' | 'self_reported', affiliateId: string | null = null) {
+export async function recordFirstTouch(db: D1Database, participantId: string, source: SelfReportSource | 'influencer1', method: 'affiliate_link' | 'self_reported', affiliateId: string | null = null) {
   const r = await db.batch([
     db
       .prepare(`UPDATE participants SET acquisition_source = ?, attribution_method = ?, attribution_affiliate_id = ?, source_selected_at = ? WHERE id = ? AND acquisition_source IS NULL`)
@@ -48,11 +49,8 @@ export function priceOf(env: Env, camp: { direct_price_minor: number; referral_p
 export function choiceLabels(env: Env): { value: SelfReportSource; label: string }[] {
   const n = config(env).influencerNames;
   return [
-    { value: 'influencer1', label: n.influencer1 },
     { value: 'influencer2', label: n.influencer2 },
-    { value: 'client_ads', label: 'M_S Trading advertisements' },
-    { value: 'organic', label: 'Friend or recommendation' },
-    { value: 'other', label: 'Other / Not sure' },
+    { value: 'client_ads', label: 'M_S Trading' },
   ];
 }
 
@@ -113,7 +111,8 @@ export async function answerPrompt(env: Env, tgId: string, data: string): Promis
  * difference is recorded for a human decision (refund/top-up is outside the system).
  */
 export async function correctAttribution(env: Env, actor: string, key: string, newSource: string, reason: string): Promise<string> {
-  if (!(SELF_REPORT_SOURCES as readonly string[]).includes(newSource)) return `Source must be one of: ${SELF_REPORT_SOURCES.join(', ')}.`;
+  // influencer1 is not a correction target: link evidence cannot be created by hand (WO-052).
+  if (!(SELF_REPORT_SOURCES as readonly string[]).includes(newSource)) return `Source must be one of: ${SELF_REPORT_SOURCES.join(', ')}. Influencer 1 attribution needs their affiliate link and cannot be set by a correction.`;
   if (reason.length < 8) return 'A reason (8+ characters) is required.';
   const db = env.DB;
   const p = await db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id FROM participants WHERE telegram_user_id = ? OR id = ?').bind(key, key).first<ParticipantRow>();

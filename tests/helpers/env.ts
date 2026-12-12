@@ -68,8 +68,8 @@ export function joinRequest(env: Env, from: string, link: string | undefined, ch
   return webhook(env, { chat_join_request: { chat: { id: Number(chatId) }, from: { id: Number(from) }, ...(link ? { invite_link: { invite_link: link } } : {}) } });
 }
 
-/** Web enrollment. Without a referral link a self-reported source is needed; default 'other' (regular price). */
-export async function enroll(env: Env, tgId: string, ref?: string, source: string | null = ref ? null : 'other') {
+/** Web enrollment. Without a referral link a questionnaire answer is needed; default 'client_ads' (M_S Trading, regular price). */
+export async function enroll(env: Env, tgId: string, ref?: string, source: string | null = ref ? null : 'client_ads') {
   return call(env, 'POST', '/api/enroll', { telegram: telegramLogin(tgId, undefined, tgId), ...(ref ? { ref } : {}), ...(source ? { source } : {}) });
 }
 

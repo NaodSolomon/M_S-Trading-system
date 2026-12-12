@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVE_CATEGORIES,
+  categoryOf,
+  DEFAULT_DISCOUNT_CATEGORIES,
+  priceForCategory,
+  SELF_REPORT_SOURCES,
+  type Category,
   completedWindows,
   csvCell,
   evaluateMatch,
@@ -132,5 +138,36 @@ describe('csv and masking', () => {
   });
   it('masks ids', () => {
     expect(maskId('FT0012345678')).toBe('********5678');
+  });
+});
+
+describe('final attribution and pricing rules (WO-052/053, owner decision D21)', () => {
+  const camp = { direct_price_minor: 330000, referral_price_minor: 300000 };
+  it('maps every recorded value to exactly one category; retired answers become legacy, never active', () => {
+    expect(SELF_REPORT_SOURCES).toEqual(['influencer2', 'client_ads']);
+    expect(ACTIVE_CATEGORIES).toEqual(['influencer1_link', 'influencer2', 'client_ads']);
+    expect([
+      categoryOf(null, null),
+      categoryOf('influencer1', 'affiliate_link'),
+      categoryOf('influencer1', 'self_reported'),
+      categoryOf('influencer1', 'admin_correction'),
+      categoryOf('influencer2', 'self_reported'),
+      categoryOf('client_ads', 'admin_correction'),
+      categoryOf('organic', 'self_reported'),
+      categoryOf('other', 'self_reported'),
+      categoryOf('legacy', 'legacy'),
+      categoryOf('anything_else', null),
+    ]).toEqual(['pending', 'influencer1_link', 'legacy_influencer1_self', 'legacy_influencer1_self', 'influencer2', 'client_ads', 'legacy_organic', 'legacy_other', 'legacy', 'legacy']);
+  });
+  it('prices: link 300000, Influencer 2 300000, M_S Trading 330000; one discount only, never stacked', () => {
+    const price = (c: Category) => priceForCategory(camp, c, DEFAULT_DISCOUNT_CATEGORIES);
+    expect(price('influencer1_link')).toBe(300000);
+    expect(price('influencer2')).toBe(300000);
+    expect(price('client_ads')).toBe(330000);
+    expect(price('pending')).toBe(330000); // never used: enrollment is refused while pending
+    expect(price('legacy_organic')).toBe(330000);
+    expect(price('legacy_other')).toBe(330000);
+    expect(price('legacy_influencer1_self')).toBe(300000); // the fee it was quoted under the earlier rules (D22)
+    expect(camp.direct_price_minor - camp.referral_price_minor).toBe(30000);
   });
 });

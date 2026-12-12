@@ -4,7 +4,7 @@
 // expectations. Definitions: docs/architecture/analytics-metric-definitions.md.
 // shortcut: loads the whole campaign into memory per request (fine for thousands of participants); move the
 // aggregation into SQL if a campaign grows past ~50k rows.
-import { addisDate, categoryOf, CATEGORIES, rate, type Category } from '@mc/domain';
+import { ACTIVE_CATEGORIES, addisDate, categoryOf, CATEGORIES, rate, type Category } from '@mc/domain';
 
 export interface Dataset {
   directPriceMinor: number;
@@ -56,6 +56,7 @@ export interface Filters {
 }
 
 const DAY_MS = 86400_000;
+const isActive = (c: Category) => (ACTIVE_CATEGORIES as readonly string[]).includes(c);
 const inRange = (iso: string | null | undefined, s: number, e: number) => {
   if (!iso) return false;
   const t = Date.parse(iso);
@@ -97,8 +98,9 @@ export function computeAnalytics(ds: Dataset, range: { start: number; end: numbe
   const openClaims = claims.filter((c) => c.status === 'pending' || c.status === 'review');
   const activity = {
     newUsers: newUsers.length,
-    newUsersClassified: newUsers.filter((p) => p.category !== 'unclassified' && p.category !== 'legacy').length,
-    newUsersUnclassified: newUsers.filter((p) => p.category === 'unclassified' || p.category === 'legacy').length,
+    newUsersClassified: newUsers.filter((p) => isActive(p.category)).length, // one of the three active sources
+    newUsersPending: newUsers.filter((p) => p.category === 'pending').length, // bot started, question not answered
+    newUsersLegacy: newUsers.filter((p) => p.category.startsWith('legacy')).length,
     sourceIdentified: participants.filter((p) => inRange(p.source_selected_at, s, e)).length,
     registrationStarted: participants.filter((p) => inRange(regStartedAt(p), s, e)).length,
     registrationCompleted: enrollments.filter((x) => inRange(x.created_at, s, e)).length,
@@ -135,7 +137,7 @@ export function computeAnalytics(ds: Dataset, range: { start: number; end: numbe
     const paid = ens.filter((x) => allocOf.has(x.id));
     return {
       users: group.length,
-      sourceIdentified: group.filter((p) => p.category !== 'unclassified').length,
+      sourceIdentified: group.filter((p) => p.category !== 'pending').length,
       registrationStarted: group.filter((p) => regStartedAt(p)).length,
       registrationCompleted: ens.length,
       paymentSubmitted: ens.filter((x) => firstClaim.has(x.id)).length,

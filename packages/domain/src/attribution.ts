@@ -1,27 +1,31 @@
-// Marketing attribution, pricing and reporting-day rules (WO-040/042/044). Pure; money in integer minor units.
-// PROVISIONAL business defaults (decision register D20-D25): first touch wins; both influencers qualify for
-// the discount; self-reported acquisition is never commission evidence.
+// Marketing attribution, pricing and reporting-day rules (WO-040/042/044, corrected by WO-052/053).
+// Owner decision (MC-INTEGRATION-005A, D21): three active sources only. Influencer 1 = a validated affiliate
+// link, nothing else. Influencer 2 and M_S Trading = the two-option questionnaire. First touch wins.
+// Money in integer minor units.
 
-/** Answers a customer may give (bot questionnaire or enrollment page). */
-export const SELF_REPORT_SOURCES = ['influencer1', 'influencer2', 'client_ads', 'organic', 'other'] as const;
+/** The only answers a customer may give (bot questionnaire or optional website). Exactly two. */
+export const SELF_REPORT_SOURCES = ['influencer2', 'client_ads'] as const;
 export type SelfReportSource = (typeof SELF_REPORT_SOURCES)[number];
 
-/** Mutually exclusive reporting categories: every participant is in exactly one. */
-export const CATEGORIES = ['influencer1_link', 'influencer1_self', 'influencer2', 'client_ads', 'organic', 'other', 'unclassified', 'legacy'] as const;
+/** The three active marketing sources shown to the client. */
+export const ACTIVE_CATEGORIES = ['influencer1_link', 'influencer2', 'client_ads'] as const;
+/** Mutually exclusive reporting categories: every participant is in exactly one. 'pending' = bot started, question
+ *  not answered yet (never assumed to be M_S Trading). 'legacy_*' = answers recorded under the earlier five-option
+ *  questionnaire, kept as recorded (never reclassified); 'legacy' = participants older than attribution itself. */
+export const CATEGORIES = [...ACTIVE_CATEGORIES, 'pending', 'legacy_influencer1_self', 'legacy_organic', 'legacy_other', 'legacy'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export const DEFAULT_DISCOUNT_CATEGORIES: Category[] = ['influencer1_link', 'influencer1_self', 'influencer2'];
+/** legacy_influencer1_self keeps the discount it was quoted under the earlier rules (D22); nothing new can enter it. */
+export const DEFAULT_DISCOUNT_CATEGORIES: Category[] = ['influencer1_link', 'influencer2', 'legacy_influencer1_self'];
 
 export function categoryOf(source: string | null | undefined, method: string | null | undefined): Category {
-  if (!source) return 'unclassified';
-  if (source === 'influencer1') return method === 'affiliate_link' ? 'influencer1_link' : 'influencer1_self';
-  return (CATEGORIES as readonly string[]).includes(source) ? (source as Category) : 'unclassified';
+  if (!source) return 'pending';
+  if (source === 'influencer1') return method === 'affiliate_link' ? 'influencer1_link' : 'legacy_influencer1_self';
+  if (source === 'influencer2' || source === 'client_ads') return source;
+  if (source === 'organic') return 'legacy_organic';
+  if (source === 'other') return 'legacy_other';
+  return 'legacy';
 }
-
-/** Same CASE in SQL, for queries that must group by category. Keep in step with categoryOf. */
-export const CATEGORY_SQL = (p: string) => `CASE WHEN ${p}.acquisition_source IS NULL THEN 'unclassified'
-  WHEN ${p}.acquisition_source = 'influencer1' AND ${p}.attribution_method = 'affiliate_link' THEN 'influencer1_link'
-  WHEN ${p}.acquisition_source = 'influencer1' THEN 'influencer1_self' ELSE ${p}.acquisition_source END`;
 
 /** Only the two campaign prices exist, so discounts cannot stack. The client never supplies an amount. */
 export function priceForCategory(c: { direct_price_minor: number; referral_price_minor: number }, category: Category, discountCategories: readonly Category[]) {

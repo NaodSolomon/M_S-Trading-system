@@ -3,10 +3,10 @@
 import type { Context, Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { claimRequest, enrollRequest } from '@mc/contracts';
-import { extractReceiptHints, isUnresolvedReference, maskId, normalizePayerHint, normalizeReference } from '@mc/domain';
-import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, timingSafeEqual, type Env } from '../core.ts';
-import { tryMatchClaim } from '../payments/index.ts';
-import { categoryOfRow, choiceLabels, participantByTelegram, priceOf, QUESTION, recordFirstTouch } from '../attribution/index.ts';
+import { extractReceiptHints, maskId } from '@mc/domain';
+import { clock, config, getCampaign, nowIso, randomId, sha256Hex, timingSafeEqual, type Env } from '../core.ts';
+import { choiceLabels, participantByTelegram, QUESTION, recordFirstTouch } from '../attribution/index.ts';
+import { createEnrollment, enrollmentOpen, submitClaim } from './service.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { PAGE, PAGE_CSP } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -16,7 +16,6 @@ const LOGO = png(LOGO_PNG_B64);
 const FAVICON = png(FAVICON_PNG_B64);
 
 const LOGIN_MAX_AGE_S = 600;
-const MAX_CLAIMS_PER_ENROLLMENT = 5;
 const COOKIE = 'mc_key';
 
 type C = Context<{ Bindings: Env }>;
@@ -105,8 +104,7 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
 
     const db = c.env.DB;
     const camp = await getCampaign(db);
-    const now = clock.now();
-    if (!camp || camp.status !== 'active' || now < Date.parse(camp.opens_at) || now >= Date.parse(camp.closes_at)) return c.json({ error: 'campaign_not_open' }, 409);
+    if (!camp || !enrollmentOpen(c.env, camp)) return c.json({ error: 'campaign_not_open' }, 409);
 
     let affiliateId: string | null = null;
     if (body.data.ref) {
@@ -138,28 +136,15 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
       await (affiliateId ? recordFirstTouch(db, participant.id, 'influencer1', 'affiliate_link', affiliateId) : recordFirstTouch(db, participant.id, body.data.source!, 'self_reported'));
       participant = (await participantByTelegram(db, tgId))!;
     }
-    const category = categoryOfRow(participant);
-
     const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
     const keyHash = await sha256Hex(key);
-    const enrollmentId = randomId('e_');
-    const enrollmentAffiliate = category === 'influencer1_link' ? participant.attribution_affiliate_id : null;
-    const ins = await db
-      .prepare(
-        `INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at, pricing_basis)
-         VALUES (?, ?, ?, ?, ?, 'ETB', ?, ?, ?) ON CONFLICT (campaign_id, participant_id) DO NOTHING`,
-      )
-      .bind(enrollmentId, camp.id, participant.id, enrollmentAffiliate, priceOf(c.env, camp, category), keyHash, nowIso(), category)
-      .run();
-    if (ins.meta.changes === 1) {
-      await auditStmt(db, `tg:${tgId}`, 'enrollment_created', enrollmentId, { pricingBasis: category }).run();
-    } else {
-      // Returning participant (new device/browser). Attribution and price stay as first recorded.
-      await db.prepare('UPDATE enrollments SET web_key_hash = ? WHERE campaign_id = ? AND participant_id = ?').bind(keyHash, camp.id, participant.id).run();
-    }
+    const made = await createEnrollment(c.env, camp, participant, keyHash, `tg:${tgId}`);
+    if ('error' in made) return c.json({ error: made.error, question: QUESTION, choices: choiceLabels(c.env) }, 409);
+    // Returning participant (new device/browser, or registered in the bot). Attribution and price stay as first recorded.
+    if (!made.created) await db.prepare('UPDATE enrollments SET web_key_hash = ? WHERE campaign_id = ? AND participant_id = ?').bind(keyHash, camp.id, participant.id).run();
     setCookie(c, COOKIE, key, { httpOnly: true, secure: true, sameSite: 'Strict', path: '/api', maxAge: 30 * 86400 });
     const e = (await enrollmentByKeyHash(db, keyHash))!;
-    return c.json({ ...(await statusBody(db, e)), alreadyEnrolled: ins.meta.changes !== 1 });
+    return c.json({ ...(await statusBody(db, e)), alreadyEnrolled: !made.created });
   });
 
   app.get('/api/enrollment', async (c) => {
@@ -171,31 +156,15 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     if (!config(c.env).paymentFlow) return c.json({ error: 'enrollment_disabled' }, 503);
     const e = await enrollmentFromCookie(c);
     if (!e) return c.json({ error: 'not_enrolled' }, 401);
-    const db = c.env.DB;
-    if ((await getCampaign(db))?.status !== 'active') return c.json({ error: 'enrollment_paused' }, 409);
+    if ((await getCampaign(c.env.DB))?.status !== 'active') return c.json({ error: 'enrollment_paused' }, 409);
     if (e.status !== 'pending_payment') return c.json({ error: `enrollment_${e.status}` }, 409);
     const body = claimRequest.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'invalid_request' }, 400);
-    const ref = normalizeReference(body.data.reference);
-    if (!ref || isUnresolvedReference(ref)) return c.json({ error: 'invalid_reference' }, 400);
     // No automatic over/underpayment acceptance: the order price is the only valid amount.
     if (body.data.amountMinor !== e.price_minor) return c.json({ error: 'amount_must_equal_price', priceMinor: e.price_minor }, 400);
-    const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
-    if ((count?.n ?? 0) >= MAX_CLAIMS_PER_ENROLLMENT) return c.json({ error: 'too_many_claims' }, 429);
-
-    const payerHint = normalizePayerHint(body.data.payerHint);
-    const claimId = randomId('c_');
-    try {
-      await db.batch([
-        db
-          .prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-          .bind(claimId, e.id, body.data.provider, ref, body.data.amountMinor, payerHint, nowIso()),
-        auditStmt(db, `enrollment:${e.id}`, 'claim_submitted', claimId),
-      ]);
-    } catch {
-      return c.json({ error: 'claim_already_open' }, 409);
-    }
-    const outcome = await tryMatchClaim(c.env, claimId);
+    const r = await submitClaim(c.env, e, body.data.provider, body.data.reference, body.data.payerHint, `enrollment:${e.id}`);
+    if ('error' in r) return c.json({ error: r.error }, r.error === 'too_many_claims' ? 429 : r.error === 'invalid_reference' ? 400 : 409);
+    const { claimId, outcome } = r;
     try {
       c.executionCtx.waitUntil(processOutbox(c.env));
     } catch {

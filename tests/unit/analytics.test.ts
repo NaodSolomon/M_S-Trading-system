@@ -7,18 +7,18 @@ import { addisDayStart, lastCompletedReportDay, rate, resolveRange } from '@mc/d
 // Reported day: 2026-12-12 in Addis Ababa = [2026-12-11T21:00Z, 2026-12-12T21:00Z).
 const DAY = { start: Date.parse('2026-12-11T21:00:00.000Z'), end: Date.parse('2026-12-12T21:00:00.000Z') };
 const NOW = Date.parse('2026-12-13T06:00:00.000Z');
-const P = (id: string, created_at: string, category: Dataset['participants'][number]['category'], registration_started_at: string | null = null) => ({ id, created_at, category, source_selected_at: category === 'unclassified' || category === 'legacy' ? null : created_at, registration_started_at });
+const P = (id: string, created_at: string, category: Dataset['participants'][number]['category'], registration_started_at: string | null = null) => ({ id, created_at, category, source_selected_at: category === 'pending' || category === 'legacy' ? null : created_at, registration_started_at });
 
 const ds: Dataset = {
   directPriceMinor: 330000,
   participants: [
     P('p1', '2026-12-12T08:00:00.000Z', 'influencer1_link', '2026-12-12T08:10:00.000Z'),
-    P('p2', '2026-12-11T21:00:00.000Z', 'influencer1_self'), // first instant of the day: inside
+    P('p2', '2026-12-11T21:00:00.000Z', 'legacy_influencer1_self'), // first instant of the day: inside (retired answer)
     P('p3', '2026-12-11T20:59:59.999Z', 'influencer2'), // last instant of the previous day: outside
     P('p4', '2026-12-12T12:00:00.000Z', 'client_ads'),
-    P('p5', '2026-12-12T15:00:00.000Z', 'unclassified'),
+    P('p5', '2026-12-12T15:00:00.000Z', 'pending'), // question not answered
     P('p6', '2026-12-01T10:00:00.000Z', 'legacy'),
-    P('p7', '2026-12-12T21:00:00.000Z', 'organic'), // first instant of the next day: outside
+    P('p7', '2026-12-12T21:00:00.000Z', 'legacy_organic'), // first instant of the next day: outside
   ],
   enrollments: [
     { id: 'e1', participant_id: 'p1', created_at: '2026-12-12T08:20:00.000Z', price_minor: 300000, status: 'paid', refunded_at: null },
@@ -58,8 +58,9 @@ describe('period activity', () => {
   it('counts events inside [start, end) only', () => {
     expect(a.activity).toMatchObject({
       newUsers: 4, // p1 p2 p4 p5 (p3, p6, p7 outside)
-      newUsersClassified: 3, // p1 p2 p4
-      newUsersUnclassified: 1, // p5
+      newUsersClassified: 2, // p1 p4: the three active sources only
+      newUsersPending: 1, // p5: never counted as M_S Trading
+      newUsersLegacy: 1, // p2
       registrationStarted: 4, // p1 (explicit), p2 e2, p3 e3, p4 e4 (enrollment time used when no explicit start)
       registrationCompleted: 4, // e1 e2 e3 e4
       claimsSubmitted: 5, // two for e1, one each e2 e3 e4 (e6 claim on Dec 1)
@@ -105,7 +106,9 @@ describe('acquisition cohort and funnel', () => {
     const by = Object.fromEntries(a.byCategory.map((r) => [r.category, r]));
     expect(a.byCategory.reduce((t, r) => t + r.users, 0)).toBe(a.cohort.users);
     expect(by.influencer1_link).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 300000, discountMinor: 30000, conversion: 100 });
-    expect(by.influencer1_self).toMatchObject({ users: 1, verified: 0, conversion: 0 });
+    expect(by.legacy_influencer1_self).toMatchObject({ users: 1, verified: 0, conversion: 0 });
+    expect(by.pending).toMatchObject({ users: 1, registrationCompleted: 0, verified: 0 });
+    expect(by.client_ads?.users).toBe(1); // p5 (pending) is not added to M_S Trading
     expect(by.influencer2).toMatchObject({ users: 0, conversion: null });
     expect(by.client_ads).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 330000 });
   });
@@ -117,7 +120,7 @@ describe('filters', () => {
     expect(t.activity).toMatchObject({ verifiedPayments: 2, verifiedRevenueMinor: 630000, claimsSubmitted: 1, newUsers: 4 });
   });
   it('source filter applies to everything through the participant', () => {
-    const i1 = computeAnalytics(ds, DAY, { categories: ['influencer1_link', 'influencer1_self'] }, NOW);
+    const i1 = computeAnalytics(ds, DAY, { categories: ['influencer1_link', 'legacy_influencer1_self'] }, NOW);
     expect(i1.activity).toMatchObject({ newUsers: 2, verifiedPayments: 1, verifiedRevenueMinor: 300000, claimsSubmitted: 3 });
     expect(i1.current.pendingClaims).toBe(1);
   });

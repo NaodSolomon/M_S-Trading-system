@@ -100,8 +100,8 @@ describe('referral attribution and identity', () => {
     expect((await enroll(env, '7000000004', 'NOPE')).json.error).toBe('unknown_referral_code');
     const login = telegramLogin('7000000005');
     expect((await call(env, 'POST', '/api/enroll', { telegram: { ...login, id: 7000000006 } })).json.error).toBe('telegram_login_invalid');
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'organic' })).status).toBe(200);
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'organic' })).json.error).toBe('telegram_login_replayed');
+    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'client_ads' })).status).toBe(200);
+    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'client_ads' })).json.error).toBe('telegram_login_replayed');
     const old = telegramLogin('7000000007', Math.floor(T0 / 1000) - 3600);
     expect((await call(env, 'POST', '/api/enroll', { telegram: old })).json.error).toBe('telegram_login_invalid');
   });

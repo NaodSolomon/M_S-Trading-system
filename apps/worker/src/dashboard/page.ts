@@ -65,6 +65,7 @@ const pct = (v) => v === null || v === undefined ? 'n/a' : v + '%';
 const when = (iso) => iso ? new Date(Date.parse(iso) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' EAT' : 'never';
 const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports'];
 let labels = {};
+const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
 
 function card(k, v, hint) { return el('div', { class: 'card' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, k), ...(hint ? [el('div', { class: 'note' }, hint)] : [])); }
 function table(cols, rows) {
@@ -121,20 +122,23 @@ function renderOverview(a) {
   sec.append(el('h2', {}, 'Executive overview'), el('p', { class: 'note' }, a.campaign.name + ' · ' + a.range.startDate + ' to ' + a.range.endDateInclusive + ' (Addis Ababa). Counts are events in the period unless marked "now".'));
   if (c.syntheticVerifiedPayments > 0) sec.append(el('div', { class: 'banner' }, 'This database contains SYNTHETIC test payments (' + c.syntheticVerifiedPayments + '). Figures are not real revenue.'));
   sec.append(el('div', { class: 'cards' },
-    card('Unique bot users (to period end)', c.totalUsers), card('New bot users', x.newUsers), card('Registrations started', x.registrationStarted), card('Registrations completed', x.registrationCompleted),
+    card('Unique bot users (to period end)', c.totalUsers), card('New bot users', x.newUsers), card('New users not yet attributed', x.newUsersPending, 'bot started, question not answered'), card('Registrations started', x.registrationStarted), card('Registrations completed', x.registrationCompleted),
     card('Payment claims submitted', x.claimsSubmitted), card('Verified payments', x.verifiedPayments), card('Pending payments (now)', c.pendingClaims, etb(c.pendingValueMinor) + ' not yet revenue'), card('Rejected payment claims', x.rejectedClaims),
     card('Community admissions', x.admissions), card('Verified enrollment revenue', etb(x.verifiedRevenueMinor)), card('Cohort conversion', pct(a.cohort.paymentRate), 'paid ÷ users first seen in period'), card('Discounts granted', etb(x.discountMinor))));
 }
 function renderMarketing(a) {
   const sec = $('marketing'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Marketing performance'), el('p', { class: 'note' }, 'Acquisition cohort: users first seen in the period, by first-touch source, and what they have done since. Each user is in exactly one row. Self-reported answers are not validated link traffic and are never commission evidence.'));
-  const rows = a.byCategory.filter((r) => r.users > 0 || ['influencer1_link', 'influencer1_self', 'influencer2', 'client_ads'].includes(r.category));
-  sec.append(table([
+  sec.append(el('h2', {}, 'Marketing performance'), el('p', { class: 'note' }, 'Acquisition cohort: users first seen in the period, by first-touch source, and what they have done since. Each user is in exactly one row. Influencer 1 is counted only from their affiliate link. Influencer 2 and M_S Trading are the customer\'s own answer to the bot question (self-reported, not commission evidence).'));
+  const cols = [
     { h: 'Source', f: (r) => labels[r.category] || r.category }, { h: 'Acquired users', n: 1, f: (r) => r.users }, { h: 'Reg. started', n: 1, f: (r) => r.registrationStarted }, { h: 'Reg. completed', n: 1, f: (r) => r.registrationCompleted },
-    { h: 'Verified paying', n: 1, f: (r) => r.verified }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.verifiedRevenueMinor) }, { h: 'Discount value', n: 1, f: (r) => etb(r.discountMinor) }, { h: 'Admitted', n: 1, f: (r) => r.admitted }, { h: 'Conversion', n: 1, f: (r) => pct(r.conversion) },
-  ], rows));
-  const i1 = a.byCategory.filter((r) => r.category.startsWith('influencer1'));
-  if (i1.length === 2) sec.append(el('p', { class: 'note' }, 'Influencer 1 combined: ' + (i1[0].users + i1[1].users) + ' users, ' + (i1[0].verified + i1[1].verified) + ' verified, ' + etb(i1[0].verifiedRevenueMinor + i1[1].verifiedRevenueMinor) + '. Link: ' + i1[0].verified + ' verified; self-reported: ' + i1[1].verified + ' verified.'));
+    { h: 'Payment claims', n: 1, f: (r) => r.paymentSubmitted }, { h: 'Verified paying', n: 1, f: (r) => r.verified }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.verifiedRevenueMinor) }, { h: 'Discount value', n: 1, f: (r) => etb(r.discountMinor) }, { h: 'Admitted', n: 1, f: (r) => r.admitted }, { h: 'Conversion', n: 1, f: (r) => pct(r.conversion) },
+  ];
+  const rows = a.byCategory.filter((r) => ACTIVE.includes(r.category));
+  sec.append(table(cols, rows));
+  const pending = a.byCategory.find((r) => r.category === 'pending');
+  if (pending) sec.append(el('p', { class: 'note' }, 'Not yet attributed: ' + pending.users + ' users started the bot in the period and have not answered the question yet. They are not counted as M_S Trading and cannot register until they answer.'));
+  const legacy = a.byCategory.filter((r) => r.category.startsWith('legacy') && r.users > 0);
+  if (legacy.length) sec.append(el('h3', {}, 'Legacy records (not active channels)'), el('p', { class: 'note' }, 'Recorded before the current two-answer question. Kept exactly as recorded; never moved into an active source.'), table(cols, legacy));
   sec.append(hbars('Acquired users by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.users })), String));
   sec.append(hbars('Verified revenue by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.verifiedRevenueMinor })), etb));
 }
@@ -155,7 +159,7 @@ function renderFinancial(a) {
     card('Pending payment value (now)', etb(c.pendingValueMinor), c.pendingClaims + ' claims'), card('Refunds recorded', etb(x.refundedMinor), x.refundsRecorded + ' refunds'), card('Net verified revenue', etb(x.netVerifiedRevenueMinor)),
     card('Reversed after approval (now)', c.reversedAllocatedCredits, 'needs a manual decision')));
   sec.append(el('h3', {}, 'Revenue by acquisition source (users first seen in the period)'), table([{ h: 'Source', f: (r) => r.l }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.v) }], [
-    { l: 'Influencer 1 (link + self-reported)', v: share('influencer1_link') + share('influencer1_self') }, { l: labels.influencer2 || 'Influencer 2', v: share('influencer2') }, { l: 'M_S Trading advertisements', v: share('client_ads') }, { l: 'Organic, other and unclassified', v: share('organic') + share('other') + share('unclassified') + share('legacy') }]));
+    { l: labels.influencer1_link, v: share('influencer1_link') }, { l: labels.influencer2, v: share('influencer2') }, { l: labels.client_ads, v: share('client_ads') }, { l: 'Legacy records', v: a.byCategory.filter((r) => r.category.startsWith('legacy')).reduce((t, r) => t + r.verifiedRevenueMinor, 0) }]));
   sec.append(columns('Verified revenue per day', a.series, 'revenueMinor', etb), columns('Verified payments per day', a.series, 'verifiedPayments', String));
 }
 function pill(text, cls) { return el('span', { class: 'pill ' + cls }, text); }
@@ -192,7 +196,6 @@ async function load() {
     const [a, o, r] = await Promise.all([get('/dashboard/api/analytics?' + params()), get('/dashboard/api/operations'), get('/dashboard/api/reports')]);
     labels = a.labels;
     if ($('source').options.length === 1) {
-      $('source').append(el('option', { value: 'influencer1' }, 'Influencer 1 (link + self-reported)'));
       for (const [k, v] of Object.entries(labels)) $('source').append(el('option', { value: k }, v));
     }
     renderOverview(a); renderMarketing(a); renderFunnel(a); renderFinancial(a); renderOperations(o); renderReports(r);

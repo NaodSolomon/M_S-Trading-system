@@ -1,4 +1,5 @@
-// WO-040/041/042: first-touch attribution, the acquisition questionnaire, callback security and pricing.
+// WO-040/041/042, corrected by WO-052/053 (owner decision D21): three active sources. Influencer 1 only through a
+// validated affiliate link; the direct-entry question has exactly two answers (Influencer 2, M_S Trading).
 // Mock Telegram transport; synthetic accounts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, call, clock, command, enroll, lastButtons, lastReply, makeEnv, mockTelegram, press, telegramLogin, webhook } from '../helpers/env.ts';
@@ -6,6 +7,7 @@ import { createD1, migrationsDir } from '../helpers/d1.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Env } from '../../apps/worker/src/core.ts';
+import { categoryOf } from '@mc/domain';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -24,12 +26,20 @@ async function answer(from: string, label: string) {
 }
 
 describe('Flow B questionnaire', () => {
+  it('direct entry shows exactly two answers: Influencer 2 and M_S Trading; never Influencer 1 or a catch-all', async () => {
+    await command(env, U, '/start');
+    expect(lastReply(U)).toContain('How did you hear about our Trading Masterclass?');
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
+    expect(lastButtons(U).map(([, d]) => d.split(':')[2])).toEqual(['i2', 'ad']);
+    expect(JSON.stringify(lastButtons(U))).not.toMatch(/Creator One|Friend|Other|Not sure|Unknown/i);
+    // The website asks the same two answers.
+    const r = await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(V) });
+    expect((r.json.choices as { value: string; label: string }[])).toEqual([{ value: 'influencer2', label: 'Creator Two (SYNTHETIC)' }, { value: 'client_ads', label: 'M_S Trading' }]);
+  });
+
   it.each([
-    ['Creator One (SYNTHETIC)', 'influencer1', 300000],
     ['Creator Two (SYNTHETIC)', 'influencer2', 300000],
-    ['M_S Trading advertisements', 'client_ads', 330000],
-    ['Friend or recommendation', 'organic', 330000],
-    ['Other / Not sure', 'other', 330000],
+    ['M_S Trading', 'client_ads', 330000],
   ])('%s -> %s, price %i decided server-side', async (label, source, price) => {
     await answer(U, label);
     expect(lastCallback()).toBe('Thank you, recorded.');
@@ -37,7 +47,30 @@ describe('Flow B questionnaire', () => {
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);
-    expect(e.json).toMatchObject({ priceMinor: price, discounted: price === 300000, pricingBasis: source === 'influencer1' ? 'influencer1_self' : source });
+    expect(e.json).toMatchObject({ priceMinor: price, discounted: price === 300000, pricingBasis: source });
+  });
+
+  it('removed answers are refused everywhere: old button codes, website values and the database', async () => {
+    await command(env, U, '/start');
+    const nonce = lastButtons(U)[0]![1].split(':')[1];
+    for (const code of ['i1', 'or', 'ot', 'xx']) await press(env, U, `src:${nonce}:${code}`);
+    expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
+    for (const source of ['influencer1', 'organic', 'other']) expect((await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(V, undefined, source), source })).status).toBe(400);
+    expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 });
+    // The nonce was not consumed by the bad presses: the real answer still works once.
+    await press(env, U, `src:${nonce}:i2`);
+    expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: 'influencer2' });
+    expect(() => db.raw.exec(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method) VALUES ('px', '7400000099', '2026-12-11T00:00:00Z', 'organic', 'self_reported')`)).toThrow(/not active/);
+    expect(() => db.raw.exec(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method) VALUES ('py', '7400000098', '2026-12-11T00:00:00Z', 'influencer1', 'self_reported')`)).toThrow(/not active/);
+  });
+
+  it('unanswered question: source stays pending, no price is fixed, and it is never counted as M_S Trading', async () => {
+    await command(env, U, '/start');
+    await command(env, U, '/register');
+    expect(lastReply(U)).toMatch(/One question before you register/);
+    expect(q(`SELECT acquisition_source, registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ acquisition_source: null, started: 1 });
+    expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 });
+    expect(categoryOf(null, null)).toBe('pending');
   });
 
   it('a replayed, manipulated, expired, foreign or group callback changes nothing', async () => {
@@ -51,7 +84,7 @@ describe('Flow B questionnaire', () => {
     await press(env, U, data, { id: Number(V), type: 'private' });
     expect(mockTelegram.calls.filter((c) => String(c.params.chat_id) === '-100777')).toHaveLength(0);
     // Manipulated payloads.
-    for (const bad of [data.replace(/:i1$/, ':zz'), data.replace(/src:\w+/, 'src:aaaaaaaaaaaa'), '/approve c_x because', 'src:' + 'x'.repeat(60)]) await press(env, U, bad);
+    for (const bad of [data.replace(/:i2$/, ':zz'), data.replace(/src:\w+/, 'src:aaaaaaaaaaaa'), '/approve c_x because', 'src:' + 'x'.repeat(60)]) await press(env, U, bad);
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
     // Expired.
     clock.now = () => T0 + 3 * 3600_000;
@@ -61,8 +94,8 @@ describe('Flow B questionnaire', () => {
     // Fresh question, answered once; replaying the same press and pressing another answer are refused.
     await command(env, U, '/start');
     const buttons = lastButtons(U);
-    await press(env, U, buttons[2]![1]);
-    await press(env, U, buttons[2]![1]);
+    await press(env, U, buttons[1]![1]);
+    await press(env, U, buttons[1]![1]);
     await press(env, U, buttons[0]![1]);
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: 'client_ads' });
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'attribution_recorded'`)).toEqual({ n: 1 });
@@ -85,7 +118,7 @@ describe('Flow B questionnaire', () => {
     await command(env, U, '/masterclass');
     expect(lastReply(U)).toContain('Owner-approved text (SYNTHETIC).');
     await command(env, U, '/payment');
-    expect(lastReply(U)).toMatch(/No enrollment is linked/);
+    expect(lastReply(U)).toMatch(/not registered yet/);
     await command(env, U, '/access');
     expect(lastReply(U)).toMatch(/enrollment|join|access/i);
   });
@@ -102,8 +135,24 @@ describe('Flow A and first touch', () => {
     expect(q(`SELECT affiliate_id FROM enrollments`)).toEqual({ affiliate_id: 'aff1' });
   });
 
+  it('invalid, disabled or repeated affiliate codes: no discount from the code itself; the two-option question follows', async () => {
+    await command(env, U, '/start ref_NOPE');
+    expect(lastReply(U)).toMatch(/referral link is not valid/);
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
+    db.raw.exec(`UPDATE affiliates SET active = 0 WHERE code = 'CREATOR'`);
+    await command(env, U, '/start ref_CREATOR');
+    expect(lastReply(U)).toMatch(/referral link is not valid/);
+    expect(q(`SELECT acquisition_source FROM participants`)).toEqual({ acquisition_source: null });
+    db.raw.exec(`UPDATE affiliates SET active = 1 WHERE code = 'CREATOR'`);
+    await command(env, V, '/start ref_CREATOR');
+    await command(env, V, '/start ref_CREATOR');
+    expect(q(`SELECT count(*) n FROM participants WHERE telegram_user_id = ?`, V)).toEqual({ n: 1 });
+    expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'attribution_recorded'`)).toEqual({ n: 1 });
+    expect((await enroll(env, U, 'NOPE')).json).toMatchObject({ error: 'unknown_referral_code' });
+  });
+
   it('self-report first: a later valid link does not change source or price', async () => {
-    await answer(U, 'M_S Trading advertisements');
+    await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
     expect(lastReply(U)).toMatch(/first recorded source is kept/);
     const e = await enroll(env, U, 'CREATOR');
@@ -121,7 +170,7 @@ describe('Flow A and first touch', () => {
   });
 
   it('price cannot be chosen or tampered with', async () => {
-    const bad = await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(V), source: 'other', priceMinor: 100 });
+    const bad = await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(V), source: 'client_ads', priceMinor: 100 });
     expect(bad.status).toBe(400); // strict contract: unknown keys rejected
     const bogus = await call(env, 'POST', '/api/enroll', { telegram: telegramLogin(V, undefined, 'B'), source: 'discount_please' });
     expect(bogus.status).toBe(400);
@@ -133,27 +182,33 @@ describe('Flow A and first touch', () => {
   });
 
   it('first touch is enforced by the database, not only by code', async () => {
-    await answer(U, 'Other / Not sure');
+    await answer(U, 'M_S Trading');
     expect(() => db.raw.exec(`UPDATE participants SET acquisition_source = 'influencer2', attribution_method = 'self_reported'`)).toThrow(/first-touch/);
   });
 });
 
 describe('attribution correction', () => {
   it('admin-only, needs a reason, is recorded, and never changes an existing price', async () => {
-    await answer(U, 'Other / Not sure');
+    await answer(U, 'M_S Trading');
     await enroll(env, U);
     await command(env, U, `/correct_source ${U} influencer2 I really came from creator two`);
     expect(lastReply(U)).toMatch(/^Unknown command/);
-    expect(q(`SELECT acquisition_source FROM participants`)).toEqual({ acquisition_source: 'other' });
+    expect(q(`SELECT acquisition_source FROM participants`)).toEqual({ acquisition_source: 'client_ads' });
     await command(env, ADMIN, `/correct_source ${U} influencer2 short`);
     expect(lastReply(ADMIN)).toMatch(/reason/);
     await command(env, ADMIN, `/correct_source ${U} discount bad source value`);
     expect(lastReply(ADMIN)).toMatch(/must be one of/);
+    // Link evidence cannot be fabricated by a correction, and retired answers cannot be set.
+    for (const s of ['influencer1', 'organic', 'other']) {
+      await command(env, ADMIN, `/correct_source ${U} ${s} the customer says so on the phone`);
+      expect(lastReply(ADMIN)).toMatch(/must be one of: influencer2, client_ads/);
+    }
+    expect(() => db.raw.exec(`UPDATE participants SET acquisition_source = 'influencer1', attribution_method = 'admin_correction'`)).toThrow(/not active/);
     await command(env, ADMIN, `/correct_source ${U} influencer2 customer chose the wrong button, confirmed by phone`);
     expect(lastReply(ADMIN)).toMatch(/The enrollment price stays 3300 ETB; the corrected source would price it at 3000 ETB/);
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: 'influencer2', attribution_method: 'admin_correction' });
     expect(q(`SELECT price_minor FROM enrollments`)).toEqual({ price_minor: 330000 });
-    expect(q(`SELECT old_source, new_source, price_effect, actor FROM attribution_corrections`)).toEqual({ old_source: 'other', new_source: 'influencer2', price_effect: 'price_kept_differs', actor: `admin:${ADMIN}` });
+    expect(q(`SELECT old_source, new_source, price_effect, actor FROM attribution_corrections`)).toEqual({ old_source: 'client_ads', new_source: 'influencer2', price_effect: 'price_kept_differs', actor: `admin:${ADMIN}` });
     expect(() => db.raw.exec(`DELETE FROM attribution_corrections`)).toThrow(/append-only/);
   });
 });
@@ -169,5 +224,34 @@ describe('migration 0002 on an existing database', () => {
     for (const f of files.slice(1)) old.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     expect(old.raw.prepare(`SELECT display_name, acquisition_source, attribution_method, attribution_affiliate_id FROM participants`).get()).toEqual({ display_name: 'Old A', acquisition_source: 'legacy', attribution_method: 'legacy', attribution_affiliate_id: null });
     expect(old.raw.prepare(`SELECT affiliate_id, price_minor, pricing_basis FROM enrollments`).get()).toEqual({ affiliate_id: 'aff1', price_minor: 300000, pricing_basis: null });
+  });
+});
+
+describe('migration 0003 on an existing database (WO-052)', () => {
+  it('keeps retired answers exactly as recorded, reports them as legacy, and blocks new ones', () => {
+    const old = createD1();
+    const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    const upTo = files.indexOf('0003_active_sources_bot_claims.sql');
+    for (const f of files.slice(0, upTo)) old.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
+    old.raw.exec(readFileSync(join(migrationsDir, '..', 'seed', 'local.sql'), 'utf8'));
+    old.raw.exec(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method) VALUES
+        ('p1', '7000000001', '2026-12-11T00:00:00Z', 'organic', 'self_reported'),
+        ('p2', '7000000002', '2026-12-11T00:00:00Z', 'other', 'self_reported'),
+        ('p3', '7000000003', '2026-12-11T00:00:00Z', 'influencer1', 'self_reported');
+      INSERT INTO enrollments (id, campaign_id, participant_id, price_minor, currency, web_key_hash, created_at, pricing_basis) VALUES
+        ('e3', 'mc1', 'p3', 300000, 'ETB', 'k3', '2026-12-11T00:00:00Z', 'influencer1_self');`);
+    for (const f of files.slice(upTo)) old.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
+    const rows = old.raw.prepare(`SELECT id, acquisition_source AS s, attribution_method AS m FROM participants ORDER BY id`).all() as { id: string; s: string; m: string }[];
+    expect(rows.map((r) => [r.id, r.s, categoryOf(r.s, r.m)])).toEqual([
+      ['p1', 'organic', 'legacy_organic'],
+      ['p2', 'other', 'legacy_other'],
+      ['p3', 'influencer1', 'legacy_influencer1_self'],
+    ]);
+    expect(old.raw.prepare(`SELECT price_minor, pricing_basis FROM enrollments`).get()).toEqual({ price_minor: 300000, pricing_basis: 'influencer1_self' });
+    // Unrelated updates to a legacy row still work; moving a row into a retired value does not.
+    old.raw.exec(`UPDATE participants SET display_name = 'Kept' WHERE id = 'p1'`);
+    expect(() => old.raw.exec(`UPDATE participants SET acquisition_source = 'other', attribution_method = 'admin_correction' WHERE id = 'p1'`)).toThrow(/not active/);
+    // An audited correction to an active source is still possible.
+    old.raw.exec(`UPDATE participants SET acquisition_source = 'influencer2', attribution_method = 'admin_correction' WHERE id = 'p2'`);
   });
 });

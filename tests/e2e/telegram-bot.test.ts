@@ -25,9 +25,9 @@ describe('customer commands', () => {
     await command(env, USER, '/start');
     const text = lastReply(USER);
     expect(text).toMatch(/^Welcome to M_S Trading\./);
-    expect(text).toContain('Fee: 3,300 ETB. Customers who came through Influencer 1 or Influencer 2 pay 3,000 ETB.');
+    expect(text).toContain('Fee: 3,300 ETB, or 3,000 ETB with a partner discount.');
     expect(text).toContain('How did you hear about our Trading Masterclass?');
-    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Influencer 1', 'Influencer 2', 'M_S Trading advertisements', 'Friend or recommendation', 'Other / Not sure']);
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Influencer 2', 'M_S Trading']);
     await command(env, USER, '/start');
     expect(count('participants')).toBe(1); // repeated /start: still one user
     expect(count('enrollments')).toBe(0);
@@ -37,7 +37,8 @@ describe('customer commands', () => {
     await command(env, USER, '/start ref_creator');
     expect(lastReply(USER)).toMatch(/Referral code CREATOR recognised/);
     expect(lastReply(USER)).toContain('Your enrollment fee: 3,000 ETB (includes the 300 ETB partner discount)');
-    expect(lastReply(USER)).toContain('https://enroll.example.test/?ref=CREATOR');
+    expect(lastReply(USER)).toContain('Next: send /register to register.');
+    expect(lastReply(USER)).not.toContain('enroll.example.test'); // the website is optional: never required by the bot
     expect(lastButtons(USER)).toEqual([]);
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
     // Invalid code: no discount, the question is asked instead.
@@ -53,15 +54,15 @@ describe('customer commands', () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
     await command(env, USER, '/start ref_creator');
     expect(lastReply(USER)).toMatch(/Enrollment is not open yet/);
-    expect(lastReply(USER)).not.toMatch(/How to register/);
+    expect(lastReply(USER)).not.toMatch(/send \/register/);
   });
 
   it('/status follows the enrollment: none, incomplete, verifying, confirmed, admitted', async () => {
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/No enrollment is linked/);
+    expect(lastReply(USER)).toMatch(/not registered yet/);
     const e = await enroll(env, USER);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/Registration incomplete: no payment reference submitted yet/);
+    expect(lastReply(USER)).toMatch(/Registered, payment not submitted yet/);
     const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
     await command(env, USER, '/status');
     expect(lastReply(USER)).toMatch(/\*{8}4321 \(CBE\) received and being verified/);
@@ -78,12 +79,12 @@ describe('customer commands', () => {
     expect(lastReply(USER)).toMatch(/admitted to the course chat/);
     // Another account only ever sees its own (empty) record.
     await command(env, OTHER, '/status');
-    expect(lastReply(OTHER)).toMatch(/No enrollment is linked/);
+    expect(lastReply(OTHER)).toMatch(/not registered yet/);
   });
 
   it('help, support, unknown commands and plain text get friendly answers', async () => {
     await command(env, USER, '/help');
-    expect(lastReply(USER)).toMatch(/\/status or \/payment: your enrollment/);
+    expect(lastReply(USER)).toMatch(/\/pay: submit your payment reference[\s\S]*\/status: your enrollment/);
     expect(lastReply(USER)).not.toMatch(/approve/);
     await command(env, USER, '/support');
     expect(lastReply(USER)).toMatch(/^Support: contact M_S Trading/);
@@ -127,7 +128,7 @@ describe('admin security', () => {
     const link = inviteLinkFor(USER)!;
     await command(env, ADMIN, `/participant ${USER}`);
     expect(lastReply(ADMIN)).toMatch(new RegExp(`Enrollment ${eid} \\[paid\\] 3,300 ETB direct`));
-    expect(lastReply(ADMIN)).toMatch(/Source: other \(self_reported\)/);
+    expect(lastReply(ADMIN)).toMatch(/Source: client_ads \(self_reported\)/);
     await command(env, ADMIN, `/enrollment ${eid}`);
     expect(lastReply(ADMIN)).toMatch(/Claim c_\w+ cbe ref \*{8}4321 3,300 ETB \[approved\]/);
     expect(lastReply(ADMIN)).toMatch(/entitlement active; invites 1 \(latest active\); joined no/);
