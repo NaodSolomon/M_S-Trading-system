@@ -1,0 +1,29 @@
+# SYNTHETIC: invented values shaped like the text layer of a CBE PDF receipt (labels and values on separate lines). Not a real receipt.
+Commercial Bank of Ethiopia
+VAT Invoice / Customer Receipt
+Payer
+MEKDES TESTPAYER
+Account
+1****5512
+Receiver
+TEST TRADING PLC
+Account
+1****0087
+Payment Date & Time
+12/1/2026, 3:15:00 PM
+Reference No. (VAT Invoice No)
+FT26335AB12C
+Reason / Type of service
+done via Mobile
+Transferred Amount
+1,100.00 ETB
+Commission or Service Charge
+1.00 ETB
+15% VAT on Commission
+0.15 ETB
+Disaster Risk Fund
+0.05 ETB
+Total amount debited from customers account
+1,101.20 ETB
+Amount in Word
+ETB One Thousand One Hundred One Birr & Twenty Cents

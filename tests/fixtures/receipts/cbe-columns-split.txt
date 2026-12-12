@@ -1,0 +1,6 @@
+# SYNTHETIC: OCR that emitted the label column and the value column as separate blocks. The amount is ambiguous and must not be guessed.
+Commercial Bank of Ethiopia
+Total Amount Debited
+Service Charge
+100.61 ETB
+0.50 ETB

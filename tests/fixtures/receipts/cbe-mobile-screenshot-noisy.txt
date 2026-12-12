@@ -1,0 +1,11 @@
+# SYNTHETIC noisy OCR variant (O for 0, "Arnount", split masked account, Birr instead of ETB). Invented values.
+Commercial Bank of Ethiopia
+Transfer Successfu1
+Transferred Arnount 1OO.0O Birr
+Payer Account 1000 **** 4821
+Receiver Account 1000****7390
+Reference No: FT26345K7Q2M
+Total amount debited 100.61 Birr
+Service charge O.50
+VAT 0.08
+Disaster risk fee 0.03

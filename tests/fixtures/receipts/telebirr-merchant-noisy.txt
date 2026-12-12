@@ -1,0 +1,8 @@
+# SYNTHETIC noisy OCR variant of the telebirr shape (label and value on separate lines, "2, 75O.00"). Invented values.
+tele birr
+Transaction No
+DL47XK2P9Q
+Payment amount
+2, 75O.00 (ETB)
+Service charge 13.75
+Total 2,763.75

@@ -3,10 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node ../../scripts/vendor-receipts.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1",
+    "prebuild": "node ../../scripts/vendor-receipts.mjs",
     "build": "wrangler deploy --dry-run --outdir dist",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:seed:local": "wrangler d1 execute DB --local --file seed/local.sql",
+    "predev:live": "node ../../scripts/vendor-receipts.mjs",
     "dev:live": "wrangler dev --local --ip 127.0.0.1 --port 8788 --test-scheduled --persist-to .wrangler/state-live --env-file .dev.vars --env-file .dev.vars.live",
     "db:migrate:live": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state-live",
     "db:seed:live": "wrangler d1 execute DB --local --persist-to .wrangler/state-live --file seed/local.sql"
@@ -16,5 +19,12 @@
     "zod": "4.6.6",
     "@mc/domain": "*",
     "@mc/contracts": "*"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "jsqr": "1.4.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   }
 }

@@ -14,6 +14,16 @@ export function normalizeReference(raw: string): string | null {
   return /^[A-Z0-9]{6,32}$/.test(ref) ? ref : null;
 }
 
+/**
+ * Placeholder reference for a credit whose SMS carries no provider reference (CBE incoming: opaque receipt
+ * link only). Derived from the receipt hash so the same SMS deduplicates; never matches a customer claim.
+ */
+export const UNRESOLVED_PREFIX = 'RCPTX';
+export const unresolvedReference = (receiptKeyHex: string) => UNRESOLVED_PREFIX + receiptKeyHex.slice(0, 27).toUpperCase();
+export const isUnresolvedReference = (ref: string) => ref.startsWith(UNRESOLVED_PREFIX);
+
+export * from './attribution.ts';
+
 /** Whole-birr amount text ("3,000", "3000.00") to minor units; rejects fractions of a birr and junk. */
 export function parseEtbToMinor(text: string): number | null {
   const m = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.exec(text.trim());
@@ -115,29 +125,159 @@ export function formatAddis(t: number): string {
 }
 
 // ---- Receipt hints (untrusted). Patterns are SYNTHETIC until real paired evidence exists. ----
+// Data-entry assistance only (QR text, OCR text, PDF text layer): the customer confirms every field, and
+// nothing extracted here is proof of payment. Names and balances are never returned.
 export interface ReceiptHints {
   provider?: Provider;
   reference?: string;
   amountMinor?: number;
+  /** Last 4 digits of the account/phone the receipt labels as the payer's. */
+  payerSuffix?: string;
+}
+export interface ReceiptDetails extends ReceiptHints {
+  currency?: typeof CURRENCY;
+  /** Lower-cased status word as printed ("completed", "success", "failed", ...). */
+  status?: string;
+  /** Date/time text exactly as printed; not parsed (format and time zone unverified). */
+  occurredAt?: string;
+  receiverSuffix?: string;
 }
 
+/** Longest text the extractor looks at; callers should not send more. */
+export const RECEIPT_TEXT_MAX = 20_000;
+
+// A fee/total/balance label always beats "amount" ("Total amount debited", "Service charge amount").
+const NOT_PRINCIPAL = /total|debit|charge|fee|\bvat\b|tax|lev(?:y|ies)|disaster|risk|recovery|ba[l1I]ance|commission|stamp|discount|penalty|cash\s*back/i;
+const PRINCIPAL = /a(?:m|rn)[o0]unt|you\s*(?:have\s*)?(?:paid|sent|transferred)/i; // OCR: "arnount", "am0unt"
+const CURRENCY_WORD = /ETB|Birr|Br\b/gi;
+const CURRENCY_BEFORE = /(?:ETB|Birr|Br\.?)\s*[:.]?\s*$/i;
+const CURRENCY_AFTER = /^\s*(?:ETB|Birr|Br\b)/i;
+// Standalone number: never glued to letters/digits (so "0CK7ABC123" yields none); OCR "1, 100.00" allowed.
+const NUMBER = /(?<![\w.,])(\d{1,3}(?:\s?,\s?\d{3})+|\d+)(?:\.(\d{2}))?(?=$|[^\w,.]|\.(?!\d)|ETB|Birr|Br)/gi;
+// PROVISIONAL (D02/D03): CBE FT reference = "FT" + 10 alphanumerics; may be followed by account digits in URLs.
+const FT_REF = /\bFT(?=[A-Z0-9]{0,9}\d)[A-Z0-9]{10}(?![A-Z])/;
+const REF_LABEL =
+  /\b(?:trans(?:action|\.)?\s*(?:[il1]d|number|no\b\.?|ref(?:erence)?(?:\s*no\b\.?)?)|reference(?:\s*(?:no\b\.?|number|[il1]d))?|ref\b\.?(?:\s*no\b\.?)?|txn\s*(?:[il1]d|no\b\.?|ref)|receipt\s*(?:no\b\.?|number))\s*[:#.]?\s*/i;
+const PAYER = /payer|sender|\bfrom\b|debit(?:ed)?\s*(?:from|account|a\/c)|source|your\s*account/i;
+const RECEIVER = /receiver|beneficiary|recipient|credit(?:ed)?\s*(?:to|account|a\/c|party)|\bto\b/i;
+// Masked ("1000****1234", "9** *** 1234") or long plain (8+ digits) account/phone; captures the last 4 digits.
+const ACCOUNT = /(?:[*•xX]{2,}[\d*•xX]*?|(?<!\d)\d{4,})(\d{4})(?!\d)/g;
+const STATUS_WORD = /\b(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)\b/i;
+const STATUS_LINE = /^(?:(?:transfer|transaction|payment)\s+)?(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)(?:\s+(?:transfer|transaction|payment))?[.!]?$/i;
+const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
+const DATE = new RegExp(
+  String.raw`\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -](?:${MONTHS})[a-z]*\.?,?[ -]\d{4}|(?:${MONTHS})[a-z]*\.? \d{1,2},? \d{4})(?:[ ,T]+\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?)?`,
+  'i',
+);
+
+const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+const hasLetters = (s: string) => /[a-z]/i.test(s.replace(CURRENCY_WORD, ''));
+/** OCR reads 0 as O inside numbers ("3,3O0", "1,100.OO"); only touches O/o glued to a digit. */
+const fixOcrDigits = (s: string) => s.replace(/(?<=\d[.,]?)[Oo]+|[Oo]+(?=[.,]?\d)/g, (m) => '0'.repeat(m.length));
+
+/**
+ * Principal (transferred/paid) amount. A number counts only with a principal label ("Transferred amount",
+ * "Payment amount", "Amount", "You have paid") or, failing any and only on fee-free text, an adjacent ETB/Birr
+ * marker; fee, VAT, levy, total and balance labels never count. Labels may sit on the line above.
+ * Disagreeing candidates → none.
+ */
+function principalAmount(lines: string[]): { minor: number; etb: boolean } | undefined {
+  const principal: { minor: number; etb: boolean }[] = [];
+  const marked: { minor: number; etb: boolean }[] = [];
+  let pending = ''; // previous line had text but no number: it may be the label of this line's first value
+  for (const line of lines.map(fixOcrDigits)) {
+    let prev = 0;
+    for (const m of line.matchAll(NUMBER)) {
+      let label = line.slice(prev, m.index);
+      if (prev === 0 && pending && !hasLetters(label)) label = `${pending} ${label}`;
+      prev = m.index + m[0].length;
+      const minor = parseEtbToMinor(m[1]!.replace(/\s/g, '') + (m[2] ? `.${m[2]}` : ''));
+      if (!minor || NOT_PRINCIPAL.test(label)) continue;
+      const etb = CURRENCY_BEFORE.test(label) || CURRENCY_AFTER.test(line.slice(prev));
+      if (PRINCIPAL.test(label)) principal.push({ minor, etb });
+      else if (etb) marked.push({ minor, etb });
+    }
+    pending = prev === 0 ? line : '';
+  }
+  // Unlabeled ETB amounts only count on fee-free text (QR payloads, short notes): on a full receipt an
+  // unlabeled value may belong to a fee label printed elsewhere (OCR split columns).
+  const pick = principal.length ? principal : lines.some((l) => NOT_PRINCIPAL.test(l)) ? [] : marked;
+  if (new Set(pick.map((c) => c.minor)).size !== 1) return undefined;
+  return { minor: pick[0]!.minor, etb: pick.some((c) => c.etb) };
+}
+
+function labeledReference(lines: string[]): string | undefined {
+  for (const [i, line] of lines.entries()) {
+    const m = REF_LABEL.exec(line);
+    if (!m) continue;
+    const rest = line.slice(m.index + m[0].length);
+    const raw = /^([A-Za-z0-9]{6,32})\b/.exec(rest)?.[1] ?? /^[A-Za-z0-9]{6,32}$/.exec(lines[i + 1] ?? '')?.[0];
+    const ref = raw && /\d/.test(raw) ? normalizeReference(raw) : null;
+    if (ref) return ref;
+  }
+  return undefined;
+}
+
+function accountSuffixes(lines: string[]): { payer?: string; receiver?: string } {
+  const out: { payer?: string; receiver?: string } = {};
+  const roleOf = (s: string) => (PAYER.test(s) === RECEIVER.test(s) ? undefined : PAYER.test(s) ? 'payer' : 'receiver');
+  let pending = '';
+  let section: 'payer' | 'receiver' | undefined; // PDF layout: "Payer" / name / "Account" / "1****5512"
+  for (const raw of lines) {
+    const line = raw.replace(/(?<=[*•xX])\s+(?=[\d*•xX])|(?<=\d)\s+(?=[*•xX])/g, ''); // "9** *** 1234"
+    let prev = 0;
+    for (const m of line.matchAll(ACCOUNT)) {
+      let label = line.slice(prev, m.index);
+      if (prev === 0 && pending && !hasLetters(label)) label = `${pending} ${label}`;
+      prev = m.index + m[0].length;
+      const role = roleOf(label) ?? (/account|a\/c|phone/i.test(label) ? section : undefined);
+      if (role) out[role] ??= m[1];
+    }
+    if (prev === 0) section = roleOf(line) ?? section;
+    pending = prev === 0 ? line : '';
+  }
+  return out;
+}
+
+function receiptStatus(lines: string[]): string | undefined {
+  for (const [i, line] of lines.entries()) {
+    const labeled = /\bstatus\b\s*[:-]?\s*(.*)$/i.exec(line);
+    const m = labeled ? STATUS_WORD.exec(labeled[1] || (lines[i + 1] ?? '')) : STATUS_LINE.exec(line);
+    if (m) return m[1]!.toLowerCase();
+  }
+  return undefined;
+}
+
+/** All fields a receipt text may suggest. Input is untrusted; only the first RECEIPT_TEXT_MAX chars are read. */
+export function extractReceiptDetails(text: string): ReceiptDetails {
+  const t = text.slice(0, RECEIPT_TEXT_MAX).replace(/[\u00a0\t]/g, ' ');
+  const lines = t
+    .split(/\r\n?|\n/)
+    .map((l) => l.replace(/ {2,}/g, ' ').trim())
+    .filter(Boolean);
+  const ft = FT_REF.exec(t)?.[0];
+  const cbe = /\bCBE\b|commercial\s*bank\s*of\s*ethiopia/i.test(t);
+  const tele = /tele\s?birr|ethio\s?telecom/i.test(t);
+  // A CBE transfer *to* a telebirr wallet mentions telebirr; the FT reference says it is a CBE receipt.
+  const provider: Provider | undefined = tele && !(cbe && ft) ? 'telebirr' : cbe ? 'cbe' : undefined;
+  const amount = principalAmount(lines);
+  const accounts = accountSuffixes(lines);
+  return defined({
+    provider,
+    reference: (provider === 'cbe' && ft) || labeledReference(lines) || ft,
+    amountMinor: amount?.minor,
+    currency: amount && (amount.etb || /\b(?:ETB|Birr)\b/i.test(t)) ? CURRENCY : undefined,
+    status: receiptStatus(lines),
+    occurredAt: DATE.exec(t)?.[0],
+    payerSuffix: accounts.payer,
+    receiverSuffix: accounts.receiver,
+  });
+}
+
+/** The subset that pre-fills the claim form (provider, reference, amount, payer suffix). */
 export function extractReceiptHints(text: string): ReceiptHints {
-  const t = text.replace(/\r/g, '');
-  const hints: ReceiptHints = {};
-  if (/telebirr/i.test(t)) hints.provider = 'telebirr';
-  else if (/\bCBE\b|commercial bank of ethiopia/i.test(t)) hints.provider = 'cbe';
-  const ref = /(?:transaction\s*(?:id|number|no\.?)|reference|ref\.?|txn\s*id)\s*[:#]?\s*([A-Za-z0-9]{6,32})/i.exec(t);
-  if (ref) {
-    const n = normalizeReference(ref[1]!);
-    if (n) hints.reference = n;
-  }
-  // Currency-first wins; number-first must not be the tail of a reference like "0CK7ABC123 ETB".
-  const amt = /(?:ETB|Birr|Br\.?)\s*(\d[\d,]*(?:\.\d{2})?)/i.exec(t) ?? /(?<![A-Za-z0-9.,])(\d[\d,]*(?:\.\d{2})?)\s*(?:ETB|Birr|Br\b)/i.exec(t);
-  if (amt) {
-    const minor = parseEtbToMinor(amt[1]!);
-    if (minor) hints.amountMinor = minor;
-  }
-  return hints;
+  const { provider, reference, amountMinor, payerSuffix } = extractReceiptDetails(text);
+  return defined({ provider, reference, amountMinor, payerSuffix });
 }
 
 /** CSV cell safe against formula injection (=,+,-,@,tab,CR prefixes) and quoting issues. */

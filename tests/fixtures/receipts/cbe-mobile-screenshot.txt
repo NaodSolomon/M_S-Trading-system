@@ -1,0 +1,19 @@
+# SYNTHETIC: invented layout, names, accounts, reference and amounts shaped like OCR of a CBE mobile-banking screenshot. Not a real receipt.
+10:42 4G 87%
+Commercial Bank of Ethiopia
+Transfer Successful
+-100.00 ETB
+Status Completed
+Transferred Amount 100.00 ETB
+Payer Name HANNA TESTPAYER
+Payer Account 1000****4821
+Receiver Name YOSEF TESTPAYEE
+Receiver Account 1000****7390
+Payment Date & Time 12/11/2026, 10:41:07 AM
+Reference No. FT26345K7Q2M
+Transfer Reason course fee
+Total Amount Debited 100.61 ETB
+Service Charge 0.50 ETB
+VAT (15%) 0.08 ETB
+Disaster Recovery Fee 0.03 ETB
+Available Balance 12,345.67 ETB

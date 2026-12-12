@@ -1,0 +1,14 @@
+# SYNTHETIC: invented values shaped like OCR of a telebirr merchant-payment receipt. Not a real receipt.
+telebirr
+Payment Successful
+Transaction Number: DL47XK2P9Q
+Transaction Time: 2026-12-10 18:22:05
+Status: Completed
+Payment Amount 2,750 ETB
+Merchant ID 50123456
+Merchant Name TEST PAYMENTS SC
+Service Charge 0.00
+VAT 0.00
+Total Paid Amount 2,750.00
+Credited Party TEST PAYMENTS SC
+Payer Phone 2519****0471

@@ -1,0 +1,87 @@
+// Receipt text extraction against SYNTHETIC fixtures (tests/fixtures/receipts: invented layouts and values).
+// Genuine CBE/telebirr layouts are unverified: no real evidence files exist yet.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { extractReceiptDetails, extractReceiptHints, RECEIPT_TEXT_MAX } from '@mc/domain';
+
+const fixture = (name: string) =>
+  readFileSync(join(import.meta.dirname, '..', 'fixtures', 'receipts', name), 'utf8')
+    .split('\n')
+    .filter((l) => !l.startsWith('#'))
+    .join('\n');
+
+describe('receipt extraction: synthetic full receipts', () => {
+  it.each([
+    [
+      'cbe-mobile-screenshot.txt',
+      { provider: 'cbe', reference: 'FT26345K7Q2M', amountMinor: 10000, currency: 'ETB', status: 'successful', occurredAt: '12/11/2026, 10:41:07 AM', payerSuffix: '4821', receiverSuffix: '7390' },
+    ],
+    ['cbe-mobile-screenshot-noisy.txt', { provider: 'cbe', reference: 'FT26345K7Q2M', amountMinor: 10000, currency: 'ETB', payerSuffix: '4821', receiverSuffix: '7390' }],
+    [
+      'cbe-pdf-text.txt',
+      { provider: 'cbe', reference: 'FT26335AB12C', amountMinor: 110000, currency: 'ETB', occurredAt: '12/1/2026, 3:15:00 PM', payerSuffix: '5512', receiverSuffix: '0087' },
+    ],
+    ['cbe-pdf-text-noisy.txt', { provider: 'cbe', reference: 'FT26335AB12C', amountMinor: 110000, currency: 'ETB', status: 'completed' }],
+    [
+      'telebirr-merchant.txt',
+      { provider: 'telebirr', reference: 'DL47XK2P9Q', amountMinor: 275000, currency: 'ETB', status: 'successful', occurredAt: '2026-12-10 18:22:05', payerSuffix: '0471' },
+    ],
+    ['telebirr-merchant-noisy.txt', { provider: 'telebirr', reference: 'DL47XK2P9Q', amountMinor: 275000, currency: 'ETB' }],
+  ])('%s', (name, expected) => {
+    expect(extractReceiptDetails(fixture(name))).toEqual(expected);
+  });
+
+  it('never returns names, balances, totals or fees', () => {
+    for (const name of ['cbe-mobile-screenshot.txt', 'cbe-pdf-text.txt', 'telebirr-merchant.txt']) {
+      const out = JSON.stringify(extractReceiptDetails(fixture(name)));
+      for (const banned of ['HANNA', 'TESTPAYER', 'TESTPAYEE', 'MEKDES', 'TRADING', 'PAYMENTS', '1234567', '10061', '110120', '276375', '50123456']) {
+        expect(out).not.toContain(banned);
+      }
+    }
+  });
+
+  it('gives no amount when only totals, fees or balances are labeled', () => {
+    expect(extractReceiptDetails(fixture('cbe-columns-split.txt')).amountMinor).toBeUndefined();
+    expect(extractReceiptHints('CBE\nTotal Amount Debited 100.61 ETB\nService Charge 0.50 ETB\nVAT 0.08 ETB').amountMinor).toBeUndefined();
+    expect(extractReceiptHints('Available Balance: 5,000.00 ETB').amountMinor).toBeUndefined();
+    expect(extractReceiptHints('Disaster risk levy 0.03 ETB\n12.00 ETB').amountMinor).toBeUndefined();
+  });
+
+  it('gives no amount when principal candidates disagree', () => {
+    expect(extractReceiptHints('Amount 100.00 ETB\nTransferred amount 200.00 ETB').amountMinor).toBeUndefined();
+  });
+
+  it('takes the principal value from a line that OCR merged with a fee column', () => {
+    expect(extractReceiptHints('Transferred amount 100.00 ETB Total amount debited 100.61 ETB').amountMinor).toBe(10000);
+  });
+});
+
+describe('receipt extraction: QR / short text', () => {
+  it('bare FT reference (provider left to the user)', () => {
+    expect(extractReceiptDetails('FT26345K7Q2M')).toEqual({ reference: 'FT26345K7Q2M' });
+  });
+  it('verification-style URL: FT reference followed by account digits (shape reported by third parties, unverified)', () => {
+    expect(extractReceiptHints('https://apps.cbe.com.et:100/?id=FT26345K7Q2M12345678')).toEqual({ provider: 'cbe', reference: 'FT26345K7Q2M' });
+  });
+  it('opaque receipt-link token yields no reference', () => {
+    expect(extractReceiptHints('https://mbreciept.cbe.com.et/v2-AbC123xyz789')).toEqual({ provider: 'cbe' });
+  });
+  it('CBE transfer to a telebirr wallet stays CBE when an FT reference is present', () => {
+    expect(extractReceiptHints('Commercial Bank of Ethiopia\nTransfer to telebirr wallet\nTransferred amount 500.00 ETB\nFT26001ABC12').provider).toBe('cbe');
+  });
+  it('requires a digit in a labeled reference (transfer reasons are not references)', () => {
+    expect(extractReceiptHints('Reference: schoolfees\nAmount 100 ETB').reference).toBeUndefined();
+  });
+  it('ignores the O/0 fix outside numbers and keeps whole-birr amounts exact', () => {
+    expect(extractReceiptHints('You have paid 3,3O0.00 Birr').amountMinor).toBe(330000);
+    expect(extractReceiptHints('Amount 1,100 ETB').amountMinor).toBe(110000);
+  });
+  it('stays fast and bounded on large hostile input', () => {
+    const big = `${'****'.repeat(3000)}1234 ${'1, '.repeat(3000)} ETB ${'Amount\n'.repeat(2000)}`;
+    const t0 = Date.now();
+    extractReceiptDetails(big);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(RECEIPT_TEXT_MAX).toBe(20_000);
+  });
+});
