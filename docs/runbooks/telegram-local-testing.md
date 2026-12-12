@@ -19,6 +19,21 @@ For the owner. Runs the real bot `@mstrading01bot` against a Worker on your PC, 
 
 `.dev.vars` holds the token and webhook secret and stays untracked. `.dev.vars.live` holds only non-secret overrides and is loaded after `.dev.vars`. Both are git-ignored; check with `git check-ignore -v apps/worker/.dev.vars apps/worker/.dev.vars.live`.
 
+## 0. Status (MC-INTEGRATION-004, 2026-12-12)
+
+Prepared offline. **No live scenario has been run yet** (L1–L22 all NOT RUN). `apps/worker/.dev.vars.live` now contains:
+- Test group: `-1005742914896` ("Test1").
+- Admin: `477462298` (@Nadoom360).
+- Test-user allowlist: `477462298` only.
+
+A second test participant is still missing, so the forwarding and authorization scenarios (L10, L14, L15) cannot run yet.
+
+Check the configuration at any time, offline. It sends nothing to Telegram and prints no token, secret or ID:
+```powershell
+node scripts/telegram-check.mjs --config
+```
+Today it reports one missing item: `second test participant configured`.
+
 ## 1. One-time setup
 
 1. **Webhook secret.** In `apps/worker/.dev.vars`, set `TELEGRAM_WEBHOOK_SECRET` to a random value of 16 or more characters. Generate one with:
@@ -44,7 +59,8 @@ For the owner. Runs the real bot `@mstrading01bot` against a Worker on your PC, 
    ```
    - `MASTERCLASS_CHAT_ID`: the test group ID.
    - `ADMIN_TELEGRAM_IDS`: the owner's test admin ID.
-   - `TELEGRAM_TEST_USER_IDS`: the admin plus each test participant (at least one second account, for the forwarding and authorization tests).
+   - `TELEGRAM_TEST_USER_IDS`: the admin plus each test participant, comma-separated with no spaces, for example `477462298,<second id>`. Include at least one second account, for the forwarding and authorization tests.
+   - The admin and group are already filled in. Add the second participant's ID, then run `node scripts/telegram-check.mjs --config` again.
 6. **Create the live-test database.** This is separate from your normal local database:
    ```powershell
    npm run db:migrate:live
@@ -87,9 +103,9 @@ Record the actual result of each one (pass, fail, or not run). "A" is the admin 
 
 | # | Who / action | Expected |
 |---|---|---|
-| L1 | P sends `/start` | "Welcome to M_S Trading." with fees of 3,300 ETB regular and 3,000 ETB through an affiliate referral link; "enrollment is not open yet" (payment flow off); command list |
-| L2 | P opens `https://t.me/mstrading01bot?start=ref_CREATOR` and taps Start | "Referral code CREATOR recognised" (the seed's synthetic code) |
-| L3 | P sends `/start` via a link with `ref_NOPE` | "That referral link is not valid; the regular fee applies." |
+| L1 | P sends `/start` (no link, first time) | "Welcome to M_S Trading.", then the question "How did you hear about our Trading Masterclass?" with five buttons: Influencer 1, Influencer 2, M_S Trading advertisements, Friend or recommendation, Other / Not sure. The influencer names stay placeholders until `INFLUENCER_1_NAME` and `INFLUENCER_2_NAME` are set |
+| L2 | Q (a fresh account) opens `https://t.me/mstrading01bot?start=ref_CREATOR` and taps Start | "Referral code CREATOR recognised" (the seed's synthetic code). **No question.** "Your enrollment fee: 3,000 ETB (includes the 300 ETB partner discount)" |
+| L3 | A fresh account opens a link with `ref_NOPE` | "That referral link is not valid, so no referral was recorded.", then the source question. The link gives no discount |
 | L4 | P sends `/status`, `/help`, `/support`, `/xyz`, then plain text | No enrollment yet; customer help only; support guidance; "Unknown command."; "I only understand commands." |
 | L5 | A sends `/help`, `/health`, `/stats` | Admin help plus customer commands; health with `Telegram mode: live`; stats |
 | L6 | P sends `/health` and `/paircode` | "Unknown command." Audited as `admin_denied`; nothing disclosed |
@@ -105,6 +121,10 @@ Record the actual result of each one (pass, fail, or not run). "A" is the admin 
 | L16 | Remove the bot's "Invite users via link" permission; grant a new tester; run the scheduled URL | Invite creation fails and is retried with backoff (2, 4, 8, 16 min). Locally nothing runs on a timer, so re-run the scheduled URL after each wait. After the 5th failure the item is `failed` and the admin gets an alert with `/retry <id>`. Restore the permission afterwards |
 | L17 | Stop the Worker (`Ctrl+C` in terminal 1) while the bridge runs; P sends `/start`; restart the Worker | Bridge logs forward failures and stops after bounded retries. Restart the bridge: P's `/start` is answered once |
 | L18 | Stop the bridge with `npm run telegram:bridge:stop` | `bridge stopped cleanly`; no lock file left in `apps/worker/.wrangler/telegram-bridge/` |
+| L19 | P (from L1) taps "M_S Trading advertisements", then taps it again, then sends `/start` again | First tap: "Thank you, recorded." and a fee of 3,300 ETB. Second tap: changes nothing. `/start` again: no question |
+| L20 | A fresh account answers "Influencer 2" | Fee 3,000 ETB (partner discount). Admin `/participant <id>` shows the source as Influencer 2, self-reported |
+| L21 | A sends `/dashboard` in the private chat, opens the link in a browser **on the PC** (it points to 127.0.0.1:8788, which a phone cannot reach) and presses Sign in; then opens the same link again; P sends `/dashboard` | A's dashboard opens (read-only). The reused link is refused. P gets "Unknown command." |
+| L22 | A sends `/correct_source <P id> organic customer corrected their answer` | The source changes and an audit entry is written. The existing enrollment price is **not** changed |
 
 Removing an already-joined member is a manual chat-owner action (policy Q40). The bot does not kick members.
 

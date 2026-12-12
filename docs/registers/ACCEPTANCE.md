@@ -10,12 +10,31 @@ Synthetic data only, unless a row says otherwise.
 
 ## Android receiver (emulator `Adulis_Pixel_8a_API_37`, `emulator-5554`, synthetic flavor)
 
-| ID | Check | Result | Date / source |
+### Definitions and results (permanent record; definitions from MC-INTEGRATION-004 §7)
+
+"Previous" is the result established before MC-INTEGRATION-004. "Rerun 2026-12-12" is what was actually executed again in MC-INTEGRATION-004 (emulator-5554 against the 8787 Worker, synthetic APK upgraded with `adb install -r`; script and output summary in `docs/reports/MC-INTEGRATION-004.md` §11).
+
+| ID | Definition | Previous | Rerun 2026-12-12 (MC-INTEGRATION-004) |
 |---|---|---|---|
-| AND-01…AND-15 | Owner's basic emulator acceptance list | PASS (owner manual test, before this package). AND-08 and AND-13 passed functionally, but recovery was slow or unmeasured | Owner report |
+| AND-01 | APK compilation and installation | PASS (owner) | PASS: `./gradlew :parser:test :app:assembleSyntheticDebug :app:assembleProductionDebug` built; `adb install -r` succeeded |
+| AND-02 | Application startup | PASS (owner) | PASS (implicit): app ran and synced after the upgrade; not separately inspected on screen |
+| AND-03 | SMS reception permission | PASS (owner) | PASS: RECEIVE_SMS still granted after upgrade |
+| AND-04 | Device pairing | PASS (owner) | PASS (preserved): same device `d_s2r5ykcsx2mj`; signed events accepted. Fresh pairing not repeated on the emulator |
+| AND-05 | Synthetic CBE SMS parsing | PASS (owner) | PASS: `FTRG359822` recorded as 330000, account 1234, payer 9876, `synthetic-cbe-v1`, `timeSource=received` |
+| AND-06 | Backend synchronization | PASS (owner) | PASS: events reached the backend automatically |
+| AND-07 | Automatic background synchronization | PASS (owner) | NOT RERUN |
+| AND-08 | Backend interruption and recovery | PASS functionally, slow (owner); fixed and re-measured in MC-INTEGRATION-003 (AND-R4) | NOT RERUN |
+| AND-09 | Duplicate SMS prevention | PASS (owner) | PASS: `FTRD359822` sent twice → one credit |
+| AND-10 | Synthetic Telebirr SMS | PASS (after MC-BUG-003) | PASS: `TBRG359822` recorded as 300000 |
+| AND-11 | Unrelated SMS rejection | PASS (owner) | PASS: senders `FAKETELEBR`, `251911000000`, `CBE` (synthetic body) produced no credit; device queue empty |
+| AND-12 | Screen-off operation | PASS (owner) | NOT RERUN |
+| AND-13 | Internet disconnection recovery | PASS functionally, unmeasured (owner); measured in MC-INTEGRATION-003 (AND-R5) | NOT RERUN |
+| AND-14 | Device restart recovery | PASS (owner); MC-INTEGRATION-003 AND-R6 | NOT RERUN |
+| AND-15 | Multiple consecutive payments | PASS (owner burst: 10 payments, 31,500 ETB, no loss or duplicates) | NOT RERUN |
+| AND-16A | Owner physical-device feasibility | NOT RUN | DEFERRED (owner unavailable). Procedure: `docs/runbooks/physical-device-testing.md` |
+| AND-16B | Client physical-device acceptance (Samsung Galaxy M13 SM-M135FU, Android 14) | NOT RUN | DEFERRED to Mon 14 Dec. Procedure: `docs/runbooks/samsung-m13-client-acceptance.md` |
+| AND-17 | Genuine provider and matched payment verification | BLOCKED (no matched pairs; D02/D03) | BLOCKED. `private-evidence/` contains no files; development parsers for the supplied structures exist but are inactive (25 synthetic fixtures, `DevelopmentTemplatesTest`) |
 | AND-08 / AND-13 re-test | Automatic recovery after backend outage / connectivity loss | See "Sync recovery" below | 2026-12-11, MC-INTEGRATION-003 |
-| AND-16 | Physical merchant device | BLOCKED (no device) | — |
-| AND-17 | Genuine CBE / Telebirr SMS verification | BLOCKED (no paired real samples; D02/D03) | — |
 | AND-R1 | APK upgrade with `adb install -r` keeps pairing, permission and Keystore key | PASS: `firstInstallTime` 2026-12-11 21:14:14 unchanged; RECEIVE_SMS granted; device `d_s2r5ykcsx2mj`; signed syncs accepted after upgrade | MC-INTEGRATION-003 |
 | AND-R2 | Normal sync latency (target ≤ 5 s) | PASS: 0.585, 0.206, 0.178, 0.23 s, SMS sent → backend accepted | `recovery-runs.jsonl` |
 | AND-R3 | Layout: status, server URL, pairing input and buttons visible; keyboard does not cover the focused field | PASS | `after-ui.png`, `after-ui-keyboard.png` |
@@ -37,7 +56,37 @@ Synthetic data only, unless a row says otherwise.
 | TG-04 | Admin authorization: forwarded commands, group commands, bot senders, callbacks, replayed updates, non-admin lookups | PASS | same |
 | TG-05 | Access: identity-bound invite, forwarded-link decline, consumed/expired/revoked links, revocation, retries | PASS (existing and new tests) | `enrollment-access.test.ts`, `telegram-bot.test.ts` |
 | TG-06 | Polling bridge: allowlist, single instance, offset persistence, graceful stop, bounded retries, redaction | PASS (fake Telegram API + real Worker app) | `tests/integration/telegram-bridge.test.ts` |
-| TG-L1…L18 | Controlled live scenarios | BLOCKED: no test group ID, admin ID or test participant IDs supplied | `docs/runbooks/telegram-local-testing.md` |
+| TG-L1…L22 | Controlled live scenarios (L19–L22 added in MC-INTEGRATION-004) | DEFERRED (owner unavailable; live testing not authorized this batch). Group and admin configured; second participant missing | `docs/runbooks/telegram-local-testing.md` |
+| TG-07 | Offline live-test configuration check | PASS except "second test participant configured" (MISSING) | `node scripts/telegram-check.mjs --config`, 2026-12-12 |
+| TG-08 | Questionnaire callbacks: replayed, manipulated, expired, foreign, group, bot-sent | PASS | `tests/e2e/attribution.test.ts` |
+| TG-09 | Bot lacking invite rights: 5 bounded attempts, then failed + admin alert, no access | PASS | `tests/e2e/enrollment-access.test.ts` |
+
+## Attribution, analytics, reporting, dashboard (MC-INTEGRATION-004, synthetic)
+
+| ID | Check | Result | Source |
+|---|---|---|---|
+| ATT-01 | Flow A: valid link → influencer1/affiliate_link, 3,000 ETB, no question | PASS | `attribution.test.ts`, `telegram-bot.test.ts` |
+| ATT-02 | Flow B: each answer → correct source and price (I1/I2 300000; ads, organic, other 330000) | PASS | `attribution.test.ts` |
+| ATT-03 | Invalid link → no discount, question asked | PASS | same |
+| ATT-04 | First touch preserved (code and DB trigger); legacy labelling of existing rows | PASS | same; real-D1 upgrade of the owner's local database (counts unchanged) |
+| ATT-05 | Price tampering ignored; price and pricing basis immutable | PASS | same; `schema.test.ts` |
+| ATT-06 | Admin correction with reason and audit; non-admin refused; price unchanged | PASS | same |
+| AN-01 | Analytics: hand-computed expectations incl. Addis boundaries, cohort vs period, zero denominators, refunds | PASS (13 tests) | `tests/unit/analytics.test.ts` |
+| AN-02 | Real local D1: 181 values over 9 ranges and filters vs independent calculation; categories mutually exclusive | PASS | `npm run demo:data`; `docs/evidence/mc-integration-004/analytics-check.json` |
+| AN-03 | Full synthetic journey (WO-037 steps 1–19) reflected exactly in analytics and the daily report | PASS | `tests/e2e/journey.test.ts` |
+| RPT-01 | Daily report: one per Addis day, deduplicated, immutable, Influencer 1 only, no personal data | PASS | `dashboard-reports.test.ts`; demo instance: scheduler run twice → 7 reports, 1 attempt each |
+| RPT-02 | Mock delivery retry / permanent / ambiguous / missing recipient / disabled / live-mode fail-closed / resend | PASS | same |
+| RPT-03 | Real email delivery | NOT RUN (not authorized; no provider or recipient) | — |
+| DASH-01 | Auth: single-use code, POST-only consumption, expiry, viewer removal, logout, 401 for page/API/CSV without session | PASS | `dashboard-reports.test.ts`; demo instance via headless Edge |
+| DASH-02 | Six pages render on desktop (1366 px) and phone (390 px) without horizontal overflow; no console errors | PASS (synthetic data) | `docs/evidence/mc-integration-004/dashboard-*.png` |
+| DASH-03 | Dashboard on real Android/iPhone browsers | NOT RUN | — |
+| RCPT-01 | Receipt text extraction: principal amount (not total debited, fees, VAT, balance), reference, provider, payer suffix | PASS (unit, 7 synthetic text fixtures) | `tests/unit/receipt-extraction.test.ts` |
+| RCPT-02 | Browser OCR / PDF text / QR on synthetic images in headless Edge: reference and amount correct in 5/5 files; rejection paths (fake PNG, broken PDF, 9 MB); no CSP violation; same-origin only | PASS (synthetic layouts) | MC-INTEGRATION-004 report §12 |
+| RCPT-03 | Synthetic-layout OCR field accuracy (Node) | 28/31 correct, 0 wrong values (3 not found) | same |
+| RCPT-04 | Accuracy on genuine receipts | NOT RUN (no genuine files in `private-evidence/`) | — |
+| AND-R11 | Kotlin parser + development-template tests | PASS 14/14 (SmsParser 5, RetryPolicy 1, DevelopmentTemplates 8) | `./gradlew :parser:test`, 2026-12-12 |
+| SMOKE-01 | Updated smoke test on a fresh isolated Worker (real workerd + local D1) | PASS 24/24 | `SMOKE_URL=…8789 node scripts/smoke-local.mjs` |
+| SMOKE-02 | Smoke test against the owner's 8787 Worker | NOT RUN (MC-ENV-002: needs an owner restart first) | — |
 
 ## Financial integrity (automated)
 

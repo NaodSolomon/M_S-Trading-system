@@ -19,7 +19,7 @@ if (process.argv.includes('--config')) {
   ok('apps/worker/.dev.vars.live exists', existsSync(LIVE), 'copy .dev.vars.live.example');
   for (const f of ['apps/worker/.dev.vars', 'apps/worker/.dev.vars.live']) ok(`${f} git-ignored and untracked`, git('check-ignore', f) === f && git('ls-files', f) === '');
   ok('bot token present (format only)', /^\d+:[A-Za-z0-9_-]{30,}$/.test(base.TELEGRAM_BOT_TOKEN ?? ''), 'TELEGRAM_BOT_TOKEN in .dev.vars');
-  ok('webhook secret is not the example placeholder', !!base.TELEGRAM_WEBHOOK_SECRET && !/^local-/.test(base.TELEGRAM_WEBHOOK_SECRET) && base.TELEGRAM_WEBHOOK_SECRET.length >= 24, 'random value of 24+ chars in .dev.vars');
+  ok('webhook secret is not the example placeholder', !!base.TELEGRAM_WEBHOOK_SECRET && !/^local-/.test(base.TELEGRAM_WEBHOOK_SECRET) && base.TELEGRAM_WEBHOOK_SECRET.length >= 16, 'random value of 16+ chars in .dev.vars');
   ok('mock instance (8787) stays TELEGRAM_MODE=mock', (base.TELEGRAM_MODE ?? 'mock') === 'mock');
   ok('live-test instance sets TELEGRAM_MODE=live', live.TELEGRAM_MODE === 'live');
   ok('live-test group id looks like a supergroup (-100...)', /^-100\d+$/.test(live.MASTERCLASS_CHAT_ID ?? ''), 'MASTERCLASS_CHAT_ID in .dev.vars.live');
