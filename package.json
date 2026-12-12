@@ -34,6 +34,7 @@
     "db:seed:demo": "npm run -w apps/worker db:seed:demo",
     "smoke:demo": "node scripts/smoke-local.mjs --demo",
     "demo:data": "node scripts/demo-data.mjs",
+    "demo:approve": "node scripts/demo-approve.mjs",
     "pair:local": "node scripts/local-pair-code.mjs"
   },
   "devDependencies": {

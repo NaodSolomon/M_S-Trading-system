@@ -32,6 +32,9 @@ export interface Env {
   EMAIL_MODE?: string; // disabled (default) | mock. No live provider is implemented.
   // Client dashboard (WO-050): Telegram IDs allowed read-only access, in addition to admins.
   DASHBOARD_VIEWER_IDS?: string;
+  // Optional website synthetic demonstration (WO-060). Honoured only when ENVIRONMENT is 'local' AND the request
+  // comes to 127.0.0.1/localhost; set only by npm run dev:demo (--var). Never a production sign-in path.
+  WEBSITE_DEMO?: string;
 }
 
 const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -55,6 +58,7 @@ export function config(env: Env) {
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : ('disabled' as const),
+    websiteDemo: env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local',
   };
 }
 

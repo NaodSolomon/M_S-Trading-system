@@ -1,7 +1,7 @@
 // External web enrollment (gated by PAYMENT_FLOW_ENABLED, policy decision D01).
 // Identity: Telegram Login Widget payload verified server-side; browser-supplied IDs are never trusted.
 import type { Context, Hono } from 'hono';
-import { getCookie, setCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { claimRequest, enrollRequest } from '@mc/contracts';
 import { extractReceiptHints, maskId } from '@mc/domain';
 import { clock, config, getCampaign, nowIso, randomId, sha256Hex, timingSafeEqual, type Env } from '../core.ts';
@@ -19,6 +19,24 @@ const LOGIN_MAX_AGE_S = 600;
 const COOKIE = 'mc_key';
 
 type C = Context<{ Bindings: Env }>;
+
+/** Local synthetic website demo (WO-060): both the config gate and a loopback request host are required. */
+function websiteDemo(c: C) {
+  const host = new URL(c.req.url).hostname;
+  return config(c.env).websiteDemo && (host === '127.0.0.1' || host === 'localhost');
+}
+
+/** A Telegram Login Widget payload for a SYNTHETIC account, signed exactly as Telegram signs it, so the demo goes
+ *  through the real /api/enroll verification. Ids 8100000000+ are reserved for synthetic demo customers. */
+async function demoLogin(botToken: string) {
+  const id = 8100000000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 100000000);
+  const fields: Record<string, string | number> = { id, first_name: 'Demo customer (SYNTHETIC)', auth_date: Math.floor(clock.now() / 1000) };
+  const check = Object.keys(fields).sort().map((k) => `${k}=${fields[k]}`).join('\n');
+  const secret = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(botToken));
+  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(check)));
+  return { ...fields, hash: Array.from(sig, (b) => b.toString(16).padStart(2, '0')).join('') };
+}
 
 /** https://core.telegram.org/widgets/login#checking-authorization */
 export async function verifyTelegramLogin(data: Record<string, unknown>, botToken: string): Promise<boolean> {
@@ -87,8 +105,10 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
   app.get('/api/config', async (c) => {
     const camp = await getCampaign(c.env.DB);
     return c.json({
-      enrollmentOpen: config(c.env).paymentFlow && camp?.status === 'active',
+      enrollmentOpen: enrollmentOpen(c.env, camp),
       botUsername: c.env.TELEGRAM_BOT_USERNAME ?? null,
+      courseDescription: c.env.COURSE_DESCRIPTION?.trim() || null,
+      demo: websiteDemo(c),
       campaign: camp && { name: camp.name, directPriceMinor: camp.direct_price_minor, referralPriceMinor: camp.referral_price_minor },
     });
   });
@@ -145,6 +165,17 @@ export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
     setCookie(c, COOKIE, key, { httpOnly: true, secure: true, sameSite: 'Strict', path: '/api', maxAge: 30 * 86400 });
     const e = (await enrollmentByKeyHash(db, keyHash))!;
     return c.json({ ...(await statusBody(db, e)), alreadyEnrolled: !made.created });
+  });
+
+  app.post('/api/demo/login', async (c) => {
+    if (!websiteDemo(c) || !c.env.TELEGRAM_BOT_TOKEN) return c.json({ error: 'not_found' }, 404);
+    return c.json(await demoLogin(c.env.TELEGRAM_BOT_TOKEN));
+  });
+
+  // "Use a different account": forgets this browser's enrollment key (the enrollment itself is unchanged).
+  app.post('/api/logout', (c) => {
+    deleteCookie(c, COOKIE, { path: '/api', secure: true });
+    return c.json({ ok: true });
   });
 
   app.get('/api/enrollment', async (c) => {
