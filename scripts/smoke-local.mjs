@@ -1,18 +1,24 @@
 // Local smoke test against `wrangler dev` (real workerd + real local D1). SYNTHETIC data, mock Telegram.
 // Usage: (cd apps/worker && npx wrangler dev --local --ip 127.0.0.1 --port 8787 --test-scheduled)  then  node scripts/smoke-local.mjs
 // Requires apps/worker/.dev.vars copied from .dev.vars.example (fake values only).
-// Another instance: SMOKE_URL=http://127.0.0.1:8789 SMOKE_PERSIST=.wrangler/state-smoke (relative to apps/worker).
+// Another instance: SMOKE_URL=http://127.0.0.1:8789 SMOKE_PERSIST=.wrangler/state-smoke (relative to apps/worker),
+// SMOKE_VARS=<path to that instance's vars file> (default apps/worker/.dev.vars).
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+// --demo: the isolated demo instance (npm run dev:demo): port 8789, .wrangler/state-demo, the example vars file.
+if (process.argv.includes('--demo')) Object.assign(process.env, { SMOKE_URL: 'http://127.0.0.1:8789', SMOKE_PERSIST: '.wrangler/state-demo', SMOKE_VARS: join(import.meta.dirname, '..', 'apps', 'worker', '.dev.vars.example') });
 const BASE = process.env.SMOKE_URL ?? 'http://127.0.0.1:8787';
 const workerDir = join(import.meta.dirname, '..', 'apps', 'worker');
 const vars = Object.fromEntries(
-  readFileSync(join(workerDir, '.dev.vars'), 'utf8').split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
+  readFileSync(process.env.SMOKE_VARS ?? join(workerDir, '.dev.vars'), 'utf8').split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
 );
 const ADMIN = vars.ADMIN_TELEGRAM_IDS.split(',')[0];
+// workerd drops idle keep-alive sockets while a wrangler d1 subprocess runs; that reset comes before the request is read, so one retry is safe.
+const rawFetch = globalThis.fetch;
+globalThis.fetch = (url, init) => rawFetch(url, init).catch((e) => { if (e.cause?.code !== 'ECONNRESET') throw e; return rawFetch(url, init); });
 let failures = 0;
 const check = (name, ok, extra = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`);
@@ -45,7 +51,7 @@ const tg = (update) => req('POST', '/telegram/webhook', { update_id: updateId++,
 const admin = (text) => tg({ message: { text, chat: { id: Number(ADMIN), type: 'private' }, from: { id: Number(ADMIN) } } });
 
 async function enrollAndClaim(id, reference, ref) {
-  const e = await req('POST', '/api/enroll', { telegram: login(id), ...(ref ? { ref } : {}) });
+  const e = await req('POST', '/api/enroll', { telegram: login(id), ...(ref ? { ref } : { source: 'other' }) });
   const c = await req('POST', '/api/claims', { provider: 'cbe', reference, amountMinor: e.json?.priceMinor, payerHint: '9876' }, { cookie: e.cookie });
   return { e, c };
 }
@@ -109,11 +115,29 @@ if (inv?.invite_link) {
 
 const sched = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('*/5 * * * *')}`);
 check('scheduled handler runs', sched.status === 200);
-// Seed campaign opens on a window boundary; expect one report per completed window (catch-up cap 8).
+// Daily Influencer 1 report: one snapshot per completed Addis day since the campaign opened (catch-up cap 7);
+// the former 6-hour Telegram affiliate reports are no longer queued.
 const opens = Date.parse(d1(`SELECT opens_at FROM campaigns`)[0].opens_at);
-const expectedReports = Math.min(8, Math.max(0, Math.floor((Date.now() - opens) / (6 * 3600_000))));
-const reportRows = d1(`SELECT count(*) AS n FROM outbox WHERE kind = 'report'`)[0]?.n;
-check('affiliate report rows match completed windows', reportRows === expectedReports, `${reportRows} rows, ${expectedReports} expected`);
+const lastEnd = Math.floor((Date.now() + 3 * 3600_000 - 5 * 60_000) / 86400_000) * 86400_000 - 3 * 3600_000;
+const expectedDays = Math.min(7, Math.max(0, Math.floor((lastEnd - opens) / 86400_000)));
+const dailyRows = d1(`SELECT count(*) AS n FROM influencer_reports`)[0]?.n;
+check('daily influencer report snapshots match completed Addis days', dailyRows === expectedDays, `${dailyRows} rows, ${expectedDays} expected`);
+check('no 6-hour affiliate reports queued', d1(`SELECT count(*) AS n FROM outbox WHERE kind = 'report'`)[0]?.n === 0);
+
+// CBE credit without an FT reference (receipt link only): stored, never auto-matched.
+const rk = createHash('sha256').update(`v2-SMOKE${run}`).digest('hex');
+const unres = await signedPost('/device/events', { events: [{ ...credit(`smoke-${run}-u`, null, 330000), receiptKey: rk, timeSource: 'received', templateId: 'dev-cbe-credit-v1' }] });
+check('credit without reference accepted under placeholder', unres.res.json?.acks?.[0]?.status === 'accepted' && d1(`SELECT status FROM incoming_credits WHERE reference_norm = 'RCPTX${rk.slice(0, 27).toUpperCase()}'`)[0]?.status === 'available');
+
+// Dashboard: closed without a session; a single-use code (inserted like the bot would) opens it.
+check('dashboard API refuses without session', (await req('GET', '/dashboard/api/analytics')).status === 401);
+const dcode = randomBytes(16).toString('hex');
+d1(`INSERT INTO dashboard_logins (code_hash, telegram_user_id, created_at, expires_at) VALUES ('${createHash('sha256').update(dcode).digest('hex')}', '${ADMIN}', '${new Date().toISOString()}', '${new Date(Date.now() + 600000).toISOString()}')`);
+const dl = await fetch(BASE + '/dashboard/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `code=${dcode}`, redirect: 'manual' });
+const dcookie = dl.headers.get('set-cookie')?.split(';')[0];
+const an = await req('GET', '/dashboard/api/analytics?range=campaign', undefined, { cookie: dcookie });
+check('dashboard sign-in and analytics on real D1', dl.status === 303 && an.status === 200 && an.json?.activity?.verifiedPayments >= 1, `verified ${an.json?.activity?.verifiedPayments}`);
+check('dashboard code is single-use', (await fetch(BASE + '/dashboard/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `code=${dcode}`, redirect: 'manual' })).status === 401);
 check('no raw SMS stored', !JSON.stringify(d1(`SELECT * FROM incoming_credits`)).includes('credited with'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');

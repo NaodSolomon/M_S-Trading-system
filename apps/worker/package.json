@@ -12,7 +12,11 @@
     "predev:live": "node ../../scripts/vendor-receipts.mjs",
     "dev:live": "wrangler dev --local --ip 127.0.0.1 --port 8788 --test-scheduled --persist-to .wrangler/state-live --env-file .dev.vars --env-file .dev.vars.live",
     "db:migrate:live": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state-live",
-    "db:seed:live": "wrangler d1 execute DB --local --persist-to .wrangler/state-live --file seed/local.sql"
+    "db:seed:live": "wrangler d1 execute DB --local --persist-to .wrangler/state-live --file seed/local.sql",
+    "predev:demo": "node ../../scripts/vendor-receipts.mjs",
+    "dev:demo": "wrangler dev --local --ip 127.0.0.1 --port 8789 --test-scheduled --persist-to .wrangler/state-demo --env-file .dev.vars.example",
+    "db:migrate:demo": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state-demo",
+    "db:seed:demo": "wrangler d1 execute DB --local --persist-to .wrangler/state-demo --file seed/local.sql"
   },
   "dependencies": {
     "hono": "5.0.1",

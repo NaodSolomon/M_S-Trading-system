@@ -1,6 +1,38 @@
 // Read-only bot identity check: getMe + getWebhookInfo. Prints no token and no webhook URL.
-// Usage: node scripts/telegram-check.mjs
+// Usage: node scripts/telegram-check.mjs            (network: getMe + getWebhookInfo)
+//        node scripts/telegram-check.mjs --config   (offline: validates mock + live-test config, sends nothing)
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { botApi, botToken, DEV_VARS, loadVars, redact } from './telegram-lib.mjs';
+
+if (process.argv.includes('--config')) {
+  // Prints only check names and counts: never a token, secret or id.
+  const LIVE = DEV_VARS + '.live';
+  const git = (...a) => { try { return execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  const ids = (v) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const pos = (v) => ids(v).length > 0 && ids(v).every((x) => /^[1-9]\d{0,19}$/.test(x));
+  const base = existsSync(DEV_VARS) ? loadVars(DEV_VARS) : {};
+  const live = existsSync(LIVE) ? loadVars(DEV_VARS, LIVE) : {};
+  let bad = 0;
+  const ok = (name, pass, hint = '') => { console.log(`${pass ? 'OK     ' : 'MISSING'}  ${name}${pass || !hint ? '' : '  -> ' + hint}`); if (!pass) bad++; };
+  ok('apps/worker/.dev.vars exists', existsSync(DEV_VARS), 'copy .dev.vars.example');
+  ok('apps/worker/.dev.vars.live exists', existsSync(LIVE), 'copy .dev.vars.live.example');
+  for (const f of ['apps/worker/.dev.vars', 'apps/worker/.dev.vars.live']) ok(`${f} git-ignored and untracked`, git('check-ignore', f) === f && git('ls-files', f) === '');
+  ok('bot token present (format only)', /^\d+:[A-Za-z0-9_-]{30,}$/.test(base.TELEGRAM_BOT_TOKEN ?? ''), 'TELEGRAM_BOT_TOKEN in .dev.vars');
+  ok('webhook secret is not the example placeholder', !!base.TELEGRAM_WEBHOOK_SECRET && !/^local-/.test(base.TELEGRAM_WEBHOOK_SECRET) && base.TELEGRAM_WEBHOOK_SECRET.length >= 24, 'random value of 24+ chars in .dev.vars');
+  ok('mock instance (8787) stays TELEGRAM_MODE=mock', (base.TELEGRAM_MODE ?? 'mock') === 'mock');
+  ok('live-test instance sets TELEGRAM_MODE=live', live.TELEGRAM_MODE === 'live');
+  ok('live-test group id looks like a supergroup (-100...)', /^-100\d+$/.test(live.MASTERCLASS_CHAT_ID ?? ''), 'MASTERCLASS_CHAT_ID in .dev.vars.live');
+  ok('live-test admin ids are user ids (positive)', pos(live.ADMIN_TELEGRAM_IDS), 'ADMIN_TELEGRAM_IDS in .dev.vars.live');
+  ok('live-test user allowlist set', pos(live.TELEGRAM_TEST_USER_IDS), 'TELEGRAM_TEST_USER_IDS in .dev.vars.live');
+  ok('every admin is on the test-user allowlist', ids(live.ADMIN_TELEGRAM_IDS).every((a) => ids(live.TELEGRAM_TEST_USER_IDS).includes(a)));
+  ok('second test participant configured', ids(live.TELEGRAM_TEST_USER_IDS).filter((u) => !ids(live.ADMIN_TELEGRAM_IDS).includes(u)).length >= 1, 'add a non-admin test account id to TELEGRAM_TEST_USER_IDS');
+  ok('live-test payment collection off', live.PAYMENT_FLOW_ENABLED !== 'true');
+  ok('live-test auto-match off', live.AUTO_MATCH_CBE_ENABLED !== 'true' && live.AUTO_MATCH_TELEBIRR_ENABLED !== 'true');
+  ok('live-test email delivery not live', !live.EMAIL_MODE || ['mock', 'disabled'].includes(live.EMAIL_MODE));
+  console.log(bad ? `\n${bad} item(s) need attention before live testing.` : '\nLive-test configuration complete.');
+  process.exit(bad ? 1 : 0);
+}
 
 let token = '';
 try {

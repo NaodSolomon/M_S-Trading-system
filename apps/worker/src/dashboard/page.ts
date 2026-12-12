@@ -29,7 +29,7 @@ h2{font-size:1.1rem;margin:1rem 0 .5rem}h3{font-size:.95rem;margin:1.25rem 0 .4r
 table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:.45rem .6rem;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}thead th{background:#f1f5f9;font-weight:600}
 .chart{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.5rem;margin:.5rem 0}
-.chart svg{width:100%;height:auto;display:block}.chart text{font-size:12px;fill:#334155}
+.chart svg{width:100%;max-width:640px;height:auto;display:block}.chart text{font-size:12px;fill:#334155}
 details{margin:.25rem 0 1rem}summary{cursor:pointer;color:var(--brand);font-size:.85rem}
 .pill{display:inline-block;padding:.05rem .45rem;border-radius:1rem;font-size:.78rem;border:1px solid #cbd5e1}
 .ok{border-color:#16a34a;color:#166534}.warn{border-color:#d97706;color:#92400e}.bad{border-color:#dc2626;color:#991b1b}
@@ -72,13 +72,15 @@ function table(cols, rows) {
 }
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+// Charts are drawn at the on-screen width so 12px text stays 12px on phones and desktops alike.
+const chartWidth = () => Math.min(640, Math.max(300, document.documentElement.clientWidth - 52));
 // Horizontal bars, one series. Bars start at zero; value labels in text ink, not the bar colour.
 function hbars(title, rows, fmt) {
-  const max = Math.max(1, ...rows.map((r) => r.value)); const W = 640, L = 210, R = 110, H = 26, h = rows.length * H + 8;
+  const max = Math.max(1, ...rows.map((r) => r.value)); const W = chartWidth(), L = Math.round(Math.min(210, W * 0.45)), R = Math.round(Math.min(110, W * 0.25)), H = 26, h = rows.length * H + 8, chars = Math.floor((L - 8) / 6.6);
   const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + h, role: 'img', 'aria-label': title });
   rows.forEach((r, i) => {
     const y = 4 + i * H, w = Math.max(r.value > 0 ? 3 : 0, (W - L - R) * r.value / max);
-    s.append(svg('text', { x: L - 8, y: y + 16, 'text-anchor': 'end' }, r.label.length > 30 ? r.label.slice(0, 29) + '…' : r.label));
+    s.append(svg('text', { x: L - 8, y: y + 16, 'text-anchor': 'end' }, r.label.length > chars ? r.label.slice(0, chars - 1) + '…' : r.label));
     const bar = svg('rect', { x: L, y: y + 4, width: w, height: H - 10, rx: 4, fill: '#1f6f54' });
     bar.append(svg('title', {}, r.label + ': ' + fmt(r.value)));
     s.append(bar, svg('text', { x: L + w + 6, y: y + 16 }, fmt(r.value)));
@@ -87,7 +89,7 @@ function hbars(title, rows, fmt) {
 }
 // Daily columns, one series, zero baseline, sparse date labels.
 function columns(title, series, key, fmt) {
-  const max = Math.max(1, ...series.map((d) => d[key])); const W = 640, H = 160, B = 24, T = 14, n = Math.max(series.length, 1), bw = (W - 20) / n;
+  const max = Math.max(1, ...series.map((d) => d[key])); const W = chartWidth(), H = 160, B = 24, T = 14, n = Math.max(series.length, 1), bw = (W - 20) / n, step = Math.max(1, Math.ceil(40 / bw), Math.ceil(series.length / 8));
   const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + (H + B), role: 'img', 'aria-label': title });
   s.append(svg('line', { x1: 10, x2: W - 10, y1: H, y2: H, stroke: '#cbd5e1' }));
   series.forEach((d, i) => {
@@ -95,7 +97,7 @@ function columns(title, series, key, fmt) {
     const bar = svg('rect', { x: x + bw * 0.15, y: H - h, width: Math.max(1, bw * 0.7), height: h, rx: Math.min(4, bw * 0.3), fill: '#1f6f54' });
     bar.append(svg('title', {}, d.date + ': ' + fmt(d[key])));
     s.append(bar);
-    if (i === 0 || i === series.length - 1 || (series.length <= 14) || i % Math.ceil(series.length / 6) === 0) s.append(svg('text', { x: x + bw / 2, y: H + 16, 'text-anchor': 'middle' }, d.date.slice(5)));
+    if ((series.length - 1 - i) % step === 0) s.append(svg('text', { x: x + bw / 2, y: H + 16, 'text-anchor': 'middle' }, d.date.slice(5)));
   });
   return el('div', {}, el('h3', {}, title), el('div', { class: 'chart' }, s), el('details', {}, el('summary', {}, 'Table view'), table([{ h: 'Date (Addis Ababa)', f: (d) => d.date }, { h: 'Value', n: 1, f: (d) => fmt(d[key]) }], series)));
 }

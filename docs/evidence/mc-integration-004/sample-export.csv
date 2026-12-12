@@ -1,0 +1,13 @@
+section,category,label,acquired_users,registrations_started,registrations_completed,payments_submitted,verified_payments,verified_revenue_etb,discount_etb,admitted,conversion_pct
+cohort,influencer1_link,Influencer 1: affiliate link,33,27,22,20,14,42000.00,4200.00,13,42.4
+cohort,influencer1_self,Influencer 1: self-reported,19,16,14,12,9,27000.00,2700.00,9,47.4
+cohort,influencer2,Influencer 2 (self-reported),21,18,18,17,12,36000.00,3600.00,11,57.1
+cohort,client_ads,M_S Trading advertisements,18,14,11,10,7,23100.00,0.00,6,38.9
+cohort,organic,Friend or recommendation,14,11,11,10,7,23100.00,0.00,7,50
+cohort,other,Other / not sure,9,8,6,6,4,13200.00,0.00,4,44.4
+cohort,unclassified,Not answered yet,10,1,0,0,0,0.00,0.00,0,0
+cohort,legacy,Unclassified legacy,0,0,0,0,0,0.00,0.00,0,
+period_activity,all_selected,Events in period,124,96,83,76,54,167700.00,10500.00,50,
+provider,cbe,CBE,,,,,26,81000.00,,,
+provider,telebirr,TELEBIRR,,,,,28,86700.00,,,
+range,2026-12-01,to 2026-12-12 (Addis Ababa),,,,,,,,,
