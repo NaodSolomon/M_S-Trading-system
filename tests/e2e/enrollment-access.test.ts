@@ -233,6 +233,22 @@ describe('access edge cases', () => {
     expect(count('joins')).toBe(1);
   });
 
+  it('bot lacking invite rights: bounded retries, then failed with an admin alert; no access granted', async () => {
+    await paidUser('7000000081', 'FT9000000081');
+    mockTelegram.fail = (m) => (m === 'createChatInviteLink' ? new TelegramApiError(m, 'Bad Request: not enough rights to manage chat invite links', 400) : undefined);
+    for (let i = 1; i <= 5; i++) {
+      clock.now = () => T0 + i * 3600_000; // past each backoff
+      await processOutbox(env);
+    }
+    expect(q(`SELECT status, attempts FROM outbox WHERE kind = 'issue_invite'`)).toEqual({ status: 'failed', attempts: 5 });
+    clock.now = () => T0 + 6 * 3600_000;
+    await processOutbox(env); // nothing more is attempted
+    expect(mockTelegram.calls.filter((x) => x.method === 'createChatInviteLink')).toHaveLength(5);
+    expect(count(`invites WHERE invite_link IS NOT NULL`)).toBe(0);
+    expect(count('joins')).toBe(0);
+    expect(mockTelegram.calls.some((x) => x.method === 'sendMessage' && String(x.params.chat_id) === ADMIN && /issue_invite .* is failed/.test(String(x.params.text)))).toBe(true);
+  });
+
   it('expired, refunded and wrong-chat requests are not approved; /link reissues only for the owner', async () => {
     await paidUser('7000000090', 'FT9000000090');
     await processOutbox(env);
