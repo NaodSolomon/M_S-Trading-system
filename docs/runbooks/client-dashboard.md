@@ -23,9 +23,9 @@ There is no password and no secret in the page's JavaScript. An obscure URL is n
 | Tab | Shows |
 |---|---|
 | Overview | unique and new users, registrations, claims, verified/pending/rejected payments, admissions, verified revenue, cohort conversion, discounts |
-| Marketing | per first-touch source: users, registrations, verified paying, revenue, discount value, admissions, conversion; Influencer 1 link vs self-reported breakdown; bar charts with a table view |
+| Marketing | the three active sources (Influencer 1 affiliate link; Influencer 2 and M_S Trading from the bot question): users, registrations started and completed, payment claims, verified paying, revenue, discount value, admissions, conversion. A "Not yet attributed" note for users who have not answered (never counted as M_S Trading), and a separate "Legacy records" table for answers recorded under the earlier rules. Bar charts with a table view |
 | Funnel | cohort stages with stage-to-stage and from-start rates; "not confirmed abandonment" note |
-| Financial | verified revenue by provider, regular vs discounted, revenue by source group, pending value (not revenue), refunds, net revenue, reversals flagged; daily charts |
+| Financial | verified revenue by provider, regular vs discounted, revenue by source (three active sources plus legacy), pending value (not revenue), refunds, net revenue, reversals flagged; daily charts |
 | Operations | receiver contact ("recent contact" only if seen in the last 30 min), last credit, credits without reference, manual reviews, invitation and access failures, email report status, safety flags, missing configuration |
 | Influencer reports | each daily report's period, status (SIMULATED for mock), attempts, delivery time, redacted error, preview |
 
@@ -34,17 +34,20 @@ Filters: period (today, yesterday, 7/30 days, campaign, custom dates), marketing
 ## Local demonstration (synthetic data; Windows PowerShell, from the repository root)
 
 ```powershell
-npm run db:migrate:demo     # isolated database apps/worker/.wrangler/state-demo (first time only)
-npm run db:seed:demo
-npm run dev:demo            # terminal 1: Worker on http://127.0.0.1:8789 (fake example config, mock Telegram/email)
-npm run demo:data           # terminal 2: loads the synthetic campaign once, then checks 181 values
-node scripts/dashboard-login.mjs --user 9000001 --persist .wrangler/state-demo --base http://127.0.0.1:8789
+# Since MC-INTEGRATION-005A the demo uses apps/worker/.wrangler/state-demo2 (the old state-demo is left untouched).
+# It was already built and loaded on 2026-12-12. Only on a machine without it:
+#   npm run db:migrate:demo; npm run db:seed:demo
+npm run dev:demo            # terminal 1: Worker on http://127.0.0.1:8789 (fake example config, mock Telegram/email, website demo mode)
+npm run demo:data           # terminal 2: loads the synthetic campaign once, then checks 267 values
+node scripts/dashboard-login.mjs --user 9000001 --persist .wrangler/state-demo2 --base http://127.0.0.1:8789
 ```
 Open the printed link and press **Sign in**. The demo admin `9000001` comes from `apps/worker/.dev.vars.example`. Run the scheduled jobs (daily report generation and mock delivery) with:
 ```powershell
 Invoke-WebRequest "http://127.0.0.1:8789/__scheduled?cron=5+21+*+*+*"
 ```
-For your normal Worker on 8787, use `npm run dashboard:login -- --user <an ADMIN_TELEGRAM_IDS id>`. That Worker must have been restarted after migration 0002 code was added; see MC-ENV-002.
+For your normal Worker on 8787, use `npm run dashboard:login -- --user <an ADMIN_TELEGRAM_IDS id>`.
+
+The 267-value check is exact only while the demo database contains just the generated campaign. Signing in on the optional website demo (`docs/runbooks/optional-website-demo.md`) adds synthetic customers to the same database, after which `npm run demo:data` reports differences. That is expected; run the check before the website walk-through.
 
 The demo data is SYNTHETIC. The dashboard shows a banner whenever synthetic payments exist.
 

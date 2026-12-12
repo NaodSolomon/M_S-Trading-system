@@ -2,7 +2,7 @@
 
 Design: `docs/architecture/daily-influencer-reporting.md`.
 
-**Current state: mock only.**
+**Current state: mock only.** Design approved by the owner on 2026-12-12; since MC-INTEGRATION-005A the email contains only validated affiliate-link performance (no self-reported section).
 - No email has ever been sent.
 - No provider is configured, and no recipient is approved.
 - Influencer 2 never receives a report.
@@ -45,7 +45,13 @@ npm run demo:data                                                 # terminal 2: 
 Invoke-WebRequest "http://127.0.0.1:8789/__scheduled?cron=5+21+*+*+*"   # generate + deliver (mock)
 Invoke-WebRequest "http://127.0.0.1:8789/__scheduled?cron=5+21+*+*+*"   # again: no new rows, no second delivery
 ```
-Then open the dashboard (see `client-dashboard.md`) → Influencer reports → Preview. A sample is committed at `docs/evidence/mc-integration-004/sample-daily-email.html`. Automated tests: `npx vitest run tests/e2e/dashboard-reports.test.ts`.
+Then open the dashboard (see `client-dashboard.md`) → Influencer reports → Preview. The current sample is `docs/evidence/mc-integration-005a/sample-daily-email.html` (screenshots `sample-daily-email-mobile.png` and `-desktop.png`); the approved MC-INTEGRATION-004 sample is kept for comparison.
+
+On your normal Worker (8787) the same trigger works only if it was started with `npm run dev` after 2026-12-12 (that script now includes `--test-scheduled`):
+```powershell
+Invoke-WebRequest "http://127.0.0.1:8787/__scheduled?cron=5+21+*+*+*"
+```
+A 404 means it was started without `--test-scheduled`; restart it with `npm run dev` (MC-REPORT-001). Automated tests: `npx vitest run tests/e2e/dashboard-reports.test.ts`.
 
 ## Going live (not authorized yet)
 

@@ -19,9 +19,9 @@ For the owner. Runs the real bot `@mstrading01bot` against a Worker on your PC, 
 
 `.dev.vars` holds the token and webhook secret and stays untracked. `.dev.vars.live` holds only non-secret overrides and is loaded after `.dev.vars`. Both are git-ignored; check with `git check-ignore -v apps/worker/.dev.vars apps/worker/.dev.vars.live`.
 
-## 0. Status (MC-INTEGRATION-004, 2026-12-12)
+## 0. Status (MC-INTEGRATION-005A, 2026-12-12)
 
-Prepared offline. **No live scenario has been run yet** (L1–L22 all NOT RUN). `apps/worker/.dev.vars.live` now contains:
+Prepared offline. **No live scenario has been run yet** (L1–L32 all NOT RUN). MC-INTEGRATION-005A changed the bot to the final rules: a two-button source question, Influencer 1 only by link, and registration plus payment-reference entry inside the bot (`docs/architecture/telegram-first-enrollment.md`). The scenarios below are updated to match. `apps/worker/.dev.vars.live` now contains:
 - Test group: `-1005742914896` ("Test1").
 - Admin: `477462298` (@Nadoom360).
 - Test-user allowlist: `477462298` only.
@@ -61,7 +61,8 @@ Today it reports one missing item: `second test participant configured`.
    - `ADMIN_TELEGRAM_IDS`: the owner's test admin ID.
    - `TELEGRAM_TEST_USER_IDS`: the admin plus each test participant, comma-separated with no spaces, for example `477462298,<second id>`. Include at least one second account, for the forwarding and authorization tests.
    - The admin and group are already filled in. Add the second participant's ID, then run `node scripts/telegram-check.mjs --config` again.
-6. **Create the live-test database.** This is separate from your normal local database:
+6. **Optional, for the bot-only registration scenarios (L23–L30).** `/register` and `/pay` need `PAYMENT_FLOW_ENABLED=true` in `apps/worker/.dev.vars.live`; with `false` the bot answers "Enrollment is not open yet". In this isolated live-test Worker it only lets test accounts type a **synthetic** reference into `state-live`; no money moves and nothing is charged. Turning it on is your decision; leave it `false` to run only L1–L22. Also set `INFLUENCER_2_NAME` and, if you have them, `PAYMENT_INSTRUCTIONS` (test wording only) and `SUPPORT_CONTACT`.
+7. **Create the live-test database.** This is separate from your normal local database:
    ```powershell
    npm run db:migrate:live
    npm run db:seed:live
@@ -103,9 +104,9 @@ Record the actual result of each one (pass, fail, or not run). "A" is the admin 
 
 | # | Who / action | Expected |
 |---|---|---|
-| L1 | P sends `/start` (no link, first time) | "Welcome to M_S Trading.", then the question "How did you hear about our Trading Masterclass?" with five buttons: Influencer 1, Influencer 2, M_S Trading advertisements, Friend or recommendation, Other / Not sure. The influencer names stay placeholders until `INFLUENCER_1_NAME` and `INFLUENCER_2_NAME` are set |
+| L1 | P sends `/start` (no link, first time) | "Welcome to M_S Trading.", then the question "How did you hear about our Trading Masterclass?" with **exactly two buttons**: the Influencer 2 name (placeholder "Influencer 2" until `INFLUENCER_2_NAME` is set) and "M_S Trading". No Influencer 1, friend, other or not-sure button |
 | L2 | Q (a fresh account) opens `https://t.me/mstrading01bot?start=ref_CREATOR` and taps Start | "Referral code CREATOR recognised" (the seed's synthetic code). **No question.** "Your enrollment fee: 3,000 ETB (includes the 300 ETB partner discount)" |
-| L3 | A fresh account opens a link with `ref_NOPE` | "That referral link is not valid, so no referral was recorded.", then the source question. The link gives no discount |
+| L3 | A fresh account opens a link with `ref_NOPE` | "That referral link is not valid, so no referral was recorded.", then the two-button question. The link gives no discount |
 | L4 | P sends `/status`, `/help`, `/support`, `/xyz`, then plain text | No enrollment yet; customer help only; support guidance; "Unknown command."; "I only understand commands." |
 | L5 | A sends `/help`, `/health`, `/stats` | Admin help plus customer commands; health with `Telegram mode: live`; stats |
 | L6 | P sends `/health` and `/paircode` | "Unknown command." Audited as `admin_denied`; nothing disclosed |
@@ -121,10 +122,20 @@ Record the actual result of each one (pass, fail, or not run). "A" is the admin 
 | L16 | Remove the bot's "Invite users via link" permission; grant a new tester; run the scheduled URL | Invite creation fails and is retried with backoff (2, 4, 8, 16 min). Locally nothing runs on a timer, so re-run the scheduled URL after each wait. After the 5th failure the item is `failed` and the admin gets an alert with `/retry <id>`. Restore the permission afterwards |
 | L17 | Stop the Worker (`Ctrl+C` in terminal 1) while the bridge runs; P sends `/start`; restart the Worker | Bridge logs forward failures and stops after bounded retries. Restart the bridge: P's `/start` is answered once |
 | L18 | Stop the bridge with `npm run telegram:bridge:stop` | `bridge stopped cleanly`; no lock file left in `apps/worker/.wrangler/telegram-bridge/` |
-| L19 | P (from L1) taps "M_S Trading advertisements", then taps it again, then sends `/start` again | First tap: "Thank you, recorded." and a fee of 3,300 ETB. Second tap: changes nothing. `/start` again: no question |
-| L20 | A fresh account answers "Influencer 2" | Fee 3,000 ETB (partner discount). Admin `/participant <id>` shows the source as Influencer 2, self-reported |
+| L19 | P (from L1) taps "M_S Trading", then taps it again, then sends `/start` again | First tap: "Thank you, recorded." and "Your enrollment fee: 3,300 ETB". Second tap: "Your answer was already recorded…", nothing changes. `/start` again: fee and next step, no question |
+| L20 | A fresh account answers the Influencer 2 button | Fee 3,000 ETB (partner discount). Admin `/participant <id>` shows the source as Influencer 2, self-reported |
 | L21 | A sends `/dashboard` in the private chat, opens the link in a browser **on the PC** (it points to 127.0.0.1:8788, which a phone cannot reach) and presses Sign in; then opens the same link again; P sends `/dashboard` | A's dashboard opens (read-only). The reused link is refused. P gets "Unknown command." |
-| L22 | A sends `/correct_source <P id> organic customer corrected their answer` | The source changes and an audit entry is written. The existing enrollment price is **not** changed |
+| L22 | A sends `/correct_source <P id> influencer2 customer corrected their answer`, then `/correct_source <P id> influencer1 trying a link source` | First: the source changes, an audit entry is written, an existing enrollment price is **not** changed. Second: refused ("Influencer 1 attribution needs their affiliate link…") |
+| L23 | Q (from L2, Influencer 1 link) sends `/register` | "You are registered. Enrollment ****xxxx, fee 3,000 ETB." plus payment instructions and "Then send /pay…" |
+| L24 | Q sends `/pay`, taps CBE, types `FT26LIVE0001`, types `4821` | Reply keyboard [CBE] [telebirr] [/cancel]; asks for the reference, then the last 4 digits; "Received: CBE reference ****0001 for 3,000 ETB." No amount was asked |
+| L25 | Q sends `/status`; A sends `/claim <id>` and `/approve_statement <id> live test synthetic approval`; run the scheduled URL | Status "received and being verified"; after approval Q gets the personal link; joining works as in L11 |
+| L26 | A fresh account answers M_S Trading, `/register`, `/pay`, then sends a **photo** | "I cannot read screenshots or PDFs sent here, and I do not download them. Please type the reference…". Nothing downloaded (no `getFile` in the bridge log) |
+| L27 | Same account sends `/cancel`, then `/pay`, telebirr, `ABC` | `/cancel`: "Stopped. Nothing was submitted." `ABC`: refused as an invalid reference; the step stays open |
+| L28 | An account that has not answered the question sends `/register` | "One question before you register:" and the two buttons. It is not registered and not counted as M_S Trading |
+| L29 | A registered account sends `/start` again | "Welcome back to M_S Trading." with its fee and status; no question |
+| L30 | A rejects a claim (`/reject <id> live test rejection`); the customer sends `/status`, then `/pay` again | "…was not accepted. Check it and send /pay…"; a new reference can be submitted |
+| L31 | A opens the dashboard (L21) → Marketing | The test accounts appear under Influencer 1 (affiliate link), Influencer 2 or M_S Trading as answered; unanswered accounts appear only in "Not yet attributed" |
+| L32 | Set the BotFather command menu to the nine commands in `docs/architecture/telegram-first-enrollment.md` (owner action), then open the menu in P's chat | The menu lists exactly `/start /masterclass /register /pay /status /access /cancel /support /help`. Closes MC-TG-002 |
 
 Removing an already-joined member is a manual chat-owner action (policy Q40). The bot does not kick members.
 
@@ -133,4 +144,4 @@ Removing an already-joined member is a manual chat-owner action (policy Q40). Th
 1. Stop the bridge, then the Worker.
 2. Optionally remove the bot from the test group.
 3. The live-test data stays in `apps/worker/.wrangler/state-live`. Delete that folder only if you want a fresh live-test database; it never affects `apps/worker/.wrangler/state`.
-4. Write the results of L1–L18 into the next report. Do not mark unexecuted scenarios as passed.
+4. Write the results of L1–L32 into the next report. Do not mark unexecuted scenarios as passed.

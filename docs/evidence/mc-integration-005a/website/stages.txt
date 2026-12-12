@@ -1,0 +1,46 @@
+desktop-00-before-initial.png  BEFORE (page at 39358a5): visible buttons/links = 0
+desktop-01-initial.png  AFTER initial screen; demo sign-in button visible = true
+desktop-02-source-question.png  two-option question: ["Influencer 2","M_S Trading"]
+desktop-03-claim-regular.png  M_S Trading fee shown: 3,300 ETB
+desktop-04-validation.png  empty submit: "Please fill in: Paid with, Transaction reference, Amount paid (ETB) (whole birr)."
+desktop-05-receipt-screenshot.png  CBE screenshot read on device: {"msg":"Suggested from your receipt: provider, reference, amount. Check every field against the receipt and correct anything wrong before submitting.","provider":"cbe","reference":"FT26345K7Q2M","amount":"3300","payer":""}
+desktop-06-amount-mismatch.png  server refused wrong amount: "The amount must equal your enrollment fee exactly. If you paid a different amount, contact M_S Trading support."
+desktop-07-pending-review.png  claim c_3v66cwsx4734 submitted, status: Being verified
+  reviewer: Sent. Refresh the website status panel for claim c_3v66cwsx4734.
+desktop-08-rejected-recovery.png  after rejection: "Your earlier reference **********9N01 was not accepted. Check it and submit again."
+desktop-09-manual-entry.png  typed by hand, no receipt file
+  reviewer: Sent. Refresh the website status panel for claim c_3edzz4fujr74.
+desktop-10-verified.png  after approval: Payment confirmed |  | Fee | 3,300 ETB | CBE **********9N02 | approved | CBE **********9N01 | rejected |  | Your personal join link was sent to you by the M_S Trading bot on Telegram.
+desktop-11-different-account.png  after "Use a different Telegram account": back at sign-in
+desktop-12-affiliate-initial.png  referral line: "Referral code: CREATOR"
+desktop-13-affiliate-claim.png  question skipped = true; fee 3,000 ETB
+desktop-14-receipt-telebirr.png  telebirr screenshot read on device: {"msg":"Suggested from your receipt: reference, amount, payer digits. Check every field against the receipt and correct anything wrong before submitting.","provider":"","reference":"DL47XK2P9Q","amount":"3000","payer":"0471"}
+desktop-15-influencer2-pdf.png  Influencer 2 fee 3,000 ETB; PDF read on device: {"msg":"Suggested from your receipt: provider, reference, amount, payer digits. Check every field against the receipt and correct anything wrong before submitting.","provider":"cbe","reference":"FT26335AB12C","amount":"3000","payer":"5512"}
+desktop-16-influencer2-pending.png  Being verified | 
+desktop-17-invalid-referral.png  "This referral link is not valid. Open the page without it to enroll at the regular fee."
+desktop-18-no-signin.png  demo off, no bot username (as on 8787): Confirm the Telegram account that should receive course access. |  | Website sign-in is not available here. |  | The website sign-in has not been configured. You can register in the M_S Trading Telegram bot instead. |  | Try again
+desktop-19-closed.png  enrollment closed: Enrollment is not open right now. |  | Please check again later, or follow M_S Trading's announcements.
+desktop: page errors = ["Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 409 (Conflict)","Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 409 (Conflict)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 400 (Bad Request)"]
+mobile-00-before-initial.png  BEFORE (page at 39358a5): visible buttons/links = 0
+mobile-01-initial.png  AFTER initial screen; demo sign-in button visible = true
+mobile-02-source-question.png  two-option question: ["Influencer 2","M_S Trading"]
+mobile-03-claim-regular.png  M_S Trading fee shown: 3,300 ETB
+mobile-04-validation.png  empty submit: "Please fill in: Paid with, Transaction reference, Amount paid (ETB) (whole birr)."
+mobile-05-receipt-screenshot.png  CBE screenshot read on device: {"msg":"Suggested from your receipt: provider, reference, amount. Check every field against the receipt and correct anything wrong before submitting.","provider":"cbe","reference":"FT26345K7Q2M","amount":"3300","payer":""}
+mobile-06-amount-mismatch.png  server refused wrong amount: "The amount must equal your enrollment fee exactly. If you paid a different amount, contact M_S Trading support."
+mobile-07-pending-review.png  claim c_6gsgqjimbfby submitted, status: Being verified
+  reviewer: Sent. Refresh the website status panel for claim c_6gsgqjimbfby.
+mobile-08-rejected-recovery.png  after rejection: "Your earlier reference **********5401 was not accepted. Check it and submit again."
+mobile-09-manual-entry.png  typed by hand, no receipt file
+  reviewer: Sent. Refresh the website status panel for claim c_wydymyfhxcfq.
+mobile-10-verified.png  after approval: Payment confirmed |  | Fee | 3,300 ETB | CBE **********5402 | approved | CBE **********5401 | rejected |  | Your personal join link was sent to you by the M_S Trading bot on Telegram.
+mobile-11-different-account.png  after "Use a different Telegram account": back at sign-in
+mobile-12-affiliate-initial.png  referral line: "Referral code: CREATOR"
+mobile-13-affiliate-claim.png  question skipped = true; fee 3,000 ETB
+mobile-14-receipt-telebirr.png  telebirr screenshot read on device: {"msg":"Suggested from your receipt: reference, amount, payer digits. Check every field against the receipt and correct anything wrong before submitting.","provider":"","reference":"DL47XK2P9Q","amount":"3000","payer":"0471"}
+mobile-15-influencer2-pdf.png  Influencer 2 fee 3,000 ETB; PDF read on device: {"msg":"Suggested from your receipt: provider, reference, amount, payer digits. Check every field against the receipt and correct anything wrong before submitting.","provider":"cbe","reference":"FT26335AB12C","amount":"3000","payer":"5512"}
+mobile-16-influencer2-pending.png  Being verified | 
+mobile-17-invalid-referral.png  "This referral link is not valid. Open the page without it to enroll at the regular fee."
+mobile-18-no-signin.png  demo off, no bot username (as on 8787): Confirm the Telegram account that should receive course access. |  | Website sign-in is not available here. |  | The website sign-in has not been configured. You can register in the M_S Trading Telegram bot instead. |  | Try again
+mobile-19-closed.png  enrollment closed: Enrollment is not open right now. |  | Please check again later, or follow M_S Trading's announcements.
+mobile: page errors = ["Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 409 (Conflict)","Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 409 (Conflict)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 400 (Bad Request)"]

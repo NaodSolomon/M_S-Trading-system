@@ -33,3 +33,4 @@ apps/worker/public/dist/
 
 # Synthetic receipt images/PDFs imitate real bank layouts: kept local only (misuse risk), never committed.
 docs/evidence/mc-integration-004/receipts/
+docs/evidence/mc-integration-005a/demo-receipts/

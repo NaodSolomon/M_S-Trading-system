@@ -1,4 +1,4 @@
-# Daily Influencer 1 email report (WO-047, WO-048, WO-049)
+# Daily Influencer 1 email report (WO-047..049; revised in WO-055, WO-061)
 
 Implementation: `apps/worker/src/reports/daily.ts`, run by `apps/worker/src/jobs/scheduled.ts`. Status: implemented with a **mock email transport only**. No email has ever been sent. A real provider, sender and recipient are pending (owner checklist items 2, 18 and 19).
 
@@ -10,11 +10,9 @@ Implementation: `apps/worker/src/reports/daily.ts`, run by `apps/worker/src/jobs
 
 ## Content (snapshot)
 
-Each report covers one completed Addis Ababa calendar day (00:00 to 24:00 EAT). It has two blocks that are never merged:
-1. **Your affiliate link (validated):** category `influencer1_link`.
-2. **Self-reported (separate from your link):** category `influencer1_self`, labelled as not validated link traffic.
+Each report covers one completed Addis Ababa calendar day (00:00 to 24:00 EAT). Since MC-INTEGRATION-005A it has **one block: "Your affiliate link (validated)"**, category `influencer1_link` only (owner decision D21). The former "Self-reported" block was removed from the snapshot, the HTML and the plain text. Users who answered "Influencer 1" under the earlier rules (`legacy_influencer1_self`) are never counted in this email. Snapshots generated before the change keep their stored `selfReported` field (snapshots are immutable), but the renderer no longer shows it.
 
-Each block shows:
+The block shows:
 - **That day:** new users, registrations started and completed, verified paying customers, payments awaiting confirmation at report time, admissions, verified enrollment revenue, and registration and payment rates (users first seen that day).
 - **Campaign to date (to the end of that day):** users, verified enrollments, verified revenue, and conversion.
 
@@ -24,7 +22,9 @@ Each block shows:
 - client-wide revenue;
 - commission (no agreement is configured).
 
-`tests/e2e/dashboard-reports.test.ts` and `tests/e2e/journey.test.ts` assert this. The HTML is a single-column, table-based layout with inline styles that stays readable at 390 px (`docs/evidence/mc-integration-004/sample-daily-email-mobile.png`). There is a plain-text alternative and an automatic-report disclaimer.
+`tests/e2e/dashboard-reports.test.ts` and `tests/e2e/journey.test.ts` assert this. The HTML is a single-column, table-based layout with inline styles and the Arial/Helvetica system-font stack, readable at 390 px. There is a plain-text alternative and an automatic-report disclaimer.
+
+**Design approved by the owner (2026-12-12); content-only change in 005A.** Compare `docs/evidence/mc-integration-004/sample-daily-email-mobile.png` (approved) with `docs/evidence/mc-integration-005a/sample-daily-email-mobile.png` (revised): header, typography, spacing, colours, the affiliate-link block, the campaign-to-date block and the disclaimer are identical; only the two self-reported sections are gone.
 
 ## Schedule
 
@@ -39,7 +39,9 @@ Each block shows:
 **Former 6-hour reports.**
 - The 6-hourly Telegram affiliate reports (cron `0 */6`, `enqueueReports`) are **removed**: nothing external is sent every 6 hours any more.
 - **Retained:** the admin's `/report` preview (current partial window, admin-only) and `/export`.
-- Legacy queued `report` outbox rows still follow the old retry and ambiguous rules until they are finished.
+- **Leftover `report` outbox rows (WO-061):** the outbox handler for kind `report` now returns `skipped`, so any row queued before the change is closed without sending. Rows are kept as history (the owner's database holds 4, all `sent` on 2026-12-11, before the change).
+
+**Local scheduled testing (MC-REPORT-001).** `wrangler dev` exposes `/__scheduled` only with `--test-scheduled`. The normal `npm run dev` script now includes it; a Worker started before this change (or with plain `wrangler dev --local`) answers 404 there, so `npm run smoke:local` reports "scheduled handler runs" and the report check as failures. Restart it with `npm run dev`.
 
 ## Pipeline (separate steps)
 

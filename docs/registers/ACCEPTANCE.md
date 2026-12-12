@@ -56,7 +56,7 @@ Synthetic data only, unless a row says otherwise.
 | TG-04 | Admin authorization: forwarded commands, group commands, bot senders, callbacks, replayed updates, non-admin lookups | PASS | same |
 | TG-05 | Access: identity-bound invite, forwarded-link decline, consumed/expired/revoked links, revocation, retries | PASS (existing and new tests) | `enrollment-access.test.ts`, `telegram-bot.test.ts` |
 | TG-06 | Polling bridge: allowlist, single instance, offset persistence, graceful stop, bounded retries, redaction | PASS (fake Telegram API + real Worker app) | `tests/integration/telegram-bridge.test.ts` |
-| TG-L1…L22 | Controlled live scenarios (L19–L22 added in MC-INTEGRATION-004) | DEFERRED (owner unavailable; live testing not authorized this batch). Group and admin configured; second participant missing | `docs/runbooks/telegram-local-testing.md` |
+| TG-L1…L32 | Controlled live scenarios (L19–L22 added in MC-INTEGRATION-004; L1, L19, L20, L22 revised and L23–L32 added in MC-INTEGRATION-005A) | DEFERRED (live testing not authorized in 004 or 005A). Group and admin configured; second participant missing | `docs/runbooks/telegram-local-testing.md` |
 | TG-07 | Offline live-test configuration check | PASS except "second test participant configured" (MISSING) | `node scripts/telegram-check.mjs --config`, 2026-12-12 |
 | TG-08 | Questionnaire callbacks: replayed, manipulated, expired, foreign, group, bot-sent | PASS | `tests/e2e/attribution.test.ts` |
 | TG-09 | Bot lacking invite rights: 5 bounded attempts, then failed + admin alert, no access | PASS | `tests/e2e/enrollment-access.test.ts` |
@@ -66,13 +66,13 @@ Synthetic data only, unless a row says otherwise.
 | ID | Check | Result | Source |
 |---|---|---|---|
 | ATT-01 | Flow A: valid link → influencer1/affiliate_link, 3,000 ETB, no question | PASS | `attribution.test.ts`, `telegram-bot.test.ts` |
-| ATT-02 | Flow B: each answer → correct source and price (I1/I2 300000; ads, organic, other 330000) | PASS | `attribution.test.ts` |
+| ATT-02 | Flow B under the MC-INTEGRATION-004 rules (five answers) | PASS then; **superseded** by ATT-07 (owner decision D21) | `attribution.test.ts` (005A version) |
 | ATT-03 | Invalid link → no discount, question asked | PASS | same |
 | ATT-04 | First touch preserved (code and DB trigger); legacy labelling of existing rows | PASS | same; real-D1 upgrade of the owner's local database (counts unchanged) |
 | ATT-05 | Price tampering ignored; price and pricing basis immutable | PASS | same; `schema.test.ts` |
 | ATT-06 | Admin correction with reason and audit; non-admin refused; price unchanged | PASS | same |
 | AN-01 | Analytics: hand-computed expectations incl. Addis boundaries, cohort vs period, zero denominators, refunds | PASS (13 tests) | `tests/unit/analytics.test.ts` |
-| AN-02 | Real local D1: 181 values over 9 ranges and filters vs independent calculation; categories mutually exclusive | PASS | `npm run demo:data`; `docs/evidence/mc-integration-004/analytics-check.json` |
+| AN-02 | Real local D1: 181 values over 9 ranges and filters vs independent calculation; categories mutually exclusive | PASS under the 004 rules; **superseded** by AN-04 | `docs/evidence/mc-integration-004/analytics-check.json` |
 | AN-03 | Full synthetic journey (WO-037 steps 1–19) reflected exactly in analytics and the daily report | PASS | `tests/e2e/journey.test.ts` |
 | RPT-01 | Daily report: one per Addis day, deduplicated, immutable, Influencer 1 only, no personal data | PASS | `dashboard-reports.test.ts`; demo instance: scheduler run twice → 7 reports, 1 attempt each |
 | RPT-02 | Mock delivery retry / permanent / ambiguous / missing recipient / disabled / live-mode fail-closed / resend | PASS | same |
@@ -97,3 +97,37 @@ Synthetic data only, unless a row says otherwise.
 | FIN-03 | One allocation per credit; concurrent approvals → exactly one | PASS (e2e; smoke on real D1) |
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
+
+## MC-INTEGRATION-005A (2026-12-12, synthetic; mock Telegram and email)
+
+Owner approvals recorded (appearance only, not runtime behaviour): **Android receiver visuals on the emulator** (MC-BUG-002) and **influencer email design**. Neither component's design was changed in 005A; no Android source changed, so no APK was rebuilt and the Kotlin tests were not rerun (AND-R11 stands: 14/14 on 2026-12-12 in 004).
+
+| ID | Check | Result | Source |
+|---|---|---|---|
+| ATT-07 | Direct-entry question has exactly two buttons (Influencer 2 name, M_S Trading); no Influencer 1 / friend / organic / other / unknown / not sure | PASS | `attribution.test.ts`; transcripts; website `*-02-source-question.png` |
+| ATT-08 | Removed answers refused at every layer: callback codes `i1`/`or`/`ot`, website contract, `/correct_source`, DB triggers (insert and update) | PASS | `attribution.test.ts` |
+| ATT-09 | Unanswered question stays `pending`: cannot register, no price, never counted as M_S Trading | PASS | `attribution.test.ts`, `telegram-first.test.ts`, smoke |
+| ATT-10 | Influencer 1 only with a valid link; invalid, disabled and other-campaign codes give no discount and show the two-button question; repeated link changes nothing | PASS | `attribution.test.ts`, transcripts |
+| ATT-11 | Admin correction cannot create Influencer 1 (no link evidence); only influencer2 / client_ads with reason and audit; existing price unchanged | PASS | `attribution.test.ts` |
+| ATT-12 | Migration 0003 on an existing database keeps legacy rows unchanged and maps them to `legacy_*` (never M_S Trading, never link traffic) | PASS (test) and on real local D1: owner's `state` and `state-demo` row counts identical before and after | `attribution.test.ts`; report §Migrations |
+| PRC-01 | Prices 330000 / 300000 / discount 30000 in integer minor units; Influencer 1 link and Influencer 2 → 300000, M_S Trading → 330000; no stacking; price immutable; client-supplied amount or price ignored | PASS | `domain.test.ts`, `attribution.test.ts`, `website-demo.test.ts` (re-sign-in cannot reprice), smoke |
+| TGF-01 | Bot-only journeys for all three sources to admission, no website call; amount never typed by the customer | PASS (mock) | `telegram-first.test.ts`; `docs/evidence/mc-integration-005a/telegram-transcripts.md` |
+| TGF-02 | Photo / document never downloaded (`getFile` never called); polite refusal | PASS (mock) | same |
+| TGF-03 | Claim conversation: invalid input, `/cancel`, open claim, rejected-claim resubmission, 30-min expiry, isolation from other users and groups, enrollment closed | PASS (mock) | `telegram-first.test.ts` |
+| TGF-04 | Repeated `/start` resumes without a duplicate participant or a repeated question | PASS (mock) | same; transcripts |
+| TGF-05 | Telegram-first block against real `wrangler dev` + local D1 | PASS | smoke (fresh and upgraded copies) |
+| AN-04 | Real local D1: **267 values** (9 ranges/filters × 23, 5 marketing rows × 7, no-other-category, mutual exclusivity) vs independent calculation under the final rules | PASS 267/267 (fresh `state-demo2`, 2026-12-12) | `docs/evidence/mc-integration-005a/analytics-check.json` |
+| AN-05 | Dashboard shows three active sources, a separate "Not yet attributed" note and a separate legacy table | PASS (synthetic) | `dashboard-reports.test.ts`; `dashboard-*-marketing.png` |
+| RPT-04 | Influencer 1 email contains affiliate-link performance only; no self-reported block; no Influencer 2 report | PASS | `dashboard-reports.test.ts`; demo run: 7 reports, all `influencer1`, all `simulated` |
+| RPT-05 | Email design unchanged apart from the removed section | PASS (visual comparison) | `sample-daily-email-mobile.png` (005A) vs (004) |
+| RPT-06 | Leftover 6-hour `report` outbox rows are never sent; history kept | PASS | `reports-admin.test.ts`; smoke on upgraded copy (4 history rows kept) |
+| WEB-01 | Optional website first screen has a working next step in every configuration (demo, https widget, no sign-in configured, closed) | PASS (desktop 1366 px, mobile 390 px) | `docs/evidence/mc-integration-005a/website/` |
+| WEB-02 | Demo mode only with `WEBSITE_DEMO=true` + `ENVIRONMENT=local` + loopback host; synthetic login passes the real check; tampered login refused; logout keeps enrollment and price | PASS | `website-demo.test.ts`; spoofed-host probe |
+| WEB-03 | All website stages demonstrated: initial, sign-in, question, regular / link / Influencer 2 fees, validation, screenshot and PDF recognition, manual entry, wrong amount, pending, rejected → resubmit, verified, switch account, invalid link, no sign-in, closed | PASS (synthetic, headless Edge) | `website/stages.txt` and 40 screenshots |
+| WEB-04 | Website on real Android / iPhone browsers | NOT RUN | — |
+| SMOKE-03 | Smoke on a copy of the owner's database with migration 0003, started like the owner's 8787 (no `--test-scheduled`) | 26/28: the two scheduler failures reproduced | `smoke-upgraded-copy-without-test-scheduled.txt` |
+| SMOKE-04 | Same copy started with `--test-scheduled` (new `npm run dev`) | PASS 28/28, twice | `smoke-upgraded-copy-with-test-scheduled-run*.txt` |
+| SMOKE-05 | Fresh database | PASS 28/28 | `smoke-fresh-db.txt` |
+| SMOKE-02 | Smoke against the owner's 8787 Worker after restart with the new `npm run dev` | NOT RUN (owner action; MC-REPORT-001 stays open until then) | — |
+| VER-01 | `npm run verify` (secrets scan, lint, typecheck, 173 tests, Worker build) | PASS on the final code (one earlier full run: 172/173, bridge timeout, MC-TEST-001) | report §Tests |
+

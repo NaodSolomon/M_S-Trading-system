@@ -1,0 +1,30 @@
+PASS  health
+PASS  config: enrollment open (local flag)
+PASS  enrollment page served with CSP
+PASS  referral enrollment priced 300000
+PASS  claim awaiting credit  ({"claimId":"c_gjb697ciqsgt","outcome":"awaiting_credit"})
+PASS  device paired
+PASS  pairing code single-use
+PASS  signed credit accepted  ({"acks":[{"eventId":"smoke-MXKNI9IO-a","status":"accepted"}]})
+PASS  replayed nonce rejected
+PASS  duplicate event acked duplicate
+PASS  auto-match off -> claim in review
+PASS  admin approval allocated (real D1 batch + trigger)
+PASS  concurrent approvals of one credit -> exactly one allocation
+PASS  immutable price trigger active
+PASS  invite link issued via outbox
+PASS  forwarded link declined, owner admitted
+PASS  scheduled handler runs  (HTTP 200)
+PASS  daily influencer report snapshots match completed Addis days  (1 rows, 1 expected)
+PASS  new report snapshots are affiliate-link only  (0 generated in this run)
+PASS  no 6-hour affiliate reports queued  (0 queued or new; 4 history rows kept)
+PASS  credit without reference accepted under placeholder
+PASS  questionnaire answer recorded (Influencer 2)
+PASS  bot-only registration and claim at 300000  ({"price_minor":300000,"pricing_basis":"influencer2","amount_minor":300000,"provider":"telebirr","status":"pending"})
+PASS  removed questionnaire answers rejected
+PASS  dashboard API refuses without session
+PASS  dashboard sign-in and analytics on real D1  (verified 18)
+PASS  dashboard code is single-use
+PASS  no raw SMS stored
+
+ALL PASS

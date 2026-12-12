@@ -46,8 +46,8 @@ D08 is **superseded** by D11–D16. The 6-hourly Telegram affiliate report has b
 
 | ID | Decision | Status | Default in code | Owner | Evidence |
 |---|---|---|---|---|---|
-| D11 | First-touch attribution; categories: influencer1 link, influencer1 self-reported, influencer2, client ads, organic, other, unclassified, legacy | PROPOSED | `recordFirstTouch` + trigger `participants_first_touch`; only an audited admin correction changes it | Client | `docs/architecture/marketing-attribution.md` |
-| D12 | Discount eligibility: Influencer 1 link, Influencer 1 self-reported and Influencer 2 get 300 ETB off (3,000 ETB); all others 3,300 ETB | PROPOSED (from the owner's brief) | `DISCOUNT_CATEGORIES` default; two prices only, so no stacking | Client | same |
+| D11 | First-touch attribution; categories: influencer1 link, influencer1 self-reported, influencer2, client ads, organic, other, unclassified, legacy | First touch kept; **category list superseded by D21** | `recordFirstTouch` + trigger `participants_first_touch`; only an audited admin correction changes it | Client | `docs/architecture/marketing-attribution.md` |
+| D12 | Discount eligibility: Influencer 1 link, Influencer 1 self-reported and Influencer 2 get 300 ETB off (3,000 ETB); all others 3,300 ETB | **Superseded by D21/D22** | `DISCOUNT_CATEGORIES` default; two prices only, so no stacking | Client | same |
 | D13 | Self-reported acquisition is never commission evidence; no commission is calculated | PROPOSED | only `influencer1_link` carries an affiliate id | Client | same; no agreement supplied |
 | D14 | An attribution correction never changes the price of an existing enrollment (`price_effect` recorded) | PROPOSED | `/correct_source` | Client | same |
 | D15 | Daily Influencer 1 report covers the previous completed Addis day, sent at 00:05 EAT (21:05 UTC); immutable snapshots; Influencer 2 gets no email | PROPOSED | cron `5 21 * * *`; `REPORT_DELAY_MINUTES=5` | Client | `docs/architecture/daily-influencer-reporting.md` |
@@ -65,5 +65,28 @@ D08 is **superseded** by D11–D16. The 6-hourly Telegram affiliate report has b
 | I16 | Questionnaire buttons are the only callbacks acted on: single-use 12-character nonce bound to user and campaign, 2 h TTL, private chat only | Narrow replacement for I11's "no callbacks", without enabling arbitrary callback actions |
 | I17 | Receipt OCR (tesseract.js), PDF text (pdf.js) and QR (jsQR) run in the browser from self-hosted files; nothing is uploaded; results are suggestions the customer edits | No third-party OCR; no automatic approval; small Worker bundle (libraries not in it). Supersedes I06's deferral |
 | I18 | Report delivery records `simulated` for the mock transport, never `sent`; unknown outcomes become `ambiguous` and are never retried automatically | Mock results can't be mistaken for real deliveries; avoids duplicate emails |
-| I19 | Demo and analytics checks run on a separate local Worker (`npm run dev:demo`, port 8789, `.wrangler/state-demo`, fake example config) | Never touches the owner's 8787 Worker or its database |
+| I19 | Demo and analytics checks run on a separate local Worker (`npm run dev:demo`, port 8789, fake example config; database `.wrangler/state-demo2` since MC-INTEGRATION-005A, the old `state-demo` left untouched) | Never touches the owner's 8787 Worker or its database |
 | I20 | The dashboard sign-in code is consumed only by POST | Chat-app link previews (GET) cannot spend it |
+
+## Final owner decisions (MC-INTEGRATION-005A, 2026-12-12)
+D11's category list and D12 are superseded. Owner decisions in the 005A package are binding; items marked PROVISIONAL are developer choices awaiting confirmation.
+
+| ID | Decision | Status | Default in code | Owner | Evidence |
+|---|---|---|---|---|---|
+| D21 | Exactly three active sources: Influencer 1 by validated affiliate link only; Influencer 2 and M_S Trading by the bot question, which has exactly two buttons. Influencer 1 is not selectable; friend, organic, other, unknown and not sure are removed. Influencer 1 and Influencer 2 pay 3,000 ETB, M_S Trading 3,300 ETB | CONFIRMED (owner) | `CHOICE_CODES` `i2`/`ad`; contract enum; migration 0003 triggers | Owner | `docs/architecture/marketing-attribution.md` |
+| D22 | Records answered under the earlier rules are kept unchanged and reported as `legacy_influencer1_self`, `legacy_organic`, `legacy_other`; a `legacy_influencer1_self` participant who registers later keeps the 3,000 ETB they were quoted; legacy rows are never counted as M_S Trading or as Influencer 1 link traffic | PROVISIONAL (developer; confirm) | `DEFAULT_DISCOUNT_CATEGORIES` includes `legacy_influencer1_self` | Owner | same |
+| D23 | An unanswered question stays pending: no price, no enrollment, never assigned to M_S Trading | CONFIRMED (owner) | `createEnrollment` refuses `pending` | Owner | same |
+| D24 | Telegram bot is the primary customer product; the website is an optional future upsell, preserved and improved but not required. The bot accepts typed payment references; it does not download or read receipt files (MC-TG-003) | CONFIRMED (owner) for the product split; file handling PROVISIONAL | `bot_conversations`; attachment refusal | Owner | `docs/architecture/telegram-first-enrollment.md` |
+| D25 | The influencer email contains validated affiliate-link performance only; design unchanged (owner-approved) | CONFIRMED (owner) | `reports/daily.ts` | Owner | `docs/architecture/daily-influencer-reporting.md` |
+| D26 | Android receiver visuals approved on the emulator; no redesign | CONFIRMED (owner, appearance only) | — | Owner | MC-BUG-002 |
+| D27 | Enabling `PAYMENT_FLOW_ENABLED=true` on the isolated live-test Worker for the bot registration scenarios (synthetic references only) | OPEN | `false` in `.dev.vars.live.example` | Owner | `docs/runbooks/telegram-local-testing.md` setup step 6 |
+
+## Implementation decisions (developer, MC-INTEGRATION-005A)
+| ID | Decision | Rationale |
+|---|---|---|
+| I21 | One enrollment and claim service (`enrollment/service.ts`) used by both the bot and the website | No second registration system; same limits and audits |
+| I22 | Bot claim conversation in `bot_conversations` (30-min TTL, no raw text, no receipt); amount always the enrollment price | Customers cannot choose an amount; state cannot leak between users |
+| I23 | Website demo mode needs `WEBSITE_DEMO=true`, `ENVIRONMENT=local` **and** a loopback request host; the synthetic login is signed with the bot token and goes through the real `/api/enroll` check | No production bypass; a tunnel or spoofed host gets 404 |
+| I24 | Leftover 6-hour `report` outbox rows are closed as `skipped` without sending | History kept; no unintended delivery from upgraded databases |
+| I25 | `npm run dev` includes `--test-scheduled` | The documented local procedure can trigger the scheduled handler (MC-REPORT-001) |
+

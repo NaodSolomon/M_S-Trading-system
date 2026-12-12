@@ -1,4 +1,6 @@
-# Analytics metric definitions (WO-043, WO-044, WO-046)
+# Analytics metric definitions (WO-043, WO-044, WO-046; revised in WO-054)
+
+MC-INTEGRATION-005A: three active sources (Influencer 1 by affiliate link; Influencer 2 and M_S Trading by the customer's own answer), a separate `pending` state for unanswered questions, and `legacy_*` categories for answers recorded under the earlier rules. See `marketing-attribution.md`.
 
 Implementation: `apps/worker/src/analytics/index.ts` (`loadDataset` + pure `computeAnalytics`). Served by `GET /dashboard/api/analytics` (authenticated, read-only).
 
@@ -33,7 +35,9 @@ Two views exist so that no rate mixes periods.
 | Metric | Definition (event in range) | Source column |
 |---|---|---|
 | New bot users | participants first seen | `participants.created_at` |
-| Classified / unclassified | new users with a source / without one (unanswered or legacy) | `acquisition_source` |
+| Classified (`newUsersClassified`) | new users in one of the three active sources | category |
+| Not yet attributed (`newUsersPending`) | new users who have not answered the question. **Never M_S Trading** | `acquisition_source` NULL |
+| Legacy (`newUsersLegacy`) | new users in a `legacy*` category | category |
 | Marketing source identified | source recorded in the period | `participants.source_selected_at` |
 | Registration started | `/register` used or web enrollment created | `registration_started_at`, else `enrollments.created_at` |
 | Registration completed | enrollment (order) created | `enrollments.created_at` |
@@ -65,7 +69,14 @@ For users first seen in the range, the funnel stages are: bot started → source
 - **"From previous"** is stage *n* ÷ stage *n−1*; **"from start"** is stage *n* ÷ users. Both use the same users.
 - A user not at a stage may still progress. The dashboard says this is **not confirmed abandonment**.
 
-`byCategory` gives the same stages per first-touch category, plus `conversion` = verified ÷ users. The categories are mutually exclusive, so the per-category users add up to the cohort total (checked by `scripts/demo-data.mjs`). The dashboard also shows Influencer 1 combined (link + self-reported), with each part listed separately.
+`byCategory` gives the same stages per first-touch category (plus `paymentSubmitted`, `verifiedRevenueMinor`, `discountMinor`), and `conversion` = verified ÷ users. The categories are mutually exclusive, so the per-category users add up to the cohort total (checked by `scripts/demo-data.mjs`).
+
+Dashboard Marketing page:
+- **Active sources table**: Influencer 1 (affiliate link), Influencer 2 (questionnaire), M_S Trading (questionnaire). The page states that Influencer 1 is counted only from their link and that the other two are self-reported, not commission evidence.
+- **Not yet attributed** note: users who started the bot without answering. They cannot register until they answer and are not counted in any source.
+- **Legacy records (not active channels)**: a separate table, shown only when such rows exist.
+
+`cohort.sourceIdentified` counts every category except `pending`.
 
 ## Treatment of special cases
 
@@ -77,9 +88,10 @@ For users first seen in the range, the funnel stages are: bot started → source
 | Access revocation without refund | Not a refund; revenue unchanged; counted under "access revoked" |
 | Refund (`/refund`) | Counted in refunded value in the period it was recorded; net revenue subtracts it |
 | Bank/device reversal of an allocated credit | Flagged (`reversedAllocatedCredits`); revenue unchanged until an admin records a refund. Reversal data from SMS is not yet verified as reliable |
-| Legacy participants | Category `legacy`. Their payments count in activity; their enrollment kept its original price (`pricing_basis` NULL) |
+| Legacy participants | Category `legacy` (before attribution) or `legacy_influencer1_self` / `legacy_organic` / `legacy_other` (retired answers). Their payments count in activity and totals; their enrollment kept its original price. Never counted as Influencer 1 link traffic or as M_S Trading |
+| Unanswered question | Category `pending`; no enrollment, so no revenue. Never assigned to M_S Trading |
 | Rejected then resubmitted claim | Both claims count as submitted; only an approval creates revenue |
-| Filters | `source` (a category, or `influencer1` for link + self) limits participants and everything that depends on them. `provider` limits claim and payment metrics only, not user counts |
+| Filters | `source` (one category) limits participants and everything that depends on them; the combined `influencer1` filter was removed. `provider` limits claim and payment metrics only, not user counts |
 
 ## CSV export
 
@@ -89,4 +101,5 @@ For users first seen in the range, the funnel stages are: bot started → source
 
 - `tests/unit/analytics.test.ts`: hand-computed expectations, including boundaries, cohort vs period, zero denominators and refunds.
 - `tests/e2e/journey.test.ts`: values after a full synthetic journey.
-- `scripts/demo-data.mjs`: 181 values from 9 ranges and filters on real local D1, compared with an independent calculation.
+- `scripts/demo-data.mjs`: **267 values** (9 ranges and filters × 23 values, 5 per-category marketing rows × 7 values, a no-other-category check and mutual exclusivity) on real local D1, compared with an independent calculation. Run on 2026-12-12 against a freshly built `.wrangler/state-demo2`: all 267 match (`docs/evidence/mc-integration-005a/analytics-check.json`). The 181-value check of MC-INTEGRATION-004 used the earlier rules and is superseded.
+- `tests/e2e/telegram-first.test.ts`, `tests/e2e/dashboard-reports.test.ts`: per-source values after bot-only journeys.

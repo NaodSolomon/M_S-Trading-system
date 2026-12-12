@@ -1,6 +1,18 @@
-# Receipt recognition on the enrollment page (WO-033 / WO-034 / WO-035)
+# Receipt recognition on the optional enrollment website (WO-033 / WO-034 / WO-035; scope note WO-057)
 
 Status: implemented on branch `work/mc-integration-004`. Accuracy has been measured on SYNTHETIC layouts only (see the Accuracy section).
+
+## Browser-local recognition vs Telegram attachments (WO-057)
+
+Since MC-INTEGRATION-005A the Telegram bot is the primary customer channel and the website is optional. The two must not be confused:
+
+| | Optional website (this document) | Telegram bot |
+|---|---|---|
+| Where the file is read | In the customer's browser; the file never leaves the device | **Not read at all.** A photo or document sent to the bot is answered with "I cannot read screenshots or PDFs sent here, and I do not download them. Please type the reference instead" |
+| Server sees | Only the values the customer confirms and submits | Only the typed provider, reference and last 4 payer digits |
+| Telegram `getFile` / download | — | Never called (asserted in `tests/e2e/telegram-first.test.ts` and the transcripts) |
+
+A file sent to the bot is still stored by Telegram on its servers, as any chat message is; the bot cannot change that, so it must never claim the file "stays on your device". Native attachment OCR is **not implemented**, deliberately. Reasons and options are in `docs/architecture/telegram-first-enrollment.md` (section "Receipt files in Telegram").
 
 ## Purpose and non-goals
 
@@ -138,6 +150,16 @@ Samples (all synthetic, invented values) were generated locally in `docs/evidenc
 | telebirr-image-only.pdf | (empty) | DL47XK2P9Q | 2750 | 0471 | none | 1.4 s (render + OCR) |
 
 Error paths checked in the same harness: a text file renamed `.png` was rejected by magic bytes, a malformed `%PDF-` file gave "could not be read", and a 9 MB PNG was rejected by size. Not tested: an encrypted PDF (handled by `PasswordException`), real phones (Android Chrome with BarcodeDetector, iOS Safari), and slow networks.
+
+**Re-run in MC-INTEGRATION-005A** (2026-12-12, headless Edge on the redesigned page, desktop and mobile viewports): the same synthetic layouts re-rendered at the real fees (`docs/evidence/mc-integration-005a/demo-receipts/`, git-ignored for the same reason):
+
+| File | provider | reference | amount | payer |
+|---|---|---|---|---|
+| synthetic-cbe-screenshot-3300.png | cbe | FT26345K7Q2M | 3300 | (empty) |
+| synthetic-telebirr-screenshot-3000.png | (empty, as before) | DL47XK2P9Q | 3000 | 0471 |
+| synthetic-cbe-receipt-3000.pdf | cbe | FT26335AB12C | 3000 | 5512 |
+
+Recognition still works after the redesign; genuine-layout accuracy is still unverified.
 
 Text-level unit tests (`tests/unit/receipt-extraction.test.ts`, fixtures in `tests/fixtures/receipts/`) cover clean and noisy OCR shapes for each document type, and assert that totals, fees and balances are never chosen.
 
