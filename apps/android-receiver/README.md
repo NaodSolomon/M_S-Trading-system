@@ -4,6 +4,7 @@ Minimal Kotlin app: receives **new** incoming SMS (RECEIVE_SMS only, no READ_SMS
 credit templates, queues parsed fields encrypted on the device, and syncs signed events to the Worker.
 
 - `parser/`: pure Kotlin/JVM parsing and event mapping. `./gradlew :parser:test --configure-on-demand` (no Android SDK needed).
+  `DevelopmentTemplates` (`dev-*`) hold provisional, unvalidated templates for the genuine CBE/Telebirr credit formats, tested against invented fixtures only; no flavor uses them until matched evidence and approval (D02/D03).
 - `app/`: Android app. Flavors:
   - `production`: **empty template allowlist** until real paired CBE/Telebirr evidence exists (D02–D04).
   - `synthetic`: invented `SYN-CBE` / `SYNTELEBIRR` templates for emulator testing; events flagged `synthetic=true` and refused by a production server.

@@ -1,0 +1,230 @@
+# DEVELOPMENT parser fixtures v1 for DevelopmentTemplates (genuine CBE / Telebirr structures).
+# ALL VALUES ARE INVENTED (SYNTHETIC): names, accounts, phones, amounts, balances, references, tokens and
+# URLs are made up. Only the sentence structure follows anonymized provider messages. Not real evidence.
+# Record format: EXPECT line, SENDER line, optional FORBID line, then body lines until "---".
+# EXPECT credit <provider> <ref|-> <amountMinor> <accountRef|-> <payerHint|-> <templateId> <receiptToken|-> <occurredAt|->
+# FORBID: |-separated strings that must never appear in the emitted JSON.
+# --- CBE canonical credit: principal is the received amount, never the balance.
+EXPECT: credit cbe - 330000 1234 4321 dev-cbe-credit-v1 v2-Q7xK9mP2wL4nR8tY_vB3-zH6 -
+SENDER: CBE
+FORBID: ABEBE|KEBEDE|SELAM|TADESSE|12,345.67|1234567|Q7xK9mP2wL4nR8tY|mbreciept|http|feedback|1****
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et/v2-Q7xK9mP2wL4nR8tY_vB3-zH6
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: line breaks collapsed, wording case varies, sender lowercase, amount without decimals.
+EXPECT: credit cbe - 50000 9876 1111 dev-cbe-credit-v1 v2-aB3dE5fG7hJ9 -
+SENDER: cbe
+FORBID: HANA|GIRMA|DAWIT|ALEMU|800.00|80000|aB3dE5fG7hJ9|http
+DEAR HANA GIRMA YOU HAVE RECEIVED etb 500 FROM ACCOUNT 1000****1111 (DAWIT ALEMU) TO YOUR ACCOUNT 1000****9876. your current balance is etb 800.00. THANKS FOR BANKING WITH CBE. https://mbreciept.cbe.com.et/v2-aB3dE5fG7hJ9 FOR FEEDBACK: https://feedback.example.invalid/f
+---
+# CBE: extra blank lines and spaces; token contains a guard word, which must not hide the credit.
+EXPECT: credit cbe - 120050 1234 4321 dev-cbe-credit-v1 v2-x-pin-OTP-9 -
+SENDER: CBE
+FORBID: pin-OTP|http
+Dear   ABEBE KEBEDE
+
+You have received ETB 1,200.50 from account 1****4321 (SELAM TADESSE)   to your account 1****1234 .
+
+Your current balance is ETB 2,000.00.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et/v2-x-pin-OTP-9
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: correctly spelled host is NOT the provider host -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreceipt.cbe.com.et/v2-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: plain http -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+http://mbreciept.cbe.com.et/v2-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: look-alike host -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et.example.invalid/v2-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: token path not starting with v2- -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et/v3-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: invalid amount -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear ABEBE KEBEDE
+You have received ETB 3,30.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et/v2-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# CBE: unsupported format from the right sender -> unparsed.
+EXPECT: unparsed cbe
+SENDER: CBE
+Dear Customer, your account 1****1234 has been credited with ETB 3,300.00. Thanks for Banking with CBE.
+---
+# CBE: debit notice -> ignored.
+EXPECT: ignored
+SENDER: CBE
+Dear ABEBE KEBEDE your account 1****1234 has been debited with ETB 500.00. Your current balance is ETB 100.00.
+---
+# CBE: valid-looking credit from an unrecognized sender -> ignored.
+EXPECT: ignored
+SENDER: +251911000000
+Dear ABEBE KEBEDE
+You have received ETB 3,300.00 from account 1****4321 (SELAM TADESSE) to your account 1****1234.
+Your current balance is ETB 12,345.67.
+Thanks for Banking with CBE.
+https://mbreciept.cbe.com.et/v2-Q7xK9mP2wL4nR8tY
+for feedback:
+https://feedback.example.invalid/f
+---
+# Telebirr canonical credit, dd/MM/yyyy HH:mm:ss, with the unexplained numeric field.
+EXPECT: credit telebirr CLB0SYN123 300000 - 5678 dev-telebirr-credit-v1 - 2025-12-11T11:05:30Z
+SENDER: 127
+FORBID: ABEBE|KEBEDE|SELAM|TADESSE|88123|4,567.89|456789|2519****|telebirr Ethio|E-Money
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) 88123 on 11/12/2025 14:05:30.
+Your transaction number is CLB0SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: yyyy-MM-dd HH:mm, no numeric field, lines collapsed, case varies, lowercase reference.
+EXPECT: credit telebirr CLB0SYN456 1250000 - 4321 dev-telebirr-credit-v1 - 2025-12-31T21:30:00Z
+SENDER: 127
+FORBID: HANA|GIRMA|DAWIT|ALEMU|99,999.00|9999900
+DEAR HANA GIRMA you have received ETB 12,500.00 FROM DAWIT ALEMU (09****4321) ON 2026-01-01 00:30. YOUR TRANSACTION NUMBER IS clb0syn456. your current e-money account balance is ETB 99,999.00. THANK YOU FOR USING TELEBIRR ETHIO TELECOM
+---
+# Telebirr: malformed date (month 13) -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) 88123 on 11/13/2025 14:05:30.
+Your transaction number is CLB0SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: unsupported date format -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) on Dec 11 2025 14:05:30.
+Your transaction number is CLB0SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: reference too short -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) on 11/12/2025 14:05:30.
+Your transaction number is AB12.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: reference with punctuation -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) on 11/12/2025 14:05:30.
+Your transaction number is CLB0-SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: missing reference -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) on 11/12/2025 14:05:30.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr: invalid amount -> unparsed.
+EXPECT: unparsed telebirr
+SENDER: 127
+Dear ABEBE KEBEDE
+You have received ETB 0.00 from SELAM TADESSE(2519****5678) on 11/12/2025 14:05:30.
+Your transaction number is CLB0SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr outgoing merchant payment -> ignored, never a credit.
+EXPECT: ignored
+SENDER: 127
+Dear ABEBE KEBEDE
+You have paid ETB 150.00 for Service Fee from 123456 - SYNTHETIC MERCHANT PLC on 11/12/2025 10:00:00. Service charge ETB 1.00, VAT ETB 0.15.
+Your transaction number is CLB0SYN999.
+Your current E-Money Account balance is ETB 1,000.00.
+To download your payment information please click this link: https://receipt.example.invalid/CLB0SYN999
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr outgoing wallet transfer -> ignored.
+EXPECT: ignored
+SENDER: 127
+Dear ABEBE KEBEDE
+You have transferred ETB 200.00 to SELAM TADESSE(2519****5678) on 11/12/2025 09:00:00.
+Your transaction number is CLB0SYN888.
+Your current E-Money Account balance is ETB 800.00.
+Thank you for using telebirr
+Ethio telecom
+---
+# Telebirr OTP -> ignored.
+EXPECT: ignored
+SENDER: 127
+Your telebirr verification code is 482913. Do not share it with anyone.
+---
+# Telebirr promotional message: allowlisted sender, no template -> unparsed (content never forwarded).
+EXPECT: unparsed telebirr
+SENDER: 127
+Enjoy 20% bonus airtime this weekend when you buy packages with telebirr! Ethio telecom
+---
+# Telebirr: valid-looking credit from an unrecognized sender -> ignored.
+EXPECT: ignored
+SENDER: TELEBIRR
+Dear ABEBE KEBEDE
+You have received ETB 3,000.00 from SELAM TADESSE(2519****5678) 88123 on 11/12/2025 14:05:30.
+Your transaction number is CLB0SYN123.
+Your current E-Money Account balance is ETB 4,567.89.
+Thank you for using telebirr
+Ethio telecom

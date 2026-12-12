@@ -53,7 +53,7 @@ class SmsParserTest {
         assertEquals(id, eventId("SYN-CBE", 1_765_443_600_000, body), "duplicate broadcast keeps the same event id")
         val json = toEventJson(r, id, 1_765_443_600_000, synthetic = true)!!
         assertEquals(
-            """{"eventId":"$id","type":"credit","provider":"cbe","reference":"FT00A1234567","amountMinor":330000,"currency":"ETB","accountRef":"1234","payerHint":"9876","templateId":"synthetic-cbe-v1","synthetic":true,"occurredAt":"2025-12-11T09:00:00Z"}""",
+            """{"eventId":"$id","type":"credit","provider":"cbe","reference":"FT00A1234567","amountMinor":330000,"currency":"ETB","accountRef":"1234","payerHint":"9876","templateId":"synthetic-cbe-v1","synthetic":true,"occurredAt":"2025-12-11T09:00:00Z","timeSource":"received"}""",
             json,
         )
         assertTrue("credited" !in json)
