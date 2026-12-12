@@ -1,5 +1,5 @@
 // Local smoke test against `wrangler dev` (real workerd + real local D1). SYNTHETIC data, mock Telegram.
-// Usage: (cd apps/worker && npx wrangler dev --local --ip 127.0.0.1 --port 8787 --test-scheduled)  then  node scripts/smoke-local.mjs
+// Usage: npm run dev (wrangler dev on 8787 with --test-scheduled), npm run db:migrate:local, then npm run smoke:local
 // Requires apps/worker/.dev.vars copied from .dev.vars.example (fake values only).
 // Another instance: SMOKE_URL=http://127.0.0.1:8789 SMOKE_PERSIST=.wrangler/state-smoke (relative to apps/worker),
 // SMOKE_VARS=<path to that instance's vars file> (default apps/worker/.dev.vars).
@@ -51,7 +51,7 @@ const tg = (update) => req('POST', '/telegram/webhook', { update_id: updateId++,
 const admin = (text) => tg({ message: { text, chat: { id: Number(ADMIN), type: 'private' }, from: { id: Number(ADMIN) } } });
 
 async function enrollAndClaim(id, reference, ref) {
-  const e = await req('POST', '/api/enroll', { telegram: login(id), ...(ref ? { ref } : { source: 'other' }) });
+  const e = await req('POST', '/api/enroll', { telegram: login(id), ...(ref ? { ref } : { source: 'client_ads' }) });
   const c = await req('POST', '/api/claims', { provider: 'cbe', reference, amountMinor: e.json?.priceMinor, payerHint: '9876' }, { cookie: e.cookie });
   return { e, c };
 }
@@ -67,6 +67,7 @@ async function signedPost(path, body, nonce = randomBytes(16).toString('hex')) {
 const credit = (eventId, reference, amountMinor) => ({ eventId, type: 'credit', provider: 'cbe', reference, amountMinor, currency: 'ETB', accountRef: '1234', payerHint: '9876', templateId: 'synthetic-cbe-v1', synthetic: true, occurredAt: new Date().toISOString() });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = Date.now().toString(36).toUpperCase();
+const startedAt = new Date().toISOString();
 
 check('health', (await req('GET', '/health')).json?.ok === true);
 check('config: enrollment open (local flag)', (await req('GET', '/api/config')).json?.enrollmentOpen === true);
@@ -113,21 +114,41 @@ if (inv?.invite_link) {
   check('forwarded link declined, owner admitted', joins.length === 1 && joins[0].telegram_user_id === String(inv.telegram_user_id));
 }
 
-const sched = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('*/5 * * * *')}`);
-check('scheduled handler runs', sched.status === 200);
+const runCron = () => fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('*/5 * * * *')}`);
+const sched = await runCron();
+// 404 here means the Worker was started without --test-scheduled (fixed in npm run dev since MC-INTEGRATION-005A).
+check('scheduled handler runs', sched.status === 200, sched.status === 404 ? 'HTTP 404: restart the Worker with npm run dev, which includes --test-scheduled' : `HTTP ${sched.status}`);
+await runCron(); // a second tick must not duplicate anything
 // Daily Influencer 1 report: one snapshot per completed Addis day since the campaign opened (catch-up cap 7);
 // the former 6-hour Telegram affiliate reports are no longer queued.
 const opens = Date.parse(d1(`SELECT opens_at FROM campaigns`)[0].opens_at);
 const lastEnd = Math.floor((Date.now() + 3 * 3600_000 - 5 * 60_000) / 86400_000) * 86400_000 - 3 * 3600_000;
 const expectedDays = Math.min(7, Math.max(0, Math.floor((lastEnd - opens) / 86400_000)));
-const dailyRows = d1(`SELECT count(*) AS n FROM influencer_reports`)[0]?.n;
-check('daily influencer report snapshots match completed Addis days', dailyRows === expectedDays, `${dailyRows} rows, ${expectedDays} expected`);
-check('no 6-hour affiliate reports queued', d1(`SELECT count(*) AS n FROM outbox WHERE kind = 'report'`)[0]?.n === 0);
+const recent = d1(`SELECT period_start, period_end, influencer, snapshot FROM influencer_reports WHERE period_start >= '${new Date(lastEnd - expectedDays * 86400_000).toISOString()}' ORDER BY period_start`);
+const wellFormed = recent.every((r, i) => r.influencer === 'influencer1' && r.period_start === new Date(lastEnd - (expectedDays - i) * 86400_000).toISOString() && Date.parse(r.period_end) - Date.parse(r.period_start) === 86400_000);
+check('daily influencer report snapshots match completed Addis days', recent.length === expectedDays && wellFormed, `${recent.length} rows, ${expectedDays} expected`);
+const fresh = recent.filter((r) => JSON.parse(r.snapshot).generatedAt >= startedAt).map((r) => JSON.parse(r.snapshot));
+check('new report snapshots are affiliate-link only', fresh.every((x) => x.link && x.selfReported === undefined), `${fresh.length} generated in this run`);
+// History rows from before the 6-hour reports were retired may exist (an upgraded database); none may be queued or new.
+const sixHour = d1(`SELECT count(*) AS n FROM outbox WHERE kind = 'report' AND (status = 'pending' OR created_at >= '${startedAt}')`)[0]?.n;
+check('no 6-hour affiliate reports queued', sixHour === 0, `${sixHour} queued or new; ${d1(`SELECT count(*) AS n FROM outbox WHERE kind = 'report'`)[0]?.n} history rows kept`);
 
 // CBE credit without an FT reference (receipt link only): stored, never auto-matched.
 const rk = createHash('sha256').update(`v2-SMOKE${run}`).digest('hex');
 const unres = await signedPost('/device/events', { events: [{ ...credit(`smoke-${run}-u`, null, 330000), receiptKey: rk, timeSource: 'received', templateId: 'dev-cbe-credit-v1' }] });
 check('credit without reference accepted under placeholder', unres.res.json?.acks?.[0]?.status === 'accepted' && d1(`SELECT status FROM incoming_credits WHERE reference_norm = 'RCPTX${rk.slice(0, 27).toUpperCase()}'`)[0]?.status === 'available');
+
+// Telegram-first enrollment (WO-056): two-option question, registration and a typed payment claim, no website call.
+const T = 7600000000 + (Date.now() % 1000000);
+const say = (text) => tg({ message: { text, chat: { id: T, type: 'private' }, from: { id: T, first_name: 'Smoke' } } });
+await say('/start');
+const nonce = d1(`SELECT nonce FROM bot_prompts WHERE telegram_user_id = '${T}'`)[0]?.nonce;
+await tg({ callback_query: { id: `cb${run}`, from: { id: T }, data: `src:${nonce}:i2`, message: { chat: { id: T, type: 'private' } } } });
+check('questionnaire answer recorded (Influencer 2)', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === 'influencer2');
+for (const t of ['/register', '/pay', 'telebirr', `TB${run}`.slice(0, 12), '4821']) await say(t);
+const tgClaim = d1(`SELECT e.price_minor, e.pricing_basis, c.amount_minor, c.provider, c.status FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN payment_claims c ON c.enrollment_id = e.id WHERE p.telegram_user_id = '${T}'`)[0];
+check('bot-only registration and claim at 300000', tgClaim?.price_minor === 300000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 300000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
+check('removed questionnaire answers rejected', (await req('POST', '/api/enroll', { telegram: login(T + 1), source: 'other' })).status === 400);
 
 // Dashboard: closed without a session; a single-use code (inserted like the bot would) opens it.
 check('dashboard API refuses without session', (await req('GET', '/dashboard/api/analytics')).status === 401);

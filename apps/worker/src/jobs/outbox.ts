@@ -11,7 +11,8 @@ const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<
   issue_invite: (env, p) => issueInvite(env, p.entitlementId!),
   revoke_link: (env, p) => telegram(env)('revokeChatInviteLink', { chat_id: config(env).chatId, invite_link: p.inviteLink }),
   notify: (env, p) => sendMessage(env, p.chatId!, p.text!),
-  report: (env, p) => sendMessage(env, p.chatId!, p.text!),
+  // Retired 6-hour affiliate reports (WO-048/061): a leftover row is marked 'skipped' and never sent; the row stays as history.
+  report: async () => 'skipped',
   document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
 };
 

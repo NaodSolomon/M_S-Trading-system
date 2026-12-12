@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "predev": "node ../../scripts/vendor-receipts.mjs",
-    "dev": "wrangler dev --local --ip 127.0.0.1",
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --test-scheduled",
     "prebuild": "node ../../scripts/vendor-receipts.mjs",
     "build": "wrangler deploy --dry-run --outdir dist",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

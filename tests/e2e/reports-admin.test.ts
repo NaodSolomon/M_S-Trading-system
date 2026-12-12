@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, mockTelegram, processOutbox } from '../helpers/env.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
-import { TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
 import { app } from '../../apps/worker/src/index.ts';
 
@@ -32,25 +31,19 @@ describe('former 6-hour affiliate reports (WO-048)', () => {
     expect(db.raw.prepare('SELECT count(*) n FROM auth_replays').get()).toEqual({ n: 0 });
   });
 
-  it('a legacy queued report: definite failures retry, ambiguous sends stop and alert, admin /retry re-queues', async () => {
+  it('a leftover queued or ambiguous 6-hour report row is never sent: it is marked skipped and kept as history (WO-061)', async () => {
     at('2026-12-11T03:05:00Z');
-    db.raw.prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) VALUES ('o_legacy', 'report', 'legacy', ?, ?, ?)`).run(JSON.stringify({ chatId: CREATOR_CHAT, text: 'legacy' }), '2026-12-11T03:05:00.000Z', '2026-12-11T03:05:00.000Z');
-    mockTelegram.fail = (m, p) => (m === 'sendMessage' && p.chat_id === CREATOR_CHAT ? new TelegramApiError(m, 'Forbidden: bot was blocked by the user', 403) : undefined);
+    const ins = db.raw.prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, status, next_attempt_at, created_at) VALUES (?, 'report', ?, ?, ?, ?, ?)`);
+    ins.run('o_legacy', 'legacy', JSON.stringify({ chatId: CREATOR_CHAT, text: 'legacy' }), 'pending', '2026-12-11T03:05:00.000Z', '2026-12-11T03:05:00.000Z');
+    ins.run('o_amb', 'legacy2', JSON.stringify({ chatId: CREATOR_CHAT, text: 'legacy' }), 'ambiguous', '2026-12-11T03:05:00.000Z', '2026-12-11T03:05:00.000Z');
     await processOutbox(env);
-    expect(db.raw.prepare(`SELECT status, attempts FROM outbox WHERE kind = 'report'`).get()).toEqual({ status: 'pending', attempts: 1 });
-    at('2026-12-11T03:30:00Z');
-    mockTelegram.fail = (m, p) => (m === 'sendMessage' && p.chat_id === CREATOR_CHAT ? new Error('fetch failed: socket closed') : undefined);
+    expect(db.raw.prepare(`SELECT status, attempts FROM outbox WHERE id = 'o_legacy'`).get()).toEqual({ status: 'skipped', attempts: 1 });
+    // An admin retry of an old ambiguous row re-queues it, and it is skipped too.
+    await command(env, ADMIN, '/retry o_amb');
     await processOutbox(env);
-    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = 'o_legacy'`).get()).toEqual({ status: 'ambiguous' });
-    mockTelegram.fail = null;
-    await processOutbox(env);
-    expect(lastReply(ADMIN)).toMatch(/ambiguous/);
-    await command(env, '7200000009', '/retry o_legacy');
-    expect(lastReply('7200000009')).toMatch(/Unknown command/);
-    await command(env, ADMIN, '/retry o_legacy');
-    expect(lastReply(ADMIN)).toMatch(/twice/);
-    await processOutbox(env);
-    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = 'o_legacy'`).get()).toEqual({ status: 'sent' });
+    expect(db.raw.prepare(`SELECT status FROM outbox WHERE id = 'o_amb'`).get()).toEqual({ status: 'skipped' });
+    expect(mockTelegram.calls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === CREATOR_CHAT)).toHaveLength(0);
+    expect(db.raw.prepare(`SELECT count(*) n FROM outbox WHERE kind = 'report'`).get()).toEqual({ n: 2 });
   });
 });
 
