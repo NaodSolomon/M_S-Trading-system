@@ -1,6 +1,6 @@
 // LOCAL ONLY. Prints a one-time dashboard sign-in link for a local wrangler dev instance, the same kind of
 // code the bot's /dashboard command issues (single use, 10 minutes). Writes only to the LOCAL D1 file (--local).
-// Usage: node scripts/dashboard-login.mjs [--user <telegram id>] [--persist .wrangler/state-demo] [--base http://127.0.0.1:8789]
+// Usage: node scripts/dashboard-login.mjs [--user <telegram id>] [--persist .wrangler/state-demo2] [--base http://127.0.0.1:8789]
 // The user must be in ADMIN_TELEGRAM_IDS or DASHBOARD_VIEWER_IDS of that instance, or sign-in is refused.
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';

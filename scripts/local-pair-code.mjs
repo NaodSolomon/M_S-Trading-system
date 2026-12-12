@@ -1,7 +1,7 @@
 // LOCAL ONLY. Prints a one-time receiver pairing code for a local wrangler dev instance in TELEGRAM_MODE=mock,
 // where the admin's /paircode reply is not delivered anywhere. Same format and lifetime as /paircode (8 chars,
 // single use, 15 minutes). Writes only to the LOCAL D1 file (--local) and audits the action.
-// Usage: node scripts/local-pair-code.mjs [--persist .wrangler/state-demo]
+// Usage: node scripts/local-pair-code.mjs [--persist .wrangler/state-demo2]
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';

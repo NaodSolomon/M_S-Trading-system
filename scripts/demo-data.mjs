@@ -1,8 +1,8 @@
-// LOCAL DEMO ONLY. Loads a deterministic SYNTHETIC campaign (all marketing categories, every lifecycle state,
+// LOCAL DEMO ONLY. Loads a deterministic SYNTHETIC campaign (the three active sources, pending answers, legacy users, every lifecycle state,
 // Addis day-boundary cases) into an ISOLATED local D1 copy, then checks the dashboard API against totals this
 // script computes itself from the records it generated (it does not reuse the Worker's analytics code).
 //
-//   npm run db:migrate:demo; npm run db:seed:demo      (fresh isolated database: apps/worker/.wrangler/state-demo)
+//   npm run db:migrate:demo; npm run db:seed:demo      (fresh isolated database: apps/worker/.wrangler/state-demo2)
 //   npm run dev:demo                                    (second terminal: Worker on 127.0.0.1:8789)
 //   npm run demo:data                                   (load once, then check; re-running only checks)
 //
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: opt } = parseArgs({ options: { persist: { type: 'string', default: '.wrangler/state-demo' }, base: { type: 'string', default: 'http://127.0.0.1:8789' }, admin: { type: 'string', default: '9000001' }, out: { type: 'string' } } });
+const { values: opt } = parseArgs({ options: { persist: { type: 'string', default: '.wrangler/state-demo2' }, base: { type: 'string', default: 'http://127.0.0.1:8789' }, admin: { type: 'string', default: '9000001' }, out: { type: 'string' } } });
 if (/^(\.\/)?\.wrangler\/state\/?$/.test(opt.persist.replace(/\\/g, '/'))) {
   console.error('Refusing the default local database (.wrangler/state). Use an isolated --persist directory.');
   process.exit(2);
@@ -51,9 +51,13 @@ const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (se
 const pick = (weights) => { let r = rnd() * weights.reduce((a, [, w]) => a + w, 0); for (const [v, w] of weights) if ((r -= w) < 0) return v; return weights.at(-1)[0]; };
 
 const REG = 330000, DISC = 300000;
-const CATS = [['influencer1_link', 30], ['influencer1_self', 10], ['influencer2', 20], ['client_ads', 20], ['organic', 8], ['other', 5], ['unclassified', 7]];
-const SRC = { influencer1_link: ['influencer1', 'affiliate_link'], influencer1_self: ['influencer1', 'self_reported'], influencer2: ['influencer2', 'self_reported'], client_ads: ['client_ads', 'self_reported'], organic: ['organic', 'self_reported'], other: ['other', 'self_reported'], legacy: ['legacy', 'legacy'], unclassified: [null, null] };
-const discounted = (cat) => ['influencer1_link', 'influencer1_self', 'influencer2'].includes(cat);
+// Final rules (MC-INTEGRATION-005A, D21): Influencer 1 by link only; Influencer 2 and M_S Trading by the two-option
+// question; 'pending' = question not answered. Retired answers cannot be inserted any more (migration 0003), so the
+// demo shows legacy only as pre-attribution users; retired-answer handling is covered by the automated tests.
+const CATS = [['influencer1_link', 35], ['influencer2', 30], ['client_ads', 28], ['pending', 7]];
+const SRC = { influencer1_link: ['influencer1', 'affiliate_link'], influencer2: ['influencer2', 'self_reported'], client_ads: ['client_ads', 'self_reported'], legacy: ['legacy', 'legacy'], pending: [null, null] };
+const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
+const discounted = (cat) => ['influencer1_link', 'influencer2'].includes(cat);
 
 const P = [], E = [], C = [], K = [], A = [], T = [], I = [], J = [];
 let n = 0;
@@ -66,7 +70,7 @@ function person(cat, created, { lifecycle = true } = {}) {
   P.push(p);
   if (!lifecycle) return p;
   const cap = (t) => Math.min(t, NOW - M); // nothing is in the future
-  if (cat === 'unclassified') { if (rnd() < 0.25) p.regAt = cap(created + 3 * M); return p; } // can't enroll without a source
+  if (cat === 'pending') { if (rnd() < 0.25) p.regAt = cap(created + 3 * M); return p; } // can't enroll without a source
   if (rnd() > 0.78) return p;
   p.regAt = cap(created + 5 * M);
   if (rnd() > 0.85) return p;
@@ -100,7 +104,7 @@ for (let d = 0; d < DAYS; d++) {
 }
 // Day-boundary cases (WO-051 #40): exactly 00:00:00.000 Addis yesterday belongs to yesterday; 1 ms before does not.
 person('client_ads', today - DAY, { lifecycle: false });
-person('organic', today - DAY - 1, { lifecycle: false });
+person('influencer2', today - DAY - 1, { lifecycle: false });
 // Pre-campaign users with no evidence of a source: "legacy", one of them paid the regular price.
 for (let i = 0; i < 3; i++) person('legacy', opensAt - 3 * DAY + i * H, { lifecycle: false });
 {
@@ -176,6 +180,9 @@ function expected(s, e, { cats, provider } = {}) {
   const refundsIn = E.filter((en) => okE(en) && paidIds.has(en.id) && inR(en.refundedAt, s, e));
   return {
     'activity.newUsers': cohort.length,
+    'activity.newUsersClassified': cohort.filter((p) => ACTIVE.includes(p.cat)).length,
+    'activity.newUsersPending': cohort.filter((p) => p.cat === 'pending').length,
+    'activity.newUsersLegacy': cohort.filter((p) => p.cat === 'legacy').length,
     'activity.registrationCompleted': E.filter((en) => okE(en) && inR(en.created, s, e)).length,
     'activity.claimsSubmitted': claims.filter((c) => inR(c.created, s, e)).length,
     'activity.verifiedPayments': v.length,
@@ -218,9 +225,10 @@ const cases = [
   ['yesterday (boundary cases)', 'range=yesterday', expected(realToday - DAY, realToday)],
   ['last 7 days', 'range=7d', expected(realToday - 6 * DAY, realToday + DAY)],
   ['custom D-6..D-4', `range=custom&from=${addisDate(today - 6 * DAY)}&to=${addisDate(today - 4 * DAY)}`, expected(today - 6 * DAY, today - 3 * DAY)],
-  ['Influencer 1 (link + self)', 'range=campaign&source=influencer1', expected(opensAt, today + DAY, { cats: ['influencer1_link', 'influencer1_self'] })],
   ['Influencer 1 link only', 'range=campaign&source=influencer1_link', expected(opensAt, today + DAY, { cats: ['influencer1_link'] })],
   ['Influencer 2', 'range=campaign&source=influencer2', expected(opensAt, today + DAY, { cats: ['influencer2'] })],
+  ['M_S Trading', 'range=campaign&source=client_ads', expected(opensAt, today + DAY, { cats: ['client_ads'] })],
+  ['Pending (unanswered)', 'range=campaign&source=pending', expected(opensAt, today + DAY, { cats: ['pending'] })],
   ['Telebirr only', 'range=campaign&provider=telebirr', expected(opensAt, today + DAY, { provider: 'telebirr' })],
 ];
 let fails = 0, checks = 0;
@@ -234,8 +242,27 @@ for (const [name, qs, exp] of cases) {
   evidence.push({ case: name, query: qs, expected: exp, mismatches: bad });
   console.log(`${bad.length ? 'FAIL' : 'PASS'}  ${name}  (${Object.keys(exp).length} values)${bad.length ? '\n      ' + bad.join('\n      ') : ''}`);
 }
-// Every participant is in exactly one category: the per-category cohort users add up to all users.
+// Per-source marketing rows (cohort over the whole campaign), computed here from the generated records.
 const all = await (await fetch(`${opt.base}/dashboard/api/analytics?range=campaign`, { headers: { cookie: session } })).json();
+const paidSet = new Set(A.map((a) => a.eid));
+for (const cat of [...ACTIVE, 'pending', 'legacy']) {
+  const ps = P.filter((p) => p.cat === cat && p.created >= opensAt && p.created < realToday + DAY); // the campaign range starts at opens_at
+  const ens = E.filter((en) => ps.some((p) => p.id === en.pid));
+  const paid = ens.filter((en) => paidSet.has(en.id));
+  const exp = { users: ps.length, registrationCompleted: ens.length, paymentSubmitted: ens.filter((en) => C.some((c) => c.eid === en.id)).length, verified: paid.length, verifiedRevenueMinor: paid.reduce((t, en) => t + en.price, 0), discountMinor: paid.reduce((t, en) => t + (REG - en.price), 0), admitted: ens.filter((en) => J.some((j) => T.find((t) => t.id === j.tid).eid === en.id)).length };
+  const row = all.byCategory.find((r) => r.category === cat) ?? {};
+  const bad = Object.entries(exp).filter(([k, v]) => row[k] !== v).map(([k, v]) => `${k}: expected ${v}, got ${row[k]}`);
+  checks += Object.keys(exp).length;
+  fails += bad.length;
+  evidence.push({ case: `marketing row: ${cat}`, query: 'range=campaign', expected: exp, mismatches: bad });
+  console.log(`${bad.length ? 'FAIL' : 'PASS'}  marketing row ${cat}  (${Object.keys(exp).length} values)${bad.length ? '\n      ' + bad.join('\n      ') : ''}`);
+}
+// Only the three active sources, pending and legacy can exist; nothing unanswered is counted as M_S Trading.
+const unexpected = all.byCategory.filter((r) => r.users > 0 && ![...ACTIVE, 'pending', 'legacy'].includes(r.category)).map((r) => r.category);
+checks++;
+if (unexpected.length) fails++;
+console.log(`${unexpected.length ? 'FAIL' : 'PASS'}  no users outside the active sources, pending and legacy${unexpected.length ? ': ' + unexpected.join(', ') : ''}`);
+// Every participant is in exactly one category: the per-category cohort users add up to all users.
 const sumCats = all.byCategory.reduce((t, c) => t + c.users, 0);
 checks++;
 if (sumCats !== all.cohort.users) fails++;

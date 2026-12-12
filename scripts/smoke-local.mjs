@@ -8,8 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// --demo: the isolated demo instance (npm run dev:demo): port 8789, .wrangler/state-demo, the example vars file.
-if (process.argv.includes('--demo')) Object.assign(process.env, { SMOKE_URL: 'http://127.0.0.1:8789', SMOKE_PERSIST: '.wrangler/state-demo', SMOKE_VARS: join(import.meta.dirname, '..', 'apps', 'worker', '.dev.vars.example') });
+// --demo: the isolated demo instance (npm run dev:demo): port 8789, .wrangler/state-demo2, the example vars file.
+if (process.argv.includes('--demo')) Object.assign(process.env, { SMOKE_URL: 'http://127.0.0.1:8789', SMOKE_PERSIST: '.wrangler/state-demo2', SMOKE_VARS: join(import.meta.dirname, '..', 'apps', 'worker', '.dev.vars.example') });
 const BASE = process.env.SMOKE_URL ?? 'http://127.0.0.1:8787';
 const workerDir = join(import.meta.dirname, '..', 'apps', 'worker');
 const vars = Object.fromEntries(
