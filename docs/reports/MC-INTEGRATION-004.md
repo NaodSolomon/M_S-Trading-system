@@ -39,7 +39,7 @@ Branch `work/mc-integration-004`, from `ad61b41` (`work/mc-integration-003`, cle
 - Physical phones (AND-16A/B).
 - Genuine provider verification (AND-17; `private-evidence/` is empty).
 - Real email.
-- Restarting the owner's 8787 Worker (MC-ENV-002, not authorized).
+- Restarting the owner's 8787 Worker (MC-ENV-002, not authorized). **Note:** the 8787 Worker stopped running between 17:33 and 17:49 EAT, cause unknown (see MC-ENV-002). It was not restarted; run `npm run dev` to start it. Its database is intact.
 
 ## 2. Git
 
