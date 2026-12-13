@@ -98,6 +98,39 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-OVERNIGHT-002 (2026-12-13; synthetic; mock Telegram and email; emulator, no physical phone)
+
+Level of each result: **auto** = automated test; **mock** = simulated Telegram/email; **emu** = Android emulator; **local** = real `wrangler dev` + local D1. Nothing here is physical-device, live-Telegram or genuine-provider acceptance.
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| ON2-AND-01 | Redesigned receiver screen: one overall status, details list, settings/pairing section, version and environment footer | PASS (emu) | `docs/evidence/mc-overnight-002/android/after-*.png` |
+| ON2-AND-02 | Overall-status rule (unpaired, permission, action required, disconnected, sync pending, stale, operational) | PASS (auto) | `ReceiverStatusTest.kt`; Kotlin `:parser:test` 15/15 |
+| ON2-AND-03 | In-place update (`adb install -r`) keeps pairing `d_s2r5ykcsx2mj`, SMS permission and first-install time | PASS (emu) | `android/README.md` |
+| ON2-AND-04 | Server down: retries 10/20/40 s stay "Disconnected", no false "successful sync" (MC-AND-004) | PASS (emu) | `android/after-disconnected.png`, logs in `android/README.md` |
+| ON2-AND-05 | Recovery from Disconnected to Operational after the server returns | NOT RUN (needs the owner's 8787 running) | — |
+| ON2-AND-06 | Font scale 1.3, 720×1280 small screen, keyboard keeps the focused field visible, content never under the status bar | PASS (emu) | `android/after-font-1.3.png`, `after-small-screen-font-1.3.png`, `after-keyboard.png` |
+| ON2-AND-07 | New screen design approved by the owner | NOT RUN (owner review; founder manual C-03) | — |
+| ON2-AND-08 | Synthetic and production debug APKs build | PASS | hashes in `android/README.md` |
+| ON2-DSH-01 | Six dashboard pages at 1440, 1280, 1024, 768, 412, 390, 375, 360 px: no sideways scroll, no console errors | PASS (local, Edge browser emulation; 48 captures) | `dashboard/viewport-check.json`, `dashboard/after/` |
+| ON2-DSH-02 | Keyboard: visible focus on every control, Enter switches pages, every chart has a table view | PASS (local) | `dashboard/keyboard-check.txt` |
+| ON2-DSH-03 | Receipt reader poll status on Operations (recent / not polling) | PASS (auto) | `dashboard-reports.test.ts` |
+| ON2-DSH-04 | Dashboard on real phones; owner's approval of the look | NOT RUN | — |
+| ON2-TG-01 | Shorter language-settings prompt, localized receipt status labels, fee-matched amount example | PASS (auto, mock) | `7aa0cdc`; telegram tests |
+| ON2-REC-01 | OCR look-alike characters in a reference are flagged for the customer, never changed | PASS (auto) | `7aa0cdc`; receipt tests |
+| ON2-REC-02 | Load: 10 consecutive, 25 simultaneous, 50 queued synthetic receipts; large and malformed inputs | PASS (local, synthetic) | `processor-load.md`, `processor-load.json`, `processor-load-1core.json` |
+| ON2-REC-03 | Processor/Worker restart, expired lease, duplicate result, stale result, cancellation, language change, auth failure | PASS (auto + local) | `processor-recovery.md` |
+| ON2-SEC-01 | Security review fixes SEC-01…SEC-06c each with a regression test | PASS (auto) | `security-findings.md` |
+| ON2-EML-01 | Resend transport with mocked HTTP: success, temporary and permanent failure, unknown outcome not resent, fails closed unless fully configured | PASS (auto, mock HTTP) | `ae34991`; email tests |
+| ON2-EML-02 | Real email delivery | NOT RUN (not authorized; no provider account) | — |
+| ON2-RPT-01 | Populated campaign: one new daily report generated and inspected; duplicate scheduler runs add nothing; analytics 267 + report 15 checks | PASS 282/282 (local) | `reporting-verification.md`, `analytics-and-report-check.json` |
+| ON2-DEP-01 | Processor container image builds | NOT RUN (Docker engine not running) | MC-DEPLOY-001 |
+| ON2-TEST-01 | Five consecutive full test runs after the MC-TEST-001 fix | PASS 5/5 (208/208 each) | `mc-test-001-run1..5.txt` |
+| VER-02 | Final `npm run verify` (secrets 394 files, catalogue check, lint, typecheck, 229 tests in 20 files, Worker build) | PASS, first run, no reruns | `verify-final.txt` |
+| SMOKE-06 | Smoke on the isolated 8796 Worker (fresh DB, `--test-scheduled`) | PASS 31/31 | `smoke-isolated-8796-final.txt` |
+| SMOKE-02 | Smoke on the owner's 8787 | NOT RUN (owner action; MC-REPORT-001 open) | — |
+| LIVE-* | Live Telegram scenarios (0/36), physical phones (AND-16A/16B), genuine provider evidence (AND-17) | NOT RUN (not authorized in this batch) | — |
+
 ## MC-INTEGRATION-005B (2026-12-13, synthetic; mock Telegram, generated receipts)
 
 Nothing live was run: no Telegram message, no email, no phone, no real receipt. No Android source changed, so no APK was rebuilt and the Kotlin tests were not rerun (AND-R11 stands). The approved Android and email designs were not touched. TGF-02 (attachments never downloaded) is **superseded** by RX-01..RX-10: files are now read by the receipt processor.

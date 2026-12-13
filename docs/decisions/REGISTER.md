@@ -1,7 +1,53 @@
 # Decision register
 
-Updated 2026-12-10 (MC-OVERNIGHT-001). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
+Updated 2026-12-13 (MC-OVERNIGHT-002; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
 Overall go/no-go for collecting real payments: **NO-GO** (D01, D04, D05 blocked). Local synthetic development: GO (owner authorization MC-OVERNIGHT-001).
+
+## Consolidated outstanding decisions (MC-OVERNIGHT-002, 2026-12-13)
+
+One list of everything still waiting on the owner or client. **Recommendations are the developer's, not decisions**: nothing below is approved until the owner says so. Status: OPEN (waiting), BLOCKED (waiting on evidence or access), PROVISIONAL (a default is in code but not approved).
+
+| ID | Decision | Status | Current default in code | Recommendation |
+|---|---|---|---|---|
+| D-01 | Influencer 1 name | OPEN | Placeholder "Influencer 1" | Supply the public name to use on the dashboard and in the email header. |
+| D-02 | Influencer 1 email address | OPEN | Unset; real delivery fails closed | Supply it with the influencer's written consent to receive daily figures. |
+| D-03 | Influencer 2 name | OPEN | Placeholder button label | Supply the exact label customers should see (both languages if it differs). |
+| D-04 | Official masterclass name | OPEN | "Trading Masterclass" placeholder | — |
+| D-05 | Course description | OPEN | Generic text, no curriculum/dates/instructor claims | Client-written, no return or profit promises. |
+| D-06 | Support contact | OPEN | Placeholder in the bot's Support message | A Telegram username monitored daily. |
+| D-07 | Approved payment wording | OPEN | Payment flow off (`PAYMENT_FLOW_ENABLED=false`) | Decide together with D-24. |
+| D-08 | Licensed logo | BLOCKED (MC-BRAND-001) | Watermarked preview, local use only | Buy the licence or supply the original artwork. |
+| D-09 | Production email provider | OPEN | Mock transport; Resend adapter switched off | Resend Free (3,000/month, 100/day) covers one email a day. |
+| D-10 | Email sender identity | OPEN | `EMAIL_FROM` unset | A subdomain such as `mail.<client domain>` verified with SPF and DKIM; needs a domain. |
+| D-11 | Production receipt-processor hosting | OPEN | Runs locally only | Scenario 2 in `docs/research/production-hosting-cost-analysis.md`: Hetzner CPX12 2 GB (€9.99/month excl. VAT) or DigitalOcean 2 GiB ($12) plus Workers Paid ($5). |
+| D-12 | Genuine matched CBE evidence | BLOCKED | CBE auto-match off; no real template active | At least 3 matched pairs (customer receipt + merchant SMS) into `private-evidence/`. |
+| D-13 | Genuine matched telebirr evidence | BLOCKED | telebirr auto-match off | Same as D-12. |
+| D-14 | telebirr incoming sender verification | BLOCKED | Candidate `127` not active | Confirm from a real incoming-credit SMS on the merchant phone. |
+| D-15 | Merchant receiving-account configuration | OPEN | No account suffix configured | Supply the last digits of the receiving CBE account and telebirr number. |
+| D-16 | Payer ownership verification | BLOCKED | Every match goes to manual review | Keep manual review until a payer check exists (SEC-07). |
+| D-17 | CBE reference resolution or manual fallback | OPEN | Opaque CBE SMS credits stored unresolved and reviewed manually (MC-PAY-001) | Approve manual fallback for launch. |
+| D-18 | Underpayment and overpayment handling | PROVISIONAL | Receipt amount must equal the fee before a claim is sent | Keep exact match; handle differences by support. |
+| D-19 | Receipt-result retention | PROVISIONAL | 7 days, then deleted; claims and audit kept | Approve 7 days. |
+| D-20 | Privacy disclosure | PROVISIONAL | Bot says receipts are read by the system to extract payment details | Client to approve wording (MC-PRIV-002). |
+| D-21 | Second Telegram test participant | OPEN | Only 477462298 allowed | Needed for invite-forwarding and second-user live tests. |
+| D-22 | Client dashboard administrator | OPEN | Only the owner's admin ID | Supply the client's Telegram user ID. |
+| D-23 | Removing already-admitted members after revocation | OPEN (MC-ACCESS-001) | Manual removal by chat owner | Decide policy; automatic removal is optional. |
+| D-24 | Payment architecture under Telegram's rules | BLOCKED (D01) | Payment flow off | Get advice before any live payment. |
+| D-25 | Applying the ten-command BotFather menu | OPEN | Menu unchanged | Approve the menu in the localization document, Part B. |
+| D-26 | Production release authorization | BLOCKED (D10) | Nothing deployed | After live, phone and genuine-payment acceptance. |
+| D-27 | Approval of the redesigned Android receiver screen (WO-081) | OPEN | New design installed on the emulator | Review with founder manual C-03. |
+| D-28 | Approval of the redesigned dashboard (WO-082) | OPEN | New design | Review with founder manual sections D and E. |
+| D-29 | Proposed EN/AM texts P01–P29 (35 entries) | OPEN (MC-L10N-001) | Shown to customers in local tests | Review `docs/handoff/MS_Trading_Localization_Approval.docx`. |
+
+## Implementation decisions (developer, MC-OVERNIGHT-002)
+| ID | Decision | Rationale |
+|---|---|---|
+| I-ON2-01 | Receiver overall status is computed by a pure rule (`ReceiverStatus.kt`) with fixed precedence; "stale" after 30 minutes without a server reply | Testable without a phone; same 30-minute threshold as the dashboard. |
+| I-ON2-02 | Sync state on the phone changes only after a real server reply (MC-AND-004) | A historical timestamp must never read as "connected". |
+| I-ON2-03 | OCR references with look-alike characters are flagged, never auto-corrected | Changing characters could make a wrong reference match someone else's payment. |
+| I-ON2-04 | Processor pixel limit 25 MP, reader heap 384 MB, child recycled above 450 MB | Measured: a 39.6 MP image peaked at 645 MB; 2 GB host recommended, 1 GB workable with these limits. |
+| I-ON2-05 | Email adapter for Resend, off unless `EMAIL_MODE=resend` and a valid sender and key are set; unknown outcomes are not resent automatically | Fail closed; avoid duplicate emails. |
+| I-ON2-06 | Localization catalogues are generated from code and checked in `npm run verify` | They had drifted (MC-L10N-002). |
 
 ## Confirmed scope (from scope.md / questionnaire header)
 One campaign, one affiliate creator, one private Telegram chat, CBE + Telebirr only, ETB 3,300 direct / 3,000 referral (330000 / 300000 minor units), ~6-hourly affiliate report, target RC Sun 13 Dec, acceptance Mon 14 Dec, launch Tue 15 Dec.
