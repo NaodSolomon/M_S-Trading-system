@@ -1,0 +1,70 @@
+
+YOU: /start
+BOT: Welcome to M_S Trading!
+እንኳን ወደ M_S Trading በደህና መጡ!
+
+Please select your preferred language.
+እባክዎ የሚመርጡትን ቋንቋ ይምረጡ።
+     [🇪🇹 አማርኛ] [English]
+
+YOU tap: [English]
+BOT: Welcome to M_S Trading!
+
+Trading Masterclass
+
+How did you hear about our masterclass?
+     [Influencer 2 (SYNTHETIC)] [M_S Trading]
+
+YOU tap: [Influencer 2 (SYNTHETIC)]
+BOT: Your enrollment fee is 3,000 ETB.
+     [Register Now] [About the Masterclass]
+
+YOU tap: [Register Now]
+BOT: Your registration has been completed.
+
+Enrollment ID: **********9kyf
+
+Enrollment fee: 3,000 ETB.
+
+Your enrollment is pending payment verification.
+     [Payment Information] [Submit Receipt] [Contact Support]
+
+YOU tap: [Submit Receipt]
+BOT: Which payment service did you use?
+     [CBE] [telebirr] [Cancel]
+
+YOU tap: [CBE]
+BOT: Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.
+
+Your receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.
+     [Enter Reference Manually] [Cancel]
+
+YOU send: synthetic screenshot (89 KB)
+BOT: Receipt received. We are reading the payment details.
+     [Cancel]
+BOT: Please check the details we found:
+
+Payment service: CBE
+
+Transaction reference: FT26SYN0001A
+
+Amount: 3,000 ETB
+
+Paid from: ****1234
+Date on receipt: 11/12/2026 10:15
+Receipt status: completed
+
+Are these details correct?
+     [Confirm] [Edit Details] [Send Another Receipt]
+
+(processing to details shown: 3.1 s)
+
+YOU tap: [Confirm]
+BOT: We have received your payment details.
+
+Amount submitted: 3,000 ETB
+
+Transaction reference: ********001A
+
+Your payment is being checked. We will notify you when the review is complete.
+     [Check Status] [Contact Support]

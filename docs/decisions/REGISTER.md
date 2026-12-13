@@ -90,3 +90,28 @@ D11's category list and D12 are superseded. Owner decisions in the 005A package 
 | I24 | Leftover 6-hour `report` outbox rows are closed as `skipped` without sending | History kept; no unintended delivery from upgraded databases |
 | I25 | `npm run dev` includes `--test-scheduled` | The documented local procedure can trigger the scheduled handler (MC-REPORT-001) |
 
+
+## Owner decisions (MC-INTEGRATION-005B, 2026-12-13)
+The 005B package supersedes D24's website role and file handling.
+
+| ID | Decision | Status | Default in code | Owner | Evidence |
+|---|---|---|---|---|---|
+| D28 | The whole customer enrollment happens in Telegram. The customer website is not part of the product; its code is kept inactive (`ENROLLMENT_WEBSITE_ENABLED`, off by default). The client dashboard stays | CONFIRMED (owner) | `config.websiteEnabled` | Owner | `docs/architecture/telegram-first-enrollment.md` §Retired website |
+| D29 | English and Amharic; first-time customers pick a language on the bilingual welcome (exact copy W00); it is saved and changeable via `/language` and the menu; admin messages stay English | CONFIRMED (owner) | `participants.language`; `messages.ts` | Owner | `docs/architecture/telegram-language-management.md` |
+| D30 | No price or discount before the source is known; no persuasion to pick an influencer; internal attribution rules not explained to customers | CONFIRMED (owner) | `askSource()`, `feeView()` | Owner | `telegram-native.test.ts` |
+| D31 | Screenshot OCR, PDF extraction and QR recognition work on native Telegram attachments; manual reference entry stays as fallback; recognition never authorizes payment | CONFIRMED (owner) | `receipts/index.ts`; `services/receipt-processor/` | Owner | `docs/architecture/native-telegram-receipt-processing.md` |
+| D-005B-1 | 26 proposed messages (P01–P26) and 1 proposed button (P27) for states the specifications do not cover | OPEN (owner review) | `approved:false` | Owner | `docs/localization/localization-coverage-report.md` |
+| D-005B-2 | Proposed Amharic BotFather command descriptions; applying the ten-command menu | OPEN (owner authorization) | not applied | Owner | `telegram-first-enrollment.md` §Final command list |
+| D-005B-3 | The receipt's own amount must equal the fee to submit (otherwise the mismatch message); the claim amount is always the fee | PROVISIONAL (developer; confirm) | `confirm()` | Owner | `transcript-en.md` |
+| D-005B-4 | Receipt job results (permitted fields only) deleted after 7 days; no file bytes stored | PROVISIONAL (privacy approval) | `RETENTION_MS` | Owner + client | native receipt doc §Privacy |
+| D-005B-5 | Production host for the receipt processor (small always-on Linux VM or container, 1 vCPU / 1 GB) | OPEN (owner; nothing purchased) | local only | Owner | native receipt doc §Production hosting |
+
+## Implementation decisions (developer, MC-INTEGRATION-005B)
+| ID | Decision | Rationale |
+|---|---|---|
+| I26 | Receipt processing runs in a separate Node service that **pulls** jobs from the Worker (lease / file / result, Bearer token, strict result schema) | OCR exceeds Worker memory/CPU; no inbound port; the bot token and Telegram file URLs never leave the Worker |
+| I27 | Reader stack: tesseract.js 7 (English LSTM model from a local npm package, no cache on disk), pdf.js 6 legacy build (no eval, no XFA, no fonts), jsQR, @napi-rs/canvas; all in memory | Open-source, no paid or third-party service; reuses the existing extractor and tests |
+| I28 | Customer notices from asynchronous events are queued without text and rendered at delivery (`flow_notice`, `customer` outbox kinds) | Always the current language; silently skipped if the customer moved on (cancel, new receipt) |
+| I29 | Flow buttons carry a nonce that rotates on every step (`bot_flows.nonce`); menu/language buttons expire after 7 days | Stale or replayed buttons cannot act on a later step |
+| I30 | A valid affiliate link is recorded before the language picker | Language choice or abandonment can never lose first-touch attribution |
+| I31 | OCR/QR reference disagreement is a conflict unless it is only 0/O or 1/I/L | Customer must correct real disagreements; common OCR misreads do not block |

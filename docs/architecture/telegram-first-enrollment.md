@@ -1,92 +1,113 @@
-# Telegram-first enrollment (WO-056, WO-057)
+# Telegram-first enrollment (WO-056/057, updated for WO-064..080)
 
-Status: implemented in MC-INTEGRATION-005A and tested with the **mock** Telegram transport only. No live Telegram message has been sent; the 22+ live scenarios in `docs/runbooks/telegram-local-testing.md` are pending.
+Status: implemented and tested with the **mock** Telegram transport and generated synthetic receipts (MC-INTEGRATION-005B, 2026-12-13). No live Telegram message has been sent; scenarios L1–L36 in `docs/runbooks/telegram-local-testing.md` are pending.
 
-The Telegram bot is the primary customer product. A customer can go from first contact to admission without opening the website. The website (`docs/runbooks/optional-website-demo.md`) is an optional extra and uses the same services.
+The whole customer enrollment happens in the Telegram bot, in English or Amharic. The customer website is **retired** (off by default; see "Retired website" below). The private client dashboard is unchanged.
 
 ## Customer journey
 
 ```
 /start [ref_<CODE>]
-  ├─ valid Influencer 1 code ───────────────► source = influencer1 (link), fee 3,000 ETB, no question
-  └─ no code / invalid code ─► "How did you hear about our Trading Masterclass?"
-                                [<Influencer 2 name>] [M_S Trading]
-                                  ├─ Influencer 2 ─► fee 3,000 ETB
-                                  └─ M_S Trading ─► fee 3,300 ETB
-        (unanswered: stays pending; /register asks the question first; never defaults to M_S Trading)
-/register ─► enrollment created at the server's price (immutable), shows payment instructions
-/pay ─► [CBE] [telebirr] [/cancel] ─► reference ─► last 4 payer digits ─► claim submitted
-/status ─► registered / being verified / with a reviewer / not accepted (send /pay again) / confirmed
-(admin approves after checking merchant evidence) ─► personal invite link ─► join request ─► admitted
-/access ─► new personal link if the old one expired
+  ├─ valid Influencer 1 code: recorded now (first touch), before the language step
+  ▼
+First contact only: bilingual welcome  [🇪🇹 አማርኛ] [English]   (no price, no question)
+  ▼  (saved; returning users skip this)
+  ├─ valid link ───────────► "Your enrollment fee is 3,000 ETB."         [Register Now] [About] [Support]
+  └─ no / invalid link ───► "How did you hear about our masterclass?"   [<Influencer 2 name>] [M_S Trading]
+                               ├─ Influencer 2 ─► "Your enrollment fee is 3,000 ETB."
+                               └─ M_S Trading ─► "Your enrollment fee is 3,300 ETB."
+        (unanswered: stays pending; Register Now asks the question first; never defaults to M_S Trading)
+[Register Now] ─► enrollment at the server's price (immutable) ─► [Payment Information] [Submit Receipt] [Support]
+[Submit Receipt] ─► [CBE] [telebirr] [Cancel]
+   ─► "Please send a screenshot or PDF…" (privacy line)   [Enter Reference Manually] [Cancel]
+       ├─ photo / image / PDF ─► "Receipt received…" ─► processor reads it ─► details [Confirm] [Edit Details] [Send Another Receipt]
+       │      ├─ unreadable / OCR≠QR ─► [Send Another Receipt] [Enter Reference Manually]
+       │      ├─ unsupported / protected ─► same, with "We could not open this file…"
+       │      └─ processor down ─► [Try Again] [Enter Reference Manually]
+       └─ manual ─► reference ─► (4 payer digits) ─► claim
+   [Confirm] ─► amount must equal the fee (otherwise: mismatch message, nothing submitted)
+             ─► 4 payer digits if the receipt had none ─► canonical claim ─► "We have received your payment details."
+[Check Status] ─► waiting to confirm / under review / not accepted [Submit Receipt Again] / verified [Join Masterclass]
+(admin approves after checking merchant evidence) ─► M30 personal invitation (Addis time expiry) ─► join request ─► admitted
 ```
 
-Every reply ends with the next action ("Next: send /register…", "Then send /pay…"). A repeated `/start` resumes: before registration it shows the fee and next step (or the question again if unanswered); after registration it says "Welcome back to M_S Trading." with the current status. A finalized answer is never asked again.
+Received or recognised never means verified. Verification is the existing backend rule: an independent merchant credit plus review (automatic matching stays off).
 
-Transcripts of all three flows plus edge cases: `docs/evidence/mc-integration-005a/telegram-transcripts.md`.
+Details:
+- Language: `docs/architecture/telegram-language-management.md`.
+- Receipts: `docs/architecture/native-telegram-receipt-processing.md`.
+- Wording: `docs/localization/telegram-message-catalog-en.md` and `-am.md`.
+- Transcripts: `docs/evidence/mc-integration-005b/transcript-en.md` and `transcript-am.md`.
 
 ## Final command list (MC-TG-002)
 
-| Command | Purpose |
-|---|---|
-| `/start` | Welcome, fee, next step; `ref_<CODE>` deep link for Influencer 1 |
-| `/masterclass` | About the masterclass (configured `COURSE_DESCRIPTION`; nothing invented when unset) |
-| `/register` | Register (asks the source question first if unanswered) |
-| `/pay` | Submit a payment reference after paying |
-| `/status` | Enrollment and payment status |
-| `/access` | New personal join link if the old one expired |
-| `/cancel` | Stop the current step |
-| `/support` | How to get help (`SUPPORT_CONTACT`, or generic guidance when unset) |
-| `/help` | This list |
+Buttons drive the journey; commands are shortcuts. Prepared menu for BotFather (`setMyCommands`). **Not applied**; it needs the owner's authorization:
 
-Kept as silent aliases for older links and menus: `/payment` → `/status`, `/link` → `/access`. Admin commands are unchanged and only work for `ADMIN_TELEGRAM_IDS` in a private chat. **The BotFather menu was not changed**; when live testing is authorized, set it to the nine commands above (`setMyCommands`), then MC-TG-002 can close.
+| Command | English description | Amharic description (proposed) |
+|---|---|---|
+| `/start` | Start or continue | ጀምር ወይም ቀጥል |
+| `/masterclass` | About the masterclass | ስለ ማስተርክላሱ |
+| `/register` | Register now | አሁን ይመዝገቡ |
+| `/pay` | Submit your payment receipt | የክፍያ ደረሰኝ ያስገቡ |
+| `/status` | Check your enrollment | ምዝገባዎን ይመልከቱ |
+| `/access` | Get your community invitation | የማህበረሰብ መጋበዣ ያግኙ |
+| `/cancel` | Cancel the current step | የአሁኑን ሂደት ይሰርዙ |
+| `/support` | Contact support | ድጋፍ ያግኙ |
+| `/help` | Main menu | ዋና ማውጫ |
+| `/language` | Change language | ቋንቋ ቀይር |
+
+BotFather supports per-language menus (`language_code: "am"`); the Amharic descriptions are proposals for owner review. Kept as silent aliases: `/payment` → `/status`, `/link` → `/access`. Admin commands are unchanged, English only, and only work for `ADMIN_TELEGRAM_IDS` in a private chat.
 
 ## Implementation
 
 | Piece | File |
 |---|---|
-| Customer commands, question, claim conversation | `apps/worker/src/telegram/customer.ts` |
-| Update routing, attachment refusal, callback checks | `apps/worker/src/telegram/webhook.ts` |
+| Customer conversation, buttons, claim flow, receipt outcomes | `apps/worker/src/telegram/customer.ts` |
+| Message catalogue (EN/AM), `t()`, `birr()`, `addisDateTime()` | `apps/worker/src/telegram/messages.ts` |
+| Update routing, attachments, callback checks, mock-only file routes | `apps/worker/src/telegram/webhook.ts` |
+| Receipt jobs: queue, processor routes, sweep | `apps/worker/src/receipts/index.ts` |
+| Receipt processor service (runs outside the Worker) | `services/receipt-processor/` |
 | Source question and first touch | `apps/worker/src/attribution/index.ts` |
-| Shared enrollment and claim services (bot and website) | `apps/worker/src/enrollment/service.ts` (`createEnrollment`, `submitClaim`, `enrollmentOpen`) |
-| Conversation state | table `bot_conversations` (migration 0003) |
+| Shared enrollment and claim services | `apps/worker/src/enrollment/service.ts` (`createEnrollment`, `submitClaim`) |
+| State | `participants.language`, `bot_flows`, `receipt_jobs` (migration 0004) |
 
-**One registration system.** `createEnrollment()` and `submitClaim()` are the only writers of enrollments and claims; the bot and the website both call them. The website adds only its browser key and its amount check.
+**One registration system.** `createEnrollment()` and `submitClaim()` remain the only writers of enrollments and claims.
 
-**Claim conversation.** One `bot_conversations` row per user: `claim_provider` → `claim_reference` → `claim_payer`, expiring after 30 minutes. It holds the enrollment id, provider and normalized reference, no raw message text and no receipt; it is deleted when the claim is created, cancelled or expired. The amount is always the enrollment's own price; the customer never types an amount. Payer digits must be exactly 4 digits. The reference is checked by the same normalization as the website (`invalid_reference`). Existing limits apply: one open claim at a time, at most 5 claims per enrollment, and a rejected claim can be resubmitted.
+**Claim flow state.** One `bot_flows` row per user:
+- Steps: `claim_provider`, `claim_receipt`, `claim_processing`, `claim_confirm`, `claim_reference`, `claim_payer`, `claim_edit_reference`, `claim_edit_amount`. The row expires 30 minutes after the last step.
+- Contents: provider, normalized reference, amount, 4-digit payer hint, the receipt job id and a nonce. No raw text or file is stored.
+- Lifecycle: deleted before the claim is created (so a second Confirm finds nothing), and on cancel or expiry. The 0003 `bot_conversations` table is no longer used and is kept for history.
 
-**Isolation.** Plain text is treated as a conversation answer only in a private chat, from the same user, while their row is unexpired. Group messages, other users and forwarded admin commands are unaffected (`tests/e2e/telegram-first.test.ts`).
+**Buttons and callbacks.** Callback data is untrusted. Only these shapes are accepted, and only from the chat owner in a private chat:
+- `src:<nonce>:(i2|ad)`: the questionnaire answer, single-use and bound to the user.
+- `l:(en|am):(s|b|m)`: the language picker.
+- `n:<action>`: an allowlisted menu action.
+- `f:<nonce>:<action>`: a flow step. Valid only with the current step's nonce, which rotates on every step, and only for an action that step allows.
 
-**Security kept.** Telegram identity binding (`from.id` in a private chat), callback nonce, expiry and replay protection, admin authorization, first-touch attribution, immutable prices and unique payment allocation are unchanged. Approval still requires an admin who has checked merchant evidence; automatic matching stays off.
+Menu and language buttons on messages older than 7 days are refused. Nothing in callback data is executed.
 
-## Receipt files in Telegram (WO-057)
+**Security kept.** Telegram identity binding, first-touch attribution, immutable prices, unique payment allocation, admin review and the payment-policy gate are unchanged. A language change touches only `participants.language`.
 
-**Decision for the MVP: the bot does not read receipt files.** A photo or document is answered with "I cannot read screenshots or PDFs sent here, and I do not download them. Please type the reference instead (send /pay to start)." `getFile` is never called. Typed reference entry is the supported path.
+## Retired website (WO-070)
 
-Why native attachment recognition is not in the MVP:
-
-| Concern | Finding |
-|---|---|
-| Browser code does not transfer | The website's OCR, PDF and QR reading runs in the customer's browser (tesseract.js, pdf.js, jsQR; ~8 MB of assets). In Telegram there is no customer browser; the file would have to be downloaded and processed on our side. |
-| Cloudflare Worker limits | Workers have tight CPU-time and memory limits (128 MB). Wasm Tesseract on a full-size screenshot needs seconds of CPU and large memory; it is not a reliable fit, and PDF rendering adds more. |
-| Privacy | Downloading the file means receipt contents (names, account fragments, balances) reach our infrastructure. Today they never do. It would need a consent text, a retention rule (process in memory, store nothing) and an update to the privacy notice. |
-| Third parties | Sending receipts to an external OCR or AI service is not allowed. |
-| Proof value | Even perfect recognition would not prove payment: approval still needs merchant evidence. Recognition only saves typing. |
-
-Compliant options if the owner wants it later:
-1. **Telegram Mini App** (a web page opened inside Telegram) reusing the website's browser-local reader. Keeps files on the device. Needs a public https host for the page, which is a release decision.
-2. **Server-side OCR** on separate compute that allows longer CPU (for example a container or a small VM running Tesseract), with in-memory processing and no storage. Adds hosting cost and a privacy review.
-3. **QR-only reading** (smaller, cheaper) on the server for CBE receipts whose QR carries the FT reference. Still requires downloading the file.
-
-Until one is approved, manual entry stays the MVP path (MC-TG-003).
+`/api/*` and `/` return 404 unless `ENROLLMENT_WEBSITE_ENABLED=true`, or the local demo flag `WEBSITE_DEMO` is set.
+- The code stays in `apps/worker/src/enrollment/` and `apps/worker/public/` for possible later reuse.
+- `npm run dev:demo` still shows it locally.
+- `/brand/*` and `/favicon.png` stay served (the dashboard uses them).
+- The dashboard, its auth, the reporting routes, the device API and the shared enrollment/claim services are untouched.
+- The bot never links to the website.
+- The browser-side receipt reader (`apps/worker/public/receipt.js`) is kept. The server-side reader reuses the same extractor (`extractReceiptDetails` in `packages/domain`).
 
 ## Payment-policy gate
 
-The bot collects only a reference to a payment the customer made outside Telegram, for a payment architecture that is still an open release gate (payment architecture under Telegram's rules). No payment is collected in Telegram, `PAYMENT_FLOW_ENABLED` stays off in production configuration, and nothing here is a workaround for Telegram's payment requirements.
+The bot records a reference to a payment made outside Telegram. The payment architecture under Telegram's rules is still an open release gate:
+- No payment is collected in Telegram.
+- `PAYMENT_FLOW_ENABLED` stays off in production configuration.
+- Nothing here works around Telegram's payment requirements.
 
 ## Tests
 
-- `tests/e2e/telegram-first.test.ts`: three bot-only journeys to admission and analytics; attachments never downloaded; bad input, `/cancel`, open claim, rejected-claim resubmission; 30-minute expiry and isolation from other users and groups; enrollment closed.
-- `tests/e2e/attribution.test.ts`: the two-button question and callback security.
-- `tests/e2e/telegram-bot.test.ts`: command wording and admin authorization.
-- `scripts/smoke-local.mjs`: a Telegram-first block against real `wrangler dev` + local D1 (Influencer 2 answer → `/register` → `/pay` → telebirr → reference → 4821; checks price, basis and amount 300000).
+- `tests/e2e/telegram-native.test.ts` (25): bilingual welcome, saved language across restarts, `/language` and menu change, invalid/expired/foreign/group language presses, affiliate persistence across language changes, no early price, catalogue coverage (placeholders, Amharic, buttons), native receipts end to end (screenshot, PDF, telebirr, correction, conflict, manual, unsupported, processor down, timeout, duplicates, rate limit, wrong state, cancel during processing, language change mid-flow, notice language at delivery), processor route auth and strict schema, stored-field minimisation and retention, token/URL non-disclosure, mock-route gating, website off by default.
+- `tests/e2e/telegram-first.test.ts` (5): three bot-only journeys to admission and analytics, conversation safety.
+- `tests/integration/receipt-reader.test.ts` (8) and `receipt-processor.test.ts` (2): reader and processor service.
+- `scripts/smoke-local.mjs`: language picker, saved language, bot-only enrollment, receipt routes, on real `wrangler dev` + local D1.

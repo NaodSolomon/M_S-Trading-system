@@ -1,0 +1,115 @@
+{
+  "when": "2026-12-13T05:10:56.617Z",
+  "machine": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalRamMb": 16088,
+    "node": "v22.19.0"
+  },
+  "runs": 5,
+  "startupMs": 1127,
+  "restartMs": 1052,
+  "burst5Ms": 5210,
+  "timeout": {
+    "result": {
+      "ok": false,
+      "error": "timeout"
+    },
+    "ms": 408
+  },
+  "rssBeforeMb": 114,
+  "peakRssMb": 276,
+  "rows": [
+    {
+      "name": "image PNG (CBE, with QR)",
+      "kb": 89,
+      "medianMs": 821,
+      "maxMs": 837,
+      "cpuMedianMs": 890,
+      "outcome": "ok (8 fields)",
+      "timings": {
+        "decode": 3,
+        "qr": 90,
+        "ocr": 689,
+        "total": 782
+      }
+    },
+    {
+      "name": "image JPEG (telebirr)",
+      "kb": 43,
+      "medianMs": 642,
+      "maxMs": 655,
+      "cpuMedianMs": 687,
+      "outcome": "ok (5 fields)",
+      "timings": {
+        "decode": 4,
+        "qr": 109,
+        "ocr": 529,
+        "total": 642
+      }
+    },
+    {
+      "name": "compressed photo (45%)",
+      "kb": 15,
+      "medianMs": 691,
+      "maxMs": 771,
+      "cpuMedianMs": 749,
+      "outcome": "ok (5 fields)",
+      "timings": {
+        "decode": 1,
+        "qr": 132,
+        "ocr": 638,
+        "total": 771
+      }
+    },
+    {
+      "name": "rotated photo (90°)",
+      "kb": 98,
+      "medianMs": 2876,
+      "maxMs": 3036,
+      "cpuMedianMs": 2923,
+      "outcome": "ok (8 fields)",
+      "timings": {
+        "decode": 5,
+        "qr": 98,
+        "ocr": 2809,
+        "total": 2912
+      }
+    },
+    {
+      "name": "PDF text layer + QR",
+      "kb": 21,
+      "medianMs": 314,
+      "maxMs": 472,
+      "cpuMedianMs": 469,
+      "outcome": "ok (8 fields)",
+      "timings": {
+        "pdfText": 17,
+        "render": 269,
+        "total": 287
+      }
+    },
+    {
+      "name": "PDF scanned (OCR)",
+      "kb": 44,
+      "medianMs": 724,
+      "maxMs": 777,
+      "cpuMedianMs": 734,
+      "outcome": "ok (5 fields)",
+      "timings": {
+        "pdfText": 2,
+        "render": 711,
+        "total": 714
+      }
+    },
+    {
+      "name": "PDF encrypted (refused)",
+      "kb": 21,
+      "medianMs": 1,
+      "maxMs": 2,
+      "cpuMedianMs": 0,
+      "outcome": "encrypted",
+      "timings": null
+    }
+  ]
+}

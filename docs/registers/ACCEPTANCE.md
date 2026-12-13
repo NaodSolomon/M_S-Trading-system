@@ -98,6 +98,45 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-005B (2026-12-13, synthetic; mock Telegram, generated receipts)
+
+Nothing live was run: no Telegram message, no email, no phone, no real receipt. No Android source changed, so no APK was rebuilt and the Kotlin tests were not rerun (AND-R11 stands). The approved Android and email designs were not touched. TGF-02 (attachments never downloaded) is **superseded** by RX-01..RX-10: files are now read by the receipt processor.
+
+| ID | Check | Result | Source |
+|---|---|---|---|
+| L10N-01 | First contact: bilingual welcome W00 exactly, two equal buttons, no price/question/discount, no auto-selected language | PASS (mock) | `telegram-native.test.ts`, `telegram-bot.test.ts`; `transcript-en.md` |
+| L10N-02 | English and Amharic selection; saved language survives a Worker restart; returning user not asked again | PASS (mock) | `telegram-native.test.ts`; smoke "language saved (am)" |
+| L10N-03 | `/language` and menu **Change Language**: confirmation W01 + same step; invalid, 8-day-old, foreign-user and group presses change nothing; replay idempotent | PASS (mock) | `telegram-native.test.ts` |
+| L10N-04 | Language change keeps attribution, affiliate, price, enrollment, claim, pending receipt job; notices rendered in the language saved at delivery | PASS (mock) | `telegram-native.test.ts` |
+| L10N-05 | Every message in both languages with identical placeholders; renders without `{…}`; Amharic text is Ethiopic; Amharic button labels have no English in parentheses; variables HTML-escaped | PASS (63 messages, 25 buttons) | `telegram-native.test.ts` |
+| L10N-06 | All 58 M-/N-series IDs in both specifications mapped (M24–M29 admin, English by design) | PASS (scripted comparison) | `docs/localization/localization-coverage-report.md` |
+| L10N-07 | Amharic rendering on a real phone | NOT RUN (live L3) | — |
+| PRC-02 | No price or discount before the source is known (EN/AM); affiliate entry shows only 3,000; Influencer 2 3,000; M_S Trading 3,300 | PASS (mock) | `telegram-native.test.ts`; `affiliate-and-questionnaire.md` |
+| ATT-13 | Valid link recorded before the language step and unchanged through language changes; invalid link gives the two-option question and no discount | PASS (mock) | same |
+| NAV-01 | Button-driven journey from start to claim without typing a command; commands kept as shortcuts; old/foreign flow buttons refused (rotating nonce) | PASS (mock) | `telegram-first.test.ts`, `telegram-native.test.ts` |
+| RX-01 | Photo (PNG/JPEG/WebP) → processor → details → Confirm → canonical claim at the fee; not "verified"; enrollment stays unpaid | PASS (mock + real reader) | `telegram-native.test.ts` |
+| RX-02 | PDF with text layer + QR; scanned PDF via OCR | PASS (synthetic) | `receipt-reader.test.ts`, `telegram-native.test.ts` |
+| RX-03 | QR decoding; OCR/QR disagreement → conflict → another receipt or manual entry; 0/O, 1/I misreads not a conflict | PASS (synthetic) | same |
+| RX-04 | Correction: Edit Details → reference / amount; amount ≠ fee → mismatch, nothing submitted; payer digits asked when absent | PASS (mock) | `telegram-native.test.ts` |
+| RX-05 | Unsupported type, oversized, bad signature, malformed, encrypted, >10-page PDF, decompression-bomb header → refusal with guidance | PASS | `receipt-reader.test.ts`, `telegram-native.test.ts` |
+| RX-06 | Processor down → nothing queued, manual offered; job not picked up in 3 min → timeout notice; job-time limit → `timeout`, processor keeps working (MC-REC-001 regression) | PASS | same |
+| RX-07 | Duplicates (same file while reading / after), one open job per user, 10 per day | PASS (mock) | `telegram-native.test.ts` |
+| RX-08 | Wrong state (not registered, no flow, provider not chosen); cancel during processing → result 409, no message | PASS (mock) | same |
+| RX-09 | Processor routes: 404 without token, 401 wrong token, strict result schema (extra field, fractional amount, unknown error → 400), file only while leased | PASS | `telegram-native.test.ts`, smoke |
+| RX-10 | Privacy: only permitted fields stored, no file bytes, deletion after 7 days; token and Telegram file URL never in customer messages or lease responses; processor logs carry no token, reference or amount | PASS | `telegram-native.test.ts`, `receipt-processor.test.ts` |
+| RX-11 | Real processor service: lease → download → read → post, `--once`, single instance, gives up on 401, refuses plain http to a remote host and short tokens | PASS | `receipt-processor.test.ts`; manual second-instance check |
+| RX-12 | End to end on real `wrangler dev` (8796, fresh DB) with the processor: EN screenshot 3.1 s and AM PDF 1.1 s from sending to details; claims created | PASS (synthetic) | `workerd-receipt-demo-en-screenshot.txt`, `-am-pdf.txt` |
+| RX-13 | Benchmark (synthetic): 0.3–0.9 s per receipt, 2.9 s rotated, peak RSS ≈ 280 MB | MEASURED | `receipt-benchmark.json` |
+| RX-14 | Accuracy on genuine CBE / telebirr receipts | NOT RUN (no authorized genuine files; MC-REC-003) | — |
+| RX-15 | Live Telegram file download (`getFile` against the real API) | NOT RUN (live testing not authorized) | — |
+| WEB-05 | Customer website off by default (`/`, `/api/*` 404); dashboard and brand assets served; full enrollment without any website route | PASS | `telegram-native.test.ts`; smoke "customer website off by default" |
+| MOCK-01 | Mock file/call routes only with mock mode + `ENVIRONMENT=local` + loopback + webhook secret | PASS | `telegram-native.test.ts` |
+| MIG-01 | Migration 0004 on a fresh database and on a copy of the owner's 8787 database: tables added; 24 participants / 24 enrollments / 23 claims / 58 credits / 14 allocations / 148 audit rows identical before and after; languages NULL (picker at next contact) | PASS (copy only; the real 8787 database is not migrated) | report §Migrations |
+| SMOKE-06 | Updated smoke on a fresh isolated Worker (8796) | PASS 31/31 | `smoke-isolated-8796.txt` |
+| SMOKE-02 | Smoke against the owner's 8787 Worker | NOT RUN (8787 not running; MC-REPORT-001 open) | — |
+| VER-02 | `npm run verify` (secrets, lint, typecheck, 208 tests, build) | PASS (run 1); full test runs: 2 of 4 passed 208/208, 2 failed only on the bridge timeout (MC-TEST-001) | `verify-run1.txt`, `vitest-run2.txt`, `vitest-run3.txt` |
+| TG-L1…L36 | Controlled live scenarios (rewritten for 005B) | NOT RUN (not authorized; second participant missing) | `docs/runbooks/telegram-local-testing.md` |
+
 ## MC-INTEGRATION-005A (2026-12-12, synthetic; mock Telegram and email)
 
 Owner approvals recorded (appearance only, not runtime behaviour): **Android receiver visuals on the emulator** (MC-BUG-002) and **influencer email design**. Neither component's design was changed in 005A; no Android source changed, so no APK was rebuilt and the Kotlin tests were not rerun (AND-R11 stands: 14/14 on 2026-12-12 in 004).
