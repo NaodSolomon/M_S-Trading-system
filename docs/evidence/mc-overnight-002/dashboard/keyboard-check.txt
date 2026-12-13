@@ -1,0 +1,18 @@
+Overview [solid 2px]
+Marketing [solid 2px]
+Enrollment funnel [solid 2px]
+Financial [solid 2px]
+Operations [solid 2px]
+Influencer reports [solid 2px]
+Sign out [solid 2px]
+TodayYesterdayLast 7 d [solid 2px]
+All sourcesInfluencer  [solid 2px]
+All providersCBETelebi [solid 2px]
+Apply filters [solid 2px]
+Export CSV [solid 2px]
+M_S TradingMasterclass [none 3px]
+Overview [solid 2px]
+Marketing [solid 2px]
+Enrollment funnel [solid 2px]
+after Enter on Financial: title=Financial, aria-current=page
+charts with table view: 6/6

@@ -347,6 +347,12 @@ describe('daily Influencer 1 report', () => {
     const ops = JSON.parse((await req('/dashboard/api/operations', h)).text);
     expect(ops.email).toMatchObject({ mode: 'mock', recipientConfigured: true, lastRealDelivery: null, needsAttention: 0 });
     expect(ops.pendingJoinRequests).toBeNull();
+    // Receipt reader: never polled here, so it must not be shown as up.
+    expect(ops.receipts).toMatchObject({ processorLastPollAt: null, processorRecent: false, staleMinutes: 2, waiting: 0 });
+    await env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('receipt_processor_seen_at', ?)`).bind(new Date(clock.now() - 60_000).toISOString()).run();
+    expect(JSON.parse((await req('/dashboard/api/operations', h)).text).receipts.processorRecent).toBe(true);
+    await env.DB.prepare(`UPDATE settings SET value = ? WHERE key = 'receipt_processor_seen_at'`).bind(new Date(clock.now() - 3 * 60_000).toISOString()).run();
+    expect(JSON.parse((await req('/dashboard/api/operations', h)).text).receipts.processorRecent).toBe(false);
     const preview = await req(`/dashboard/api/reports/${reports[0].id}/preview`, h);
     expect(preview.headers.get('content-security-policy')).toMatch(/sandbox/);
     expect(preview.text).toContain('Daily report for Creator One (SYNTHETIC)');

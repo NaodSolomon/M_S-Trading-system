@@ -1,107 +1,188 @@
 // Dashboard shell + script. No framework, no external requests; all text is set with textContent.
-// Charts: single-series bars in one accessible hue (#1f6f54, ~6:1 on white), hover via <title>, and a table
-// view under every chart. The logo is the supplied (watermarked) asset: private local development only.
+// Charts: one series per chart in one accessible hue (emerald #0f7b5a, ~5.4:1 on white), labels in text ink,
+// native hover titles, and a table view under every chart. Provisional palette (navy/charcoal/emerald/amber/red):
+// not the client's final brand. The logo is the supplied (watermarked) asset: private local development only.
 
 export const DASHBOARD_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>M_S Trading · Masterclass analytics</title><link rel="icon" href="/favicon.png">
 <style>
-:root{--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--bg:#f8fafc;--card:#fff;--brand:#0f3d2e;--bar:#1f6f54}
-*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-header{display:flex;align-items:center;gap:.75rem;padding:.75rem 1rem;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
-header img{height:36px;width:auto}header h1{font-size:1.05rem;margin:0;flex:1}header form{margin:0}
-button,select,input{font:inherit;color:inherit}button{background:var(--brand);color:#fff;border:0;border-radius:.4rem;padding:.4rem .8rem;cursor:pointer}
-.secondary{background:#fff;color:var(--brand);border:1px solid var(--brand)}
-nav{display:flex;gap:.25rem;overflow-x:auto;padding:.5rem 1rem;background:var(--card);border-bottom:1px solid var(--line)}
-nav a{padding:.4rem .7rem;border-radius:.4rem;color:var(--muted);text-decoration:none;white-space:nowrap}nav a[aria-current=page]{background:var(--brand);color:#fff}
-.filters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;padding:.75rem 1rem}
-.filters label{display:flex;flex-direction:column;font-size:.8rem;color:var(--muted);gap:.15rem}
-.filters select,.filters input{padding:.35rem .4rem;border:1px solid #cbd5e1;border-radius:.35rem;background:#fff;min-height:2.2rem}
-main{padding:0 1rem 2rem;max-width:1200px}section[hidden]{display:none}
-h2{font-size:1.1rem;margin:1rem 0 .5rem}h3{font-size:.95rem;margin:1.25rem 0 .4rem}
-.note{color:var(--muted);font-size:.85rem;margin:.25rem 0 .75rem}
-.banner{background:#fef3c7;border:1px solid #f59e0b;border-radius:.4rem;padding:.5rem .75rem;margin:.75rem 0;font-size:.9rem}
-.error{background:#fee2e2;border-color:#ef4444}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:.6rem}
-.card{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.65rem .75rem}
-.card .v{font-size:1.45rem;font-weight:650;font-variant-numeric:tabular-nums}.card .k{font-size:.8rem;color:var(--muted)}
-.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:.5rem}
-table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:.45rem .6rem;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}thead th{background:#f1f5f9;font-weight:600}
-.chart{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.5rem;margin:.5rem 0}
-.chart svg{width:100%;max-width:640px;height:auto;display:block}.chart text{font-size:12px;fill:#334155}
-details{margin:.25rem 0 1rem}summary{cursor:pointer;color:var(--brand);font-size:.85rem}
-.pill{display:inline-block;padding:.05rem .45rem;border-radius:1rem;font-size:.78rem;border:1px solid #cbd5e1}
-.ok{border-color:#16a34a;color:#166534}.warn{border-color:#d97706;color:#92400e}.bad{border-color:#dc2626;color:#991b1b}
-#loading{color:var(--muted);padding:.5rem 0}
+:root{--ink:#111827;--ink2:#374151;--muted:#5b6474;--line:#e3e6eb;--bg:#f4f5f7;--card:#fff;--navy:#0f1b2d;--navy2:#1b2a41;--accent:#0f7b5a;--track:#eef1f4;
+--ok:#0f7b5a;--okbg:#e7f5ef;--warn:#9a5b00;--warnbg:#fff4e0;--bad:#b42318;--badbg:#fdecea;--focus:#2563eb;--r:10px}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Ethiopic",sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+button,select,input{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:2.5rem;padding:0 1rem;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:#fff;cursor:pointer;text-decoration:none;font-weight:600;font-size:.9rem;white-space:nowrap}
+.btn.ghost{background:#fff;color:var(--navy);border-color:#c9ced6}.btn:hover{filter:brightness(1.12)}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--navy) 240px,transparent 240px)}
+.side{background:var(--navy);color:#dbe2ec;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:1.25rem .9rem}
+.brand{display:flex;align-items:center;gap:.7rem;padding:0 .4rem 1.25rem;border-bottom:1px solid var(--navy2)}
+.brand img{width:40px;height:40px;object-fit:contain;background:#fff;border-radius:8px;padding:3px}
+.brand b{display:block;color:#fff;font-size:.98rem;letter-spacing:.01em}.brand span{font-size:.75rem;color:#9fb0c6}
+.nav{display:flex;flex-direction:column;gap:2px;margin-top:1rem}
+.nav a{display:flex;align-items:center;gap:.65rem;padding:.6rem .7rem;border-radius:8px;color:#c7d1de;text-decoration:none;font-size:.92rem;white-space:nowrap}
+.nav a:hover{background:var(--navy2);color:#fff}.nav a[aria-current=page]{background:#fff;color:var(--navy);font-weight:600}
+.nav svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:.6rem;font-size:.78rem;color:#9fb0c6}
+.side-foot form{margin:0}.side-foot .btn{width:100%;background:transparent;border-color:#3a4a63;color:#e6ebf2}
+.envchip{display:inline-block;padding:.2rem .55rem;border-radius:999px;font-size:.72rem;font-weight:700;letter-spacing:.04em;background:var(--warnbg);color:var(--warn)}
+.top{position:sticky;top:0;z-index:5;background:rgba(244,245,247,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.top-row{display:flex;align-items:center;gap:1rem;padding:1rem 1.75rem .75rem;flex-wrap:wrap}
+.top h1{font-size:1.35rem;margin:0;letter-spacing:-.01em;flex:1;min-width:12rem}
+#loading{font-size:.82rem;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-end;padding:0 1.75rem 1rem}
+.filters label{display:flex;flex-direction:column;font-size:.75rem;font-weight:600;color:var(--muted);gap:.25rem;text-transform:uppercase;letter-spacing:.04em}
+.filters select,.filters input{min-height:2.5rem;padding:0 .6rem;border:1px solid #c9ced6;border-radius:8px;background:#fff;font-size:.9rem;text-transform:none;letter-spacing:0;color:var(--ink);font-weight:400}
+main{padding:1.5rem 1.75rem 3rem;max-width:1280px}
+.lede{color:var(--muted);font-size:.9rem;margin:0 0 1.25rem;max-width:72ch}
+h2.sec{font-size:.8rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:2rem 0 .75rem;font-weight:700}
+h3{font-size:1rem;margin:0 0 .75rem}
+.banner{display:flex;gap:.6rem;align-items:flex-start;background:var(--warnbg);color:#5c3b00;border:1px solid #f2d39b;border-radius:var(--r);padding:.75rem 1rem;margin:0 0 1.25rem;font-size:.9rem}
+.banner.error{background:var(--badbg);color:#7a1a12;border-color:#f3b8b1}.banner .btn{margin-left:auto}
+.grid{display:grid;gap:.9rem}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.9rem}
+.panel,.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.panel{padding:1.1rem 1.2rem}.kpi{padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.3rem;min-width:0}
+.kpi-label{font-size:.8rem;color:var(--muted);font-weight:600}
+.kpi-value{font-size:1.6rem;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15;overflow-wrap:anywhere}
+.kpi-value>span{white-space:nowrap}.kpi.text .kpi-value{font-size:1.1rem;letter-spacing:0}.kpi-value small{font-size:.55em;font-weight:600;color:var(--muted);margin-left:.25em;letter-spacing:0}
+.kpi-hint{font-size:.78rem;color:var(--muted)}
+.kpi.hero{background:var(--navy);border-color:var(--navy);color:#fff}.kpi.hero .kpi-label,.kpi.hero .kpi-hint,.kpi.hero small{color:#b9c6d8}
+.kpi.hero .kpi-value{font-size:2.1rem}@media (min-width:561px){.kpi.hero{grid-column:span 2}}
+.source{display:flex;flex-direction:column;gap:.85rem}
+.source-head{display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start}
+.source-name{font-weight:700;font-size:1rem}.tag{font-size:.72rem;font-weight:600;color:var(--muted);background:var(--track);border-radius:999px;padding:.15rem .55rem;white-space:nowrap}
+.source dl{display:grid;grid-template-columns:1fr 1fr;gap:.6rem 1rem;margin:0}
+.source dt{font-size:.75rem;color:var(--muted)}.source dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;font-size:1.05rem}
+.source .big{font-size:1.9rem;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:.65rem .8rem;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+thead th{font-size:.78rem;color:var(--muted);font-weight:700;background:#fafbfc}
+caption{text-align:left;padding:.6rem .8rem;font-size:.8rem;color:var(--muted)}
+.bars{display:flex;flex-direction:column;gap:.7rem}
+.bar-row{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,1fr) 8rem;gap:.8rem;align-items:center}
+.bar-label{font-size:.88rem;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-track{height:12px;background:var(--track);border-radius:0 4px 4px 0;overflow:hidden}
+.bar-fill{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0;min-width:0}
+.bar-value{font-size:.88rem;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;min-width:4.5rem}
+.bar-value small{display:block;font-weight:500;color:var(--muted);font-size:.75rem}
+.chart svg{width:100%;height:auto;display:block}.chart text{font-size:12px;fill:#4b5563}
+details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.85rem;font-weight:600;padding:.25rem 0}details .table-wrap{margin-top:.5rem}
+.pill{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .6rem;border-radius:999px;font-size:.78rem;font-weight:600;white-space:nowrap}
+.pill::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:currentColor}
+.ok{background:var(--okbg);color:var(--ok)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}.neutral{background:var(--track);color:var(--ink2)}
+.status{display:flex;flex-direction:column}
+.status-row{display:flex;gap:1rem;align-items:center;justify-content:space-between;padding:.8rem 0;border-bottom:1px solid var(--line)}
+.status-row:last-child{border-bottom:0}.status-row b{display:block;font-size:.92rem}.status-row span.d{font-size:.8rem;color:var(--muted)}
+.empty{padding:2rem 1rem;text-align:center;color:var(--muted);font-size:.9rem}
+.skeleton{height:96px;border-radius:var(--r);background:linear-gradient(90deg,#eceef1,#f6f7f9,#eceef1);background-size:200% 100%}
+.note{color:var(--muted);font-size:.85rem;margin:.75rem 0 0}
+@media (prefers-reduced-motion:no-preference){.skeleton{animation:sh 1.4s linear infinite}}@keyframes sh{to{background-position:-200% 0}}
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}}
+@media (max-width:900px){
+.shell{display:block;background:none}.side{position:sticky;top:0;z-index:10;height:auto;padding:.6rem .75rem 0;flex-direction:column}
+.brand{padding:0 .1rem .6rem;border:0}.brand img{width:34px;height:34px}
+.nav{flex-direction:row;overflow-x:auto;margin:0 -.75rem;padding:0 .75rem .6rem;gap:.25rem;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav a{padding:.5rem .75rem;min-height:2.5rem}.nav svg{display:none}
+.side-foot{position:absolute;top:.7rem;right:.75rem;flex-direction:row;align-items:center;margin:0}.side-foot .meta{display:none}.side-foot .btn{width:auto;min-height:2.25rem;padding:0 .75rem}
+.top{position:static}.top-row{padding:1rem 1rem .5rem}.filters{padding:0 1rem 1rem}main{padding:1rem 1rem 2.5rem}
+.filters label{flex:1 1 9rem;min-width:0}.filters select,.filters input{width:100%;min-width:0}.filters .btn{flex:1 1 8rem}
+}
+@media (max-width:560px){.g2,.g4{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.kpi{padding:.8rem}.kpi-value{font-size:1.3rem}.kpi.hero{grid-column:1/-1}.kpi.hero .kpi-value{font-size:1.8rem}
+.bar-row{grid-template-columns:minmax(0,1fr) 7rem;row-gap:.3rem}.bar-label{grid-column:1/-1}.bar-track{grid-column:1}
+.top h1{font-size:1.15rem}.envchip{display:none}}
 </style></head>
 <body>
-<header><img src="/brand/logo.png" alt="M_S Trading"><h1>Masterclass analytics <span class="note">(read-only)</span></h1>
-<form method="post" action="/dashboard/logout"><button class="secondary" type="submit">Sign out</button></form></header>
-<nav aria-label="Dashboard pages">
-<a href="#overview">Overview</a><a href="#marketing">Marketing</a><a href="#funnel">Funnel</a><a href="#financial">Financial</a><a href="#operations">Operations</a><a href="#reports">Influencer reports</a>
+<div class="shell">
+<aside class="side">
+<div class="brand"><img src="/brand/logo.png" alt="M_S Trading logo"><div><b>M_S Trading</b><span>Masterclass analytics</span></div></div>
+<nav class="nav" aria-label="Dashboard pages">
+<a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</a>
+<a href="#marketing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11v2a2 2 0 0 0 2 2h2l5 4V5L7 9H5a2 2 0 0 0-2 2z"/><path d="M16 8.5a5 5 0 0 1 0 7"/></svg>Marketing</a>
+<a href="#funnel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>Enrollment funnel</a>
+<a href="#financial"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5v5M17 9.5v5"/></svg>Financial</a>
+<a href="#operations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Operations</a>
+<a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Influencer reports</a>
 </nav>
+<div class="side-foot"><span class="meta">Read-only view. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>SYNTHETIC DATA</span>
+<form method="post" action="/dashboard/logout"><button class="btn" type="submit">Sign out</button></form></div>
+</aside>
+<div>
+<div class="top">
+<div class="top-row"><h1 id="title">Overview</h1><span id="loading" role="status" aria-live="polite">Loading…</span></div>
 <div class="filters" role="group" aria-label="Filters">
-<label>Period<select id="range"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="campaign" selected>Entire campaign</option><option value="custom">Custom</option></select></label>
+<label>Period<select id="range"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="campaign" selected>Entire campaign</option><option value="custom">Custom range</option></select></label>
 <label id="fromL" hidden>From<input type="date" id="from"></label><label id="toL" hidden>To<input type="date" id="to"></label>
 <label>Marketing source<select id="source"><option value="">All sources</option></select></label>
 <label>Payment provider<select id="provider"><option value="">All providers</option><option value="cbe">CBE</option><option value="telebirr">Telebirr</option></select></label>
-<button id="apply" type="button">Apply</button><a id="csv" class="secondary" style="padding:.4rem .8rem;border-radius:.4rem;text-decoration:none" href="#">Export CSV</a>
+<button id="apply" class="btn" type="button">Apply filters</button><a id="csv" class="btn ghost" href="#">Export CSV</a>
 </div>
-<main>
-<div id="loading" role="status" aria-live="polite">Loading…</div><div id="msg"></div>
+</div>
+<main id="main">
+<div id="msg"></div>
+<div id="skel" class="kpis" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
 <section id="overview"></section><section id="marketing"></section><section id="funnel"></section>
 <section id="financial"></section><section id="operations"></section><section id="reports"></section>
 </main>
+</div>
+</div>
 <script src="/dashboard/app.js"></script>
 </body></html>`;
 
 export const DASHBOARD_JS = String.raw`(() => {
 'use strict';
 const $ = (id) => document.getElementById(id);
-const el = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') n.className = v; else n.setAttribute(k, v); } for (const k of kids) n.append(k instanceof Node ? k : document.createTextNode(String(k))); return n; };
+const el = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') n.className = v; else n.setAttribute(k, v); } for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k))); return n; };
 const etb = (m) => { const s = m < 0 ? '-' : ''; m = Math.abs(m); return s + Math.trunc(m / 100).toLocaleString('en-US') + '.' + String(m % 100).padStart(2, '0') + ' ETB'; };
+const money = (m) => { const t = etb(m); return el('span', {}, t.slice(0, -4), el('small', {}, 'ETB')); };
 const pct = (v) => v === null || v === undefined ? 'n/a' : v + '%';
 const when = (iso) => iso ? new Date(Date.parse(iso) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' EAT' : 'never';
 const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports'];
+const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports' };
 let labels = {};
 const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
+const METHOD = { influencer1_link: 'Affiliate link', influencer2: 'Self-reported', client_ads: 'Self-reported' };
 
-function card(k, v, hint) { return el('div', { class: 'card' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, k), ...(hint ? [el('div', { class: 'note' }, hint)] : [])); }
-function table(cols, rows) {
-  return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...cols.map((c) => el('th', { class: c.n ? 'n' : '', scope: 'col' }, c.h)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...cols.map((c) => el('td', { class: c.n ? 'n' : '' }, c.f(r))))))));
+function kpi(k, v, hint, cls) { return el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('div', { class: 'kpi-label' }, k), el('div', { class: 'kpi-value' }, v), hint ? el('div', { class: 'kpi-hint' }, hint) : null); }
+const sec = (t) => el('h2', { class: 'sec' }, t);
+function table(cols, rows, caption) {
+  return el('div', { class: 'table-wrap' }, el('table', {}, caption ? el('caption', {}, caption) : null, el('thead', {}, el('tr', {}, ...cols.map((c) => el('th', { class: c.n ? 'n' : '', scope: 'col' }, c.h)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...cols.map((c) => el('td', { class: c.n ? 'n' : '' }, c.f(r))))))));
+}
+// Horizontal bars, one series, zero baseline. Value text in ink; the bar carries no meaning beyond length.
+function hbars(title, rows, fmt) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  const list = el('div', { class: 'bars', role: 'img', 'aria-label': title + ': ' + rows.map((r) => r.label + ' ' + fmt(r.value)).join('; ') }, ...rows.map((r) => {
+    const fill = el('span', { class: 'bar-fill' }); fill.style.width = (r.value > 0 ? Math.max(1, 100 * r.value / max) : 0) + '%';
+    return el('div', { class: 'bar-row', title: r.label + ': ' + fmt(r.value) + (r.sub ? ' (' + r.sub + ')' : '') }, el('span', { class: 'bar-label' }, r.label), el('span', { class: 'bar-track' }, fill), el('span', { class: 'bar-value' }, fmt(r.value), r.sub ? el('small', {}, r.sub) : null));
+  }));
+  return el('div', { class: 'panel' }, el('h3', {}, title), list, el('details', {}, el('summary', {}, 'Table view'), table([{ h: 'Item', f: (r) => r.label }, { h: 'Value', n: 1, f: (r) => fmt(r.value) }], rows)));
 }
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
-// Charts are drawn at the on-screen width so 12px text stays 12px on phones and desktops alike.
-const chartWidth = () => Math.min(640, Math.max(300, document.documentElement.clientWidth - 52));
-// Horizontal bars, one series. Bars start at zero; value labels in text ink, not the bar colour.
-function hbars(title, rows, fmt) {
-  const max = Math.max(1, ...rows.map((r) => r.value)); const W = chartWidth(), L = Math.round(Math.min(210, W * 0.45)), R = Math.round(Math.min(110, W * 0.25)), H = 26, h = rows.length * H + 8, chars = Math.floor((L - 8) / 6.6);
-  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + h, role: 'img', 'aria-label': title });
-  rows.forEach((r, i) => {
-    const y = 4 + i * H, w = Math.max(r.value > 0 ? 3 : 0, (W - L - R) * r.value / max);
-    s.append(svg('text', { x: L - 8, y: y + 16, 'text-anchor': 'end' }, r.label.length > chars ? r.label.slice(0, chars - 1) + '…' : r.label));
-    const bar = svg('rect', { x: L, y: y + 4, width: w, height: H - 10, rx: 4, fill: '#1f6f54' });
-    bar.append(svg('title', {}, r.label + ': ' + fmt(r.value)));
-    s.append(bar, svg('text', { x: L + w + 6, y: y + 16 }, fmt(r.value)));
-  });
-  return el('div', {}, el('h3', {}, title), el('div', { class: 'chart' }, s), el('details', {}, el('summary', {}, 'Table view'), table([{ h: 'Item', f: (r) => r.label }, { h: 'Value', n: 1, f: (r) => fmt(r.value) }], rows)));
-}
+// Drawn at the panel's on-screen width so 12px text stays 12px on phones and desktops alike.
+const chartWidth = () => Math.max(260, Math.min(1180, $('main').clientWidth - 60));
 // Daily columns, one series, zero baseline, sparse date labels.
 function columns(title, series, key, fmt) {
-  const max = Math.max(1, ...series.map((d) => d[key])); const W = chartWidth(), H = 160, B = 24, T = 14, n = Math.max(series.length, 1), bw = (W - 20) / n, step = Math.max(1, Math.ceil(40 / bw), Math.ceil(series.length / 8));
-  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + (H + B), role: 'img', 'aria-label': title });
-  s.append(svg('line', { x1: 10, x2: W - 10, y1: H, y2: H, stroke: '#cbd5e1' }));
+  const box = el('div', { class: 'panel' }, el('h3', {}, title));
+  if (!series.some((d) => d[key] > 0)) { box.append(el('p', { class: 'empty' }, 'Nothing recorded in this period.')); return box; }
+  const max = Math.max(1, ...series.map((d) => d[key])); const W = chartWidth(), H = 170, B = 24, T = 18, n = Math.max(series.length, 1), bw = (W - 20) / n, step = Math.max(1, Math.ceil(44 / bw), Math.ceil(series.length / 10));
+  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + (H + B), role: 'img', 'aria-label': title + ', highest day ' + fmt(max) });
+  s.append(svg('line', { x1: 10, x2: W - 10, y1: H, y2: H, stroke: '#d5d9df' }), svg('text', { x: 10, y: 12 }, 'max ' + fmt(max)));
   series.forEach((d, i) => {
-    const h = (H - T) * d[key] / max, x = 10 + i * bw;
-    const bar = svg('rect', { x: x + bw * 0.15, y: H - h, width: Math.max(1, bw * 0.7), height: h, rx: Math.min(4, bw * 0.3), fill: '#1f6f54' });
+    const h = (H - T) * d[key] / max, x = 10 + i * bw, w = Math.max(1, Math.min(28, bw * 0.62));
+    const bar = svg('rect', { x: x + (bw - w) / 2, y: H - h, width: w, height: h, rx: Math.min(4, w / 2), fill: '#0f7b5a' });
     bar.append(svg('title', {}, d.date + ': ' + fmt(d[key])));
     s.append(bar);
-    if ((series.length - 1 - i) % step === 0) s.append(svg('text', { x: x + bw / 2, y: H + 16, 'text-anchor': 'middle' }, d.date.slice(5)));
+    if ((series.length - 1 - i) % step === 0) s.append(svg('text', { x: x + bw / 2, y: H + 17, 'text-anchor': 'middle' }, d.date.slice(5)));
   });
-  return el('div', {}, el('h3', {}, title), el('div', { class: 'chart' }, s), el('details', {}, el('summary', {}, 'Table view'), table([{ h: 'Date (Addis Ababa)', f: (d) => d.date }, { h: 'Value', n: 1, f: (d) => fmt(d[key]) }], series)));
+  box.append(el('div', { class: 'chart' }, s), el('details', {}, el('summary', {}, 'Table view'), table([{ h: 'Date (Addis Ababa)', f: (d) => d.date }, { h: 'Value', n: 1, f: (d) => fmt(d[key]) }], series)));
+  return box;
 }
+const pill = (text, cls) => el('span', { class: 'pill ' + cls }, text);
 
 function params() {
   const p = new URLSearchParams({ range: $('range').value });
@@ -116,78 +197,108 @@ async function get(path) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ('HTTP ' + r.status));
   return r.json();
 }
+const scope = (a) => a.range.startDate + ' to ' + a.range.endDateInclusive + ' (Addis Ababa)';
 
 function renderOverview(a) {
-  const x = a.activity, c = a.current, sec = $('overview'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Executive overview'), el('p', { class: 'note' }, a.campaign.name + ' · ' + a.range.startDate + ' to ' + a.range.endDateInclusive + ' (Addis Ababa). Counts are events in the period unless marked "now".'));
-  if (c.syntheticVerifiedPayments > 0) sec.append(el('div', { class: 'banner' }, 'This database contains SYNTHETIC test payments (' + c.syntheticVerifiedPayments + '). Figures are not real revenue.'));
-  sec.append(el('div', { class: 'cards' },
-    card('Unique bot users (to period end)', c.totalUsers), card('New bot users', x.newUsers), card('New users not yet attributed', x.newUsersPending, 'bot started, question not answered'), card('Registrations started', x.registrationStarted), card('Registrations completed', x.registrationCompleted),
-    card('Payment claims submitted', x.claimsSubmitted), card('Verified payments', x.verifiedPayments), card('Pending payments (now)', c.pendingClaims, etb(c.pendingValueMinor) + ' not yet revenue'), card('Rejected payment claims', x.rejectedClaims),
-    card('Community admissions', x.admissions), card('Verified enrollment revenue', etb(x.verifiedRevenueMinor)), card('Cohort conversion', pct(a.cohort.paymentRate), 'paid ÷ users first seen in period'), card('Discounts granted', etb(x.discountMinor))));
+  const x = a.activity, c = a.current, s = $('overview'); s.replaceChildren();
+  s.append(el('p', { class: 'lede' }, a.campaign.name + ' · ' + scope(a) + '. Counts are events in the period unless marked "now".'));
+  if (c.syntheticVerifiedPayments > 0) s.append(el('div', { class: 'banner', role: 'note' }, 'Demonstration data: this database contains ' + c.syntheticVerifiedPayments + ' SYNTHETIC test payments. These figures are not real revenue.'));
+  s.append(el('div', { class: 'kpis' },
+    kpi('Verified enrollment revenue', money(x.verifiedRevenueMinor), x.verifiedPayments + ' verified payments', 'hero'),
+    kpi('Pending payments (now)', c.pendingClaims, etb(c.pendingValueMinor) + ' awaiting verification, not revenue'),
+    kpi('Cohort conversion', pct(a.cohort.paymentRate), 'paid ÷ users first seen in the period'),
+    kpi('Community admissions', x.admissions)));
+  s.append(sec('Audience'), el('div', { class: 'kpis' },
+    kpi('Unique bot users', c.totalUsers, 'all time, to the end of the period'), kpi('New bot users', x.newUsers), kpi('Not yet attributed', x.newUsersPending, 'started the bot, question not answered')));
+  s.append(sec('Enrollment and payments'), el('div', { class: 'kpis' },
+    kpi('Registrations started', x.registrationStarted), kpi('Registrations completed', x.registrationCompleted), kpi('Payment claims submitted', x.claimsSubmitted),
+    kpi('Verified payments', x.verifiedPayments), kpi('Rejected payment claims', x.rejectedClaims), kpi('Discounts granted', money(x.discountMinor))));
 }
 function renderMarketing(a) {
-  const sec = $('marketing'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Marketing performance'), el('p', { class: 'note' }, 'Acquisition cohort: users first seen in the period, by first-touch source, and what they have done since. Each user is in exactly one row. Influencer 1 is counted only from their affiliate link. Influencer 2 and M_S Trading are the customer\'s own answer to the bot question (self-reported, not commission evidence).'));
-  const cols = [
-    { h: 'Source', f: (r) => labels[r.category] || r.category }, { h: 'Acquired users', n: 1, f: (r) => r.users }, { h: 'Reg. started', n: 1, f: (r) => r.registrationStarted }, { h: 'Reg. completed', n: 1, f: (r) => r.registrationCompleted },
-    { h: 'Payment claims', n: 1, f: (r) => r.paymentSubmitted }, { h: 'Verified paying', n: 1, f: (r) => r.verified }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.verifiedRevenueMinor) }, { h: 'Discount value', n: 1, f: (r) => etb(r.discountMinor) }, { h: 'Admitted', n: 1, f: (r) => r.admitted }, { h: 'Conversion', n: 1, f: (r) => pct(r.conversion) },
-  ];
+  const s = $('marketing'); s.replaceChildren();
+  s.append(el('p', { class: 'lede' }, 'Acquisition cohort: users first seen ' + scope(a) + ', by first-touch source, and what they have done since. Each user is in exactly one source. Influencer 1 is counted only from their affiliate link. Influencer 2 and M_S Trading are the customer\'s own answer to the bot question (self-reported, not commission evidence).'));
   const rows = a.byCategory.filter((r) => ACTIVE.includes(r.category));
-  sec.append(table(cols, rows));
+  s.append(el('div', { class: 'grid g3' }, ...rows.map((r) => el('div', { class: 'panel source' },
+    el('div', { class: 'source-head' }, el('span', { class: 'source-name' }, (labels[r.category] || r.category).replace(/ \(.*\)$/, '')), el('span', { class: 'tag' }, METHOD[r.category])),
+    el('div', {}, el('div', { class: 'big' }, r.users), el('div', { class: 'kpi-hint' }, 'acquired users')),
+    el('dl', {}, el('div', {}, el('dt', {}, 'Verified paying'), el('dd', {}, r.verified)), el('div', {}, el('dt', {}, 'Conversion'), el('dd', {}, pct(r.conversion))),
+      el('div', {}, el('dt', {}, 'Verified revenue'), el('dd', {}, etb(r.verifiedRevenueMinor))), el('div', {}, el('dt', {}, 'Discounts'), el('dd', {}, etb(r.discountMinor))))))));
+  const cols = [
+    { h: 'Source', f: (r) => labels[r.category] || r.category }, { h: 'Acquired', n: 1, f: (r) => r.users }, { h: 'Reg. started', n: 1, f: (r) => r.registrationStarted }, { h: 'Reg. completed', n: 1, f: (r) => r.registrationCompleted },
+    { h: 'Payment claims', n: 1, f: (r) => r.paymentSubmitted }, { h: 'Verified paying', n: 1, f: (r) => r.verified }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.verifiedRevenueMinor) }, { h: 'Discounts', n: 1, f: (r) => etb(r.discountMinor) }, { h: 'Admitted', n: 1, f: (r) => r.admitted }, { h: 'Conversion', n: 1, f: (r) => pct(r.conversion) },
+  ];
+  s.append(sec('Full breakdown'), table(cols, rows));
   const pending = a.byCategory.find((r) => r.category === 'pending');
-  if (pending) sec.append(el('p', { class: 'note' }, 'Not yet attributed: ' + pending.users + ' users started the bot in the period and have not answered the question yet. They are not counted as M_S Trading and cannot register until they answer.'));
+  if (pending) s.append(el('p', { class: 'note' }, 'Not yet attributed: ' + pending.users + ' users started the bot in the period and have not answered the question. They are not counted as M_S Trading and cannot register until they answer.'));
   const legacy = a.byCategory.filter((r) => r.category.startsWith('legacy') && r.users > 0);
-  if (legacy.length) sec.append(el('h3', {}, 'Legacy records (not active channels)'), el('p', { class: 'note' }, 'Recorded before the current two-answer question. Kept exactly as recorded; never moved into an active source.'), table(cols, legacy));
-  sec.append(hbars('Acquired users by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.users })), String));
-  sec.append(hbars('Verified revenue by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.verifiedRevenueMinor })), etb));
+  if (legacy.length) s.append(sec('Legacy records (not active channels)'), table(cols, legacy, 'Recorded before the current two-answer question. Kept exactly as recorded; never moved into an active source.'));
+  s.append(sec('Comparison'), el('div', { class: 'grid g2' },
+    hbars('Acquired users by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.users })), String),
+    hbars('Verified revenue by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.verifiedRevenueMinor })), etb)));
 }
 const STAGE = { users: 'Bot started', sourceIdentified: 'Marketing source identified', registrationStarted: 'Registration started', registrationCompleted: 'Registration completed', paymentSubmitted: 'Payment submitted', verified: 'Payment verified', invited: 'Invitation issued', admitted: 'Community admitted' };
 function renderFunnel(a) {
-  const sec = $('funnel'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Enrollment funnel'), el('p', { class: 'note' }, 'Users first seen in the period and the furthest stage each has reached so far. A user not at a stage may still progress; this is not confirmed abandonment.'));
-  sec.append(hbars('Users reaching each stage', a.funnel.map((f) => ({ label: STAGE[f.stage], value: f.count })), String));
-  sec.append(table([{ h: 'Stage', f: (f) => STAGE[f.stage] }, { h: 'Users', n: 1, f: (f) => f.count }, { h: 'From previous stage', n: 1, f: (f) => pct(f.fromPrevious) }, { h: 'From bot start', n: 1, f: (f) => pct(f.fromStart) }], a.funnel));
+  const s = $('funnel'); s.replaceChildren();
+  s.append(el('p', { class: 'lede' }, 'Users first seen ' + scope(a) + ' and the furthest stage each has reached so far. A user not at a stage may still progress; this is not confirmed abandonment.'));
+  s.append(hbars('Users reaching each stage', a.funnel.map((f, i) => ({ label: STAGE[f.stage], value: f.count, sub: i ? pct(f.fromPrevious) + ' of previous' : null })), String));
+  s.append(sec('Stage conversion'), table([{ h: 'Stage', f: (f) => STAGE[f.stage] }, { h: 'Users', n: 1, f: (f) => f.count }, { h: 'From previous stage', n: 1, f: (f) => pct(f.fromPrevious) }, { h: 'From bot start', n: 1, f: (f) => pct(f.fromStart) }], a.funnel));
 }
 function renderFinancial(a) {
-  const x = a.activity, c = a.current, sec = $('financial'); sec.replaceChildren();
+  const x = a.activity, c = a.current, s = $('financial'); s.replaceChildren();
   const share = (cat) => (a.byCategory.find((r) => r.category === cat) || { verifiedRevenueMinor: 0 }).verifiedRevenueMinor;
-  sec.append(el('h2', {}, 'Financial'), el('p', { class: 'note' }, 'Verified revenue = enrollment prices of payments matched to the merchant account and approved in the period. Unmatched credits and pending claims are never revenue. Access revocation is not a refund; net revenue subtracts only recorded refunds.'));
-  sec.append(el('div', { class: 'cards' },
-    card('Verified enrollment revenue', etb(x.verifiedRevenueMinor)), card('CBE verified', etb(x.providers.cbe.revenueMinor), x.providers.cbe.count + ' payments'), card('Telebirr verified', etb(x.providers.telebirr.revenueMinor), x.providers.telebirr.count + ' payments'),
-    card('Regular-price enrollments', x.regularEnrollments), card('Discounted enrollments', x.discountedEnrollments), card('Discounts granted', etb(x.discountMinor)),
-    card('Pending payment value (now)', etb(c.pendingValueMinor), c.pendingClaims + ' claims'), card('Refunds recorded', etb(x.refundedMinor), x.refundsRecorded + ' refunds'), card('Net verified revenue', etb(x.netVerifiedRevenueMinor)),
-    card('Reversed after approval (now)', c.reversedAllocatedCredits, 'needs a manual decision')));
-  sec.append(el('h3', {}, 'Revenue by acquisition source (users first seen in the period)'), table([{ h: 'Source', f: (r) => r.l }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.v) }], [
+  s.append(el('p', { class: 'lede' }, 'Verified revenue = enrollment prices of payments matched to the merchant account and approved ' + scope(a) + '. Unmatched credits and pending claims are never revenue. Access revocation is not a refund; net revenue subtracts only recorded refunds.'));
+  s.append(el('div', { class: 'kpis' },
+    kpi('Verified enrollment revenue', money(x.verifiedRevenueMinor), x.verifiedPayments + ' payments', 'hero'), kpi('Net verified revenue', money(x.netVerifiedRevenueMinor), 'after ' + x.refundsRecorded + ' recorded refund' + (x.refundsRecorded === 1 ? '' : 's')),
+    kpi('Pending payment value (now)', money(c.pendingValueMinor), c.pendingClaims + ' claims, not revenue'), kpi('Discounts granted', money(x.discountMinor), x.discountedEnrollments + ' discounted enrollments')));
+  s.append(sec('By provider and price'), el('div', { class: 'grid g2' },
+    hbars('Verified revenue by provider', [{ label: 'CBE', value: x.providers.cbe.revenueMinor, sub: x.providers.cbe.count + ' payments' }, { label: 'Telebirr', value: x.providers.telebirr.revenueMinor, sub: x.providers.telebirr.count + ' payments' }], etb),
+    el('div', { class: 'kpis' }, kpi('Regular-price enrollments', x.regularEnrollments), kpi('Discounted enrollments', x.discountedEnrollments), kpi('Refunds recorded', money(x.refundedMinor), x.refundsRecorded + ' refund' + (x.refundsRecorded === 1 ? '' : 's')), kpi('Reversed after approval (now)', c.reversedAllocatedCredits, 'needs a manual decision'))));
+  s.append(sec('Revenue by acquisition source'), table([{ h: 'Source (users first seen in the period)', f: (r) => r.l }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.v) }], [
     { l: labels.influencer1_link, v: share('influencer1_link') }, { l: labels.influencer2, v: share('influencer2') }, { l: labels.client_ads, v: share('client_ads') }, { l: 'Legacy records', v: a.byCategory.filter((r) => r.category.startsWith('legacy')).reduce((t, r) => t + r.verifiedRevenueMinor, 0) }]));
-  sec.append(columns('Verified revenue per day', a.series, 'revenueMinor', etb), columns('Verified payments per day', a.series, 'verifiedPayments', String));
+  s.append(sec('Daily'), el('div', { class: 'grid' }, columns('Verified revenue per day', a.series, 'revenueMinor', etb), columns('Verified payments per day', a.series, 'verifiedPayments', String)));
 }
-function pill(text, cls) { return el('span', { class: 'pill ' + cls }, text); }
 function renderOperations(o) {
-  const sec = $('operations'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Operational monitoring'), el('p', { class: 'note' }, 'A device shows "recent contact" only if it reached the server in the last ' + o.staleDeviceMinutes + ' minutes. Older contact means its state is unknown, not that no payments arrived.'));
-  sec.append(el('h3', {}, 'Merchant receiver'), o.devices.length ? table([{ h: 'Device', f: (d) => d.label }, { h: 'Contact', f: (d) => pill(d.contact.replace(/_/g, ' '), d.contact === 'recent_contact' ? 'ok' : 'warn') }, { h: 'Last contact', f: (d) => when(d.lastSeenAt) }, { h: 'Last credit', f: (d) => when(d.lastCreditAt) }, { h: 'SMS permission', f: (d) => d.smsPermission === null ? 'unknown' : d.smsPermission ? 'granted' : 'MISSING' }, { h: 'Queue', n: 1, f: (d) => d.queueDepth ?? '-' }], o.devices) : el('p', { class: 'note' }, 'No paired device.'));
-  sec.append(el('div', { class: 'cards' }, card('Last recorded incoming credit', when(o.lastCreditAt)), card('Credits without reference', o.creditsWithoutReference, 'CBE receipt-link SMS awaiting a reviewer'), card('Pending manual reviews', o.pendingReviews), card('Claims awaiting a credit', o.pendingClaims),
-    card('Outstanding invitation deliveries', o.outstandingInvites), card('Pending join requests', o.pendingJoinRequests === null ? 'n/a' : o.pendingJoinRequests, 'decided instantly by the bot'), card('Failed access operations', o.failedAccessOperations)));
+  const s = $('operations'); s.replaceChildren();
+  const recent = o.devices.filter((d) => d.contact === 'recent_contact');
+  const rcp = o.receipts || { processorRecent: false, processorLastPollAt: null, staleMinutes: 2, waiting: 0 };
+  const review = o.pendingReviews + o.creditsWithoutReference;
+  const row = (title, detail, p) => el('div', { class: 'status-row' }, el('div', {}, el('b', {}, title), el('span', { class: 'd' }, detail)), p);
+  s.append(el('p', { class: 'lede' }, 'A device or the receipt reader shows "recent contact" only if it reached the server recently (devices ' + o.staleDeviceMinutes + ' min, reader ' + rcp.staleMinutes + ' min). Older contact means its state is unknown, not that it is down or that nothing arrived.'));
+  s.append(el('div', { class: 'panel status' },
+    row('Merchant receiver', o.devices.length ? recent.length + ' of ' + o.devices.length + ' paired devices in recent contact' : 'No device is paired', !o.devices.length ? pill('Unpaired', 'bad') : recent.length ? pill('Recent contact', 'ok') : pill('No recent contact', 'warn')),
+    row('Receipt reader', 'Last poll ' + when(rcp.processorLastPollAt) + ' · ' + rcp.waiting + ' receipts waiting', rcp.processorRecent ? pill('Recent contact', 'ok') : pill('Not polling', 'warn')),
+    row('Manual review', o.pendingReviews + ' claims to review · ' + o.creditsWithoutReference + ' credits without a reference', review ? pill(review + ' need a reviewer', 'warn') : pill('Clear', 'ok')),
+    row('Community access', o.outstandingInvites + ' invitations queued · ' + o.failedAccessOperations + ' failed operations', o.failedAccessOperations ? pill('Needs attention', 'bad') : pill('Clear', 'ok')),
+    row('Influencer email', o.email.needsAttention + ' reports need attention · ' + o.email.queued + ' queued', o.email.needsAttention ? pill('Needs attention', 'bad') : pill(o.email.mode === 'mock' ? 'Simulated' : o.email.live ? 'Live' : 'Off', o.email.live ? 'ok' : 'neutral'))));
+  s.append(sec('Merchant receiver devices'), o.devices.length ? table([{ h: 'Device', f: (d) => d.label }, { h: 'Contact', f: (d) => pill(d.contact.replace(/_/g, ' '), d.contact === 'recent_contact' ? 'ok' : d.contact === 'revoked' ? 'neutral' : 'warn') }, { h: 'Last contact', f: (d) => when(d.lastSeenAt) }, { h: 'Last credit', f: (d) => when(d.lastCreditAt) }, { h: 'SMS permission', f: (d) => d.smsPermission === null ? 'unknown' : d.smsPermission ? 'granted' : pill('missing', 'bad') }, { h: 'Queue', n: 1, f: (d) => d.queueDepth ?? '-' }, { h: 'App', f: (d) => d.appVersion || '-' }], o.devices) : el('div', { class: 'panel empty' }, 'No paired device. Pair the merchant phone from the bot with /pair.'));
+  s.append(sec('Payments and access'), el('div', { class: 'kpis' }, kpi('Last recorded incoming credit', when(o.lastCreditAt), null, 'text'), kpi('Credits without reference', o.creditsWithoutReference, 'CBE receipt-link SMS awaiting a reviewer'), kpi('Pending manual reviews', o.pendingReviews), kpi('Claims awaiting a credit', o.pendingClaims),
+    kpi('Outstanding invitation deliveries', o.outstandingInvites), kpi('Pending join requests', o.pendingJoinRequests === null ? 'n/a' : o.pendingJoinRequests, 'decided instantly by the bot'), kpi('Failed access operations', o.failedAccessOperations)));
   const e = o.email;
-  sec.append(el('h3', {}, 'Influencer email report'), el('div', { class: 'cards' }, card('Delivery mode', e.mode === 'mock' ? 'SIMULATED (mock)' : e.live ? 'LIVE (Resend)' : e.mode === 'resend' ? 'Live set up but OFF' : 'Disabled'), card('Recipient configured', e.recipientConfigured ? 'yes' : 'no'), card('Last completed period', e.lastCompletedPeriod ? when(e.lastCompletedPeriod).slice(0, 10) : 'none'),
-    card('Last simulated delivery', when(e.lastSimulatedDelivery)), card('Last real delivery', when(e.lastRealDelivery)), card('Reports needing attention', e.needsAttention), card('Queued reports', e.queued)));
-  sec.append(el('h3', {}, 'Safety flags'), el('p', {}, 'Payment flow ', pill(o.flags.paymentFlow ? 'ON' : 'off', o.flags.paymentFlow ? 'warn' : 'ok'), ' · Synthetic events ', pill(o.flags.syntheticEventsAllowed ? 'allowed (test)' : 'refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok'), ' · Auto-match CBE ', pill(o.flags.autoMatch.cbe ? 'on' : 'off', 'ok'), ' Telebirr ', pill(o.flags.autoMatch.telebirr ? 'on' : 'off', 'ok'), ' · Telegram ', pill(o.flags.telegramMode, 'ok')));
-  if (o.missingConfig.length) sec.append(el('div', { class: 'banner' }, 'Missing configuration: ' + o.missingConfig.join(', ')));
+  s.append(sec('Influencer email report'), el('div', { class: 'kpis' }, kpi('Delivery mode', e.mode === 'mock' ? 'Simulated' : e.live ? 'Live (Resend)' : e.mode === 'resend' ? 'Live set up, off' : 'Disabled', e.mode === 'mock' ? 'mock transport: no email is sent' : null), kpi('Recipient configured', e.recipientConfigured ? 'Yes' : 'No'), kpi('Last completed period', e.lastCompletedPeriod ? when(e.lastCompletedPeriod).slice(0, 10) : 'none', null, 'text'),
+    kpi('Last simulated delivery', when(e.lastSimulatedDelivery), null, 'text'), kpi('Last real delivery', when(e.lastRealDelivery), null, 'text'), kpi('Reports needing attention', e.needsAttention), kpi('Queued reports', e.queued)));
+  s.append(sec('Safety flags'), el('div', { class: 'panel status' },
+    row('Payment flow', 'Customers can register and submit payment claims', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
+    row('Synthetic payment events', 'Test SMS from synthetic senders', pill(o.flags.syntheticEventsAllowed ? 'Allowed (test)' : 'Refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok')),
+    row('Automatic matching', 'CBE ' + (o.flags.autoMatch.cbe ? 'on' : 'off') + ' · Telebirr ' + (o.flags.autoMatch.telebirr ? 'on' : 'off'), pill(o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'On' : 'Off', o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'warn' : 'ok')),
+    row('Telegram mode', 'How the bot talks to Telegram', pill(o.flags.telegramMode, 'neutral'))));
+  if (o.missingConfig.length) s.append(el('div', { class: 'banner', role: 'note', style: 'margin-top:1rem' }, 'Missing configuration: ' + o.missingConfig.join(', ')));
 }
 function renderReports(r) {
-  const sec = $('reports'); sec.replaceChildren();
-  sec.append(el('h2', {}, 'Influencer reporting history'), el('p', { class: 'note' }, 'One report per Addis Ababa day, for Influencer 1 only. "simulated" means the mock transport recorded it: no email was sent.'));
-  if (!r.reports.length) { sec.append(el('p', { class: 'note' }, 'No reports generated yet.')); return; }
-  sec.append(table([{ h: 'Report date', f: (x) => x.report_date }, { h: 'Influencer', f: (x) => x.influencer_name }, { h: 'Period', f: (x) => when(x.period_start) + ' → ' + when(x.period_end) }, { h: 'Generated', f: (x) => when(x.generated_at) },
-    { h: 'Delivery', f: (x) => pill(x.status, x.status === 'sent' ? 'ok' : x.status === 'simulated' || x.status === 'pending' || x.status === 'skipped' ? 'warn' : 'bad') }, { h: 'Attempts', n: 1, f: (x) => x.attempts }, { h: 'Last attempt / next', f: (x) => when(x.next_attempt_at) },
-    { h: 'Delivered', f: (x) => x.delivered_at ? when(x.delivered_at) + (x.status === 'simulated' ? ' (simulated)' : '') : '-' }, { h: 'Failure', f: (x) => x.last_error || '-' }, { h: '', f: (x) => el('a', { href: '/dashboard/api/reports/' + encodeURIComponent(x.id) + '/preview', target: '_blank', rel: 'noopener' }, 'Preview') }], r.reports));
+  const s = $('reports'); s.replaceChildren();
+  s.append(el('p', { class: 'lede' }, 'One report per Addis Ababa day, for Influencer 1 only. "Simulated" means the mock transport recorded it: no email was sent.'));
+  if (!r.reports.length) { s.append(el('div', { class: 'panel empty' }, 'No reports generated yet. The first one is created after the first full Addis Ababa day.')); return; }
+  const cls = (st) => st === 'sent' ? 'ok' : st === 'simulated' || st === 'pending' || st === 'skipped' ? 'warn' : 'bad';
+  s.append(table([{ h: 'Report date', f: (x) => x.report_date }, { h: 'Delivery', f: (x) => pill(x.status, cls(x.status)) },
+    { h: 'Delivered', f: (x) => x.delivered_at ? when(x.delivered_at) + (x.status === 'simulated' ? ' (simulated)' : '') : '-' }, { h: 'Attempts', n: 1, f: (x) => x.attempts }, { h: 'Failure', f: (x) => x.last_error || '-' },
+    { h: 'Email', f: (x) => el('a', { href: '/dashboard/api/reports/' + encodeURIComponent(x.id) + '/preview', target: '_blank', rel: 'noopener' }, 'Preview') }, { h: 'Influencer', f: (x) => x.influencer_name },
+    { h: 'Period (Addis Ababa)', f: (x) => when(x.period_start) + ' → ' + when(x.period_end) }, { h: 'Generated', f: (x) => when(x.generated_at) }, { h: 'Last attempt / next', f: (x) => when(x.next_attempt_at) }], r.reports));
 }
 
 function show() {
   const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   for (const p of PAGES) $(p).hidden = p !== page;
-  for (const a of document.querySelectorAll('nav a')) { if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  $('title').textContent = TITLES[page]; document.title = TITLES[page] + ' · M_S Trading analytics';
+  for (const a of document.querySelectorAll('.nav a')) { if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
 }
 async function load() {
   $('loading').textContent = 'Loading…'; $('msg').replaceChildren();
@@ -195,18 +306,20 @@ async function load() {
   try {
     const [a, o, r] = await Promise.all([get('/dashboard/api/analytics?' + params()), get('/dashboard/api/operations'), get('/dashboard/api/reports')]);
     labels = a.labels;
-    if ($('source').options.length === 1) {
-      for (const [k, v] of Object.entries(labels)) $('source').append(el('option', { value: k }, v));
-    }
+    if ($('source').options.length === 1) for (const [k, v] of Object.entries(labels)) $('source').append(el('option', { value: k }, v));
     renderOverview(a); renderMarketing(a); renderFunnel(a); renderFinancial(a); renderOperations(o); renderReports(r);
+    $('env').hidden = !(a.current.syntheticVerifiedPayments > 0 || o.flags.syntheticEventsAllowed);
     $('loading').textContent = 'Updated ' + when(a.generatedAt);
   } catch (e) {
     $('loading').textContent = '';
-    $('msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Could not load the dashboard: ' + e.message + '. Check the filters and try again.'));
-  }
+    const retry = el('button', { class: 'btn ghost', type: 'button' }, 'Try again'); retry.addEventListener('click', load);
+    $('msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, el('span', {}, 'Could not load the dashboard: ' + e.message + '. Check the filters and try again.'), retry));
+  } finally { $('skel').hidden = true; }
 }
 $('range').addEventListener('change', () => { const c = $('range').value === 'custom'; $('fromL').hidden = !c; $('toL').hidden = !c; });
 $('apply').addEventListener('click', load);
-addEventListener('hashchange', show);
+addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
+// Charts are sized in pixels: redraw on a real width change only (phone URL bars resize the height constantly).
+let rw, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; load(); } }, 300); });
 show(); load();
 })();`;

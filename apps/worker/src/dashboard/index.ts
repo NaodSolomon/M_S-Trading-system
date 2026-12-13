@@ -2,7 +2,8 @@
 // (requireViewer); write actions (corrections, resends) exist only as audited admin bot commands.
 import type { Context, Hono } from 'hono';
 import { CATEGORIES, csvCell, resolveRange, type Category, type RangeKey } from '@mc/domain';
-import { audit, clock, config, getCampaign, liveEmailProblems, missingConfig, type Env } from '../core.ts';
+import { audit, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, type Env } from '../core.ts';
+import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
@@ -87,6 +88,11 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       pendingClaims: await one(`SELECT count(*) n FROM payment_claims WHERE status = 'pending'`),
       outstandingInvites: await one(`SELECT count(*) n FROM outbox WHERE kind = 'issue_invite' AND status = 'pending'`),
       failedAccessOperations: await one(`SELECT count(*) n FROM outbox WHERE kind IN ('issue_invite', 'revoke_link') AND status IN ('failed', 'ambiguous')`),
+      // Same staleness rule the bot uses before accepting a receipt; a recent poll is not proof of a healthy reader.
+      receipts: await (async () => {
+        const seen = await getSetting(db, 'receipt_processor_seen_at');
+        return { processorLastPollAt: seen, processorRecent: !!seen && now - Date.parse(seen) < PROCESSOR_STALE_MS, staleMinutes: PROCESSOR_STALE_MS / 60_000, waiting: await one(`SELECT count(*) n FROM receipt_jobs WHERE status IN ('queued', 'processing')`) };
+      })(),
       pendingJoinRequests: null, // not queued: the bot approves or declines each join request when it arrives
       email: {
         mode: cfg.emailMode,

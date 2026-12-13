@@ -15,7 +15,7 @@ export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSideP
 const LEASE_MS = 2 * 60_000;
 const MAX_ATTEMPTS = 2;
 const QUEUE_TIMEOUT_MS = 3 * 60_000; // queued and never picked up: the processor is not running
-const PROCESSOR_STALE_MS = 2 * 60_000; // no lease poll for this long: treat the processor as down
+export const PROCESSOR_STALE_MS = 2 * 60_000; // no lease poll for this long: treat the processor as down
 const RETENTION_MS = 7 * 86400_000;
 const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
