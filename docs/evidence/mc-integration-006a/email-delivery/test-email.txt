@@ -1,0 +1,22 @@
+SYNTHETIC DEMONSTRATION: invented test data, not real customers, payments or influencer results. Sent once for email acceptance testing.
+
+[TEST] M_S Trading — Daily Influencer Performance Report
+Reporting period: 2026-12-13 00:00 to 24:00 (Addis Ababa time)
+
+YOUR AFFILIATE LINK (validated)
+- New users who started the bot: 3
+- Registrations started: 3
+- Registrations completed: 2
+- Verified paying customers: 1
+- Payments awaiting confirmation (at report time): 2
+- Admitted to the community: 1
+- Verified enrollment revenue: 3,000.00 ETB
+- Registration rate (users first seen this day): 66.7%
+- Payment rate (users first seen this day): 33.3%
+Campaign to date:
+- Users to date: 41
+- Verified enrollments to date: 17
+- Verified revenue to date: 51,000.00 ETB
+- Conversion to date (verified ÷ users): 41.5%
+
+Automatic report from M_S Trading. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. No commission is calculated in this report.

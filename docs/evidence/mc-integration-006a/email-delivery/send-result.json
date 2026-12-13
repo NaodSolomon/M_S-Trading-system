@@ -1,0 +1,14 @@
+{
+  "state": "accepted",
+  "id": "01a27197-9c4b-7c78-bef0-77d2fc0a5e19",
+  "httpOutcome": "200 with message id",
+  "attemptedAt": "2026-12-13T22:48:11.093Z",
+  "completedAt": "2026-12-13T22:48:11.892Z",
+  "idempotencyKey": "email-acceptance:r_nc6htts43wks:1",
+  "recipient": "naod.s…@gmail.com",
+  "from": "M_S Trading test <onboarding@resend.dev>",
+  "subject": "[TEST] M_S Trading — Daily Influencer Performance Report",
+  "reportId": "r_nc6htts43wks",
+  "reportDay": "2026-12-13",
+  "retried": false
+}

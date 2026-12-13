@@ -69,8 +69,10 @@ const etb = (minor: number) => `${Math.trunc(minor / 100).toLocaleString('en-US'
 const pct = (v: number | null) => (v === null ? 'n/a' : `${v}%`);
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
-export function renderReportEmail(s: ReportSnapshot) {
-  const subject = `${BRAND} daily report for ${s.influencerName}: ${s.periodStartDate}`;
+/** `test` is only for the one-off acceptance send (scripts/email-live-test.mjs): it replaces the subject and adds a
+ *  SYNTHETIC banner above the approved layout. The scheduled reports never pass it. */
+export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; banner: string }) {
+  const subject = test?.subject ?? `${BRAND} daily report for ${s.influencerName}: ${s.periodStartDate}`;
   const rows = (b: Block): [string, string][] => [
     ['New users who started the bot', String(b.newUsers)],
     ['Registrations started', String(b.registrationStarted)],
@@ -91,6 +93,7 @@ export function renderReportEmail(s: ReportSnapshot) {
   const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
   const disclaimer = `Automatic report from ${BRAND}. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. No commission is calculated in this report.`;
   const text = [
+    ...(test ? [test.banner, ''] : []),
     subject,
     `Reporting period: ${period}`,
     '',
@@ -108,7 +111,7 @@ export function renderReportEmail(s: ReportSnapshot) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
 <body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px"><tr><td style="padding:24px">
-<p style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#0f3d2e;font-weight:700">${BRAND}</p>
+${test ? `<p style="margin:0 0 16px;padding:10px 12px;border-radius:6px;background:#fef3c7;color:#78350f;font-size:13px;font-weight:700">${esc(test.banner)}</p>` : ''}<p style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#0f3d2e;font-weight:700">${BRAND}</p>
 <h1 style="font-size:20px;margin:4px 0 4px;color:#0f172a">Daily report for ${esc(s.influencerName)}</h1>
 <p style="margin:0;font-size:14px;color:#475569">${esc(s.campaignName)} · Reporting period: ${esc(period)}</p>
 ${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaign to date: affiliate link', toDate(s.link.toDate))}
@@ -118,11 +121,10 @@ ${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaig
 
 // ---- Transport ----
 export class EmailError extends Error {
-  constructor(
-    message: string,
-    readonly permanent: boolean,
-  ) {
+  readonly permanent: boolean;
+  constructor(message: string, permanent: boolean) {
     super(message);
+    this.permanent = permanent; // plain field: Node's type stripping (scripts) cannot run parameter properties
   }
 }
 export interface EmailMessage {
@@ -136,7 +138,7 @@ interface Transport {
   name: 'mock' | 'resend';
   /** Status recorded on success: a mock delivery is never 'sent'. */
   okStatus: 'simulated' | 'sent';
-  send(m: EmailMessage): Promise<void>;
+  send(m: EmailMessage): Promise<unknown>;
 }
 /** Local/test transport: records messages in memory, never touches the network. */
 export const mockEmail = {
@@ -150,8 +152,9 @@ export const mockEmail = {
 const RESEND_URL = 'https://api.resend.com/emails';
 const SEND_TIMEOUT_MS = 15_000;
 
-/** Resend HTTPS API (WO-090). Errors are classified, never echoed: no address, key or provider body is kept. */
-async function resendSend(env: Env, m: EmailMessage) {
+/** Resend HTTPS API (WO-090). Errors are classified, never echoed: no address, key or provider body is kept.
+ *  Returns the provider's message id. Exported for the one-off acceptance send only. */
+export async function resendSend(env: Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM'>, m: EmailMessage): Promise<string> {
   let res: Response;
   try {
     res = await fetch(RESEND_URL, {
@@ -167,7 +170,7 @@ async function resendSend(env: Env, m: EmailMessage) {
   }
   if (res.ok) {
     const body = (await res.json().catch(() => null)) as { id?: unknown } | null;
-    if (typeof body?.id === 'string') return;
+    if (typeof body?.id === 'string') return body.id;
     throw new Error('accepted without a message id'); // unknown outcome: 'ambiguous', an admin decides
   }
   if (res.status === 409) throw new Error('idempotency conflict'); // same key in flight or reused: ambiguous
