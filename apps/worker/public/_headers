@@ -1,6 +1,0 @@
-# Cloudflare static-asset headers (assets bypass the Worker, so its security headers do not apply here).
-# The CSP governs the OCR/PDF web workers loaded from /dist/: same-origin scripts, wasm and data only.
-/*
-  X-Content-Type-Options: nosniff
-/dist/*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'

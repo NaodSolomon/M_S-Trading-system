@@ -18,7 +18,7 @@ let db: ReturnType<typeof makeEnv>['db'];
 let reader: Awaited<ReturnType<typeof createReader>>;
 beforeAll(async () => void (reader = await createReader()));
 afterAll(() => reader.close());
-beforeEach(() => ({ env, db } = makeEnv({ INFLUENCER_2_NAME: I2, RECEIPT_PROCESSOR_TOKEN: TOKEN, ENROLLMENT_WEBSITE_ENABLED: undefined })));
+beforeEach(() => ({ env, db } = makeEnv({ INFLUENCER_2_NAME: I2, RECEIPT_PROCESSOR_TOKEN: TOKEN })));
 
 const q = <T = Record<string, unknown>>(sql: string, ...a: (string | number)[]) => db.raw.prepare(sql).get(...a) as T;
 const n = (sql: string, ...a: (string | number)[]) => q<{ n: number }>(`SELECT count(*) n FROM ${sql}`, ...a).n;
@@ -499,9 +499,11 @@ describe('processor routes, privacy and website retirement (WO-070/072/077)', ()
     expect((await put(makeEnv({ ENVIRONMENT: 'local', TELEGRAM_MODE: 'live' }).env, WEBHOOK_SECRET)).status).toBe(404);
   });
 
-  it('the customer website is off by default; the dashboard and brand assets stay', async () => {
-    expect((await app.request('/', {}, env)).status).toBe(404);
-    expect((await call(env, 'POST', '/api/enroll', {})).status).toBe(404);
+  it('the customer website is removed in every environment; the dashboard and brand assets stay (WO-098)', async () => {
+    for (const e of [env, makeEnv({ ENVIRONMENT: 'local' }).env, makeEnv({ ENVIRONMENT: 'production' }).env]) {
+      expect((await app.request('/', {}, e)).headers.get('location')).toBe('/dashboard');
+      for (const [m, p] of [['GET', '/api/config'], ['POST', '/api/enroll'], ['POST', '/api/claims'], ['POST', '/api/demo/login'], ['GET', '/receipt.js'], ['GET', '/dist/receipt-extract.mjs']] as const) expect((await app.request(p, { method: m }, e)).status).toBe(404);
+    }
     expect((await app.request('/dashboard', {}, env)).status).not.toBe(404);
     expect((await app.request('/brand/logo.png', {}, env)).status).toBe(200);
     // A customer can finish registration and a claim without any website route.

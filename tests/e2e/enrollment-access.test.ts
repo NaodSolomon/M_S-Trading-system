@@ -15,7 +15,6 @@ import {
   makeEnv,
   mockTelegram,
   processOutbox,
-  telegramLogin,
   webhook,
 } from '../helpers/env.ts';
 import { approveWithCredit } from '../../apps/worker/src/payments/index.ts';
@@ -94,16 +93,6 @@ describe('referral attribution and identity', () => {
     expect(d.json.priceMinor).toBe(330000);
     expect(d2.json).toMatchObject({ priceMinor: 330000, discounted: false });
     expect(count('enrollments')).toBe(2);
-  });
-
-  it('rejects unknown code, tampered, replayed and expired logins', async () => {
-    expect((await enroll(env, '7000000004', 'NOPE')).json.error).toBe('unknown_referral_code');
-    const login = telegramLogin('7000000005');
-    expect((await call(env, 'POST', '/api/enroll', { telegram: { ...login, id: 7000000006 } })).json.error).toBe('telegram_login_invalid');
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'client_ads' })).status).toBe(200);
-    expect((await call(env, 'POST', '/api/enroll', { telegram: login, source: 'client_ads' })).json.error).toBe('telegram_login_replayed');
-    const old = telegramLogin('7000000007', Math.floor(T0 / 1000) - 3600);
-    expect((await call(env, 'POST', '/api/enroll', { telegram: old })).json.error).toBe('telegram_login_invalid');
   });
 
   it('a cookie only ever reaches its own enrollment', async () => {
@@ -191,7 +180,6 @@ describe('admin authorization, pause and webhook hygiene', () => {
   it('payment flow flag off -> customer endpoints refuse', async () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: undefined }));
     expect((await enroll(env, '7000000070')).status).toBe(503);
-    expect((await call(env, 'GET', '/api/config')).json.enrollmentOpen).toBe(false);
   });
 
   it('webhook requires the secret and processes each update_id once', async () => {

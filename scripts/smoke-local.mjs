@@ -48,7 +48,7 @@ const press = (id, data) => tg({ callback_query: { id: `cb${updateId}`, from: { 
 const sayAs = (id, text) => tg({ message: { text, chat: { id, type: 'private' }, from: { id, first_name: 'Smoke' } } });
 const promptNonce = (id) => d1(`SELECT nonce FROM bot_prompts WHERE telegram_user_id = '${id}'`)[0]?.nonce;
 
-/** Bot-only enrollment (the customer website is retired, WO-070): start, English, source (unless a link), register, typed CBE claim. */
+/** Bot-only enrollment (the customer website was removed, WO-098): start, English, source (unless a link), register, typed CBE claim. */
 async function enrollAndClaim(id, reference, ref) {
   await sayAs(id, ref ? `/start ref_${ref}` : '/start');
   await press(id, 'l:en:s');
@@ -73,9 +73,8 @@ const run = Date.now().toString(36).toUpperCase();
 const startedAt = new Date().toISOString();
 
 check('health', (await req('GET', '/health')).json?.ok === true);
-// The customer website is retired (WO-070): off unless ENROLLMENT_WEBSITE_ENABLED (or the demo flag) is set.
-if (process.argv.includes('--demo')) check('demo website still served', (await fetch(BASE + '/')).status === 200);
-else check('customer website off by default', (await fetch(BASE + '/')).status === 404 && (await req('GET', '/api/config')).status === 404);
+// The customer website was removed (WO-098) in every environment, the demo included: the root only redirects to the dashboard.
+check('customer website removed', (await fetch(BASE + '/', { redirect: 'manual' })).headers.get('location') === '/dashboard' && (await req('GET', '/api/config')).status === 404);
 
 const A = await enrollAndClaim(7300000000 + (Date.now() % 1000000), `FTA${run}`, 'CREATOR');
 check('referral enrollment priced 300000', A.e.json?.priceMinor === 300000);

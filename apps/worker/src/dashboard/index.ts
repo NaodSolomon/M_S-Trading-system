@@ -8,6 +8,11 @@ import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE } from './page.ts';
+import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
+
+const png = (b64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+const LOGO = png(LOGO_PNG_B64);
+const FAVICON = png(FAVICON_PNG_B64);
 
 const STALE_DEVICE_MS = 30 * 60_000; // same threshold as the admin /devices command
 const RANGES: RangeKey[] = ['today', 'yesterday', '7d', '30d', 'campaign', 'custom'];
@@ -48,6 +53,11 @@ async function query(c: C) {
 }
 
 export function mountDashboard(app: Hono<{ Bindings: Env }>) {
+  // The customer website was removed (WO-098). The root only points to the dashboard, which demands sign-in.
+  app.get('/', (c) => c.redirect('/dashboard', 302));
+  const image = (bytes: Uint8Array<ArrayBuffer>) => () => new Response(bytes, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
+  app.get('/brand/logo.png', image(LOGO));
+  app.get('/favicon.png', image(FAVICON));
   mountDashboardAuth(app);
 
   app.get('/dashboard/app.js', (c) => c.body(DASHBOARD_JS, 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }));

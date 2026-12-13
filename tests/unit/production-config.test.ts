@@ -18,7 +18,7 @@ describe('production template (wrangler.production.example.jsonc)', () => {
     expect(config({ ...env, ALLOWED_TEMPLATES: 'synthetic-cbe-v1' }).allowedTemplates).toEqual([]);
     expect(cfg.emailMode).toBe('disabled');
     expect(liveEmailProblems(env).length).toBeGreaterThan(0);
-    expect(cfg.websiteEnabled).toBe(false);
+    expect(cfg).not.toHaveProperty('websiteEnabled'); // the website switch no longer exists (WO-098)
   });
   it('holds no secret and cannot deploy until the database id is filled in', () => {
     for (const k of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'RECEIPT_PROCESSOR_TOKEN', 'RESEND_API_KEY', 'INFLUENCER_1_EMAIL']) expect(tpl.vars).not.toHaveProperty(k);

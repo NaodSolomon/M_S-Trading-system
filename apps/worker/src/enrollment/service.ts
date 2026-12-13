@@ -1,5 +1,5 @@
-// Canonical enrollment and payment-claim creation, shared by the Telegram bot (primary, WO-056) and the optional
-// website. One code path, so price, attribution and claim rules cannot drift between the two channels.
+// Canonical enrollment and payment-claim creation used by the Telegram bot (WO-056). The customer website that
+// also used it was removed (WO-098); tests reach it through tests/helpers/enrollment-harness.ts.
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Provider } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
 import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
@@ -12,7 +12,7 @@ export const enrollmentOpen = (env: Env, camp: Campaign | null) => {
   return !!camp && config(env).paymentFlow && camp.status === 'active' && now >= Date.parse(camp.opens_at) && now < Date.parse(camp.closes_at);
 };
 
-/** A web key nobody holds: bot enrollments still satisfy web_key_hash NOT NULL UNIQUE; signing in on the website replaces it. */
+/** A key nobody holds: enrollments still satisfy the legacy web_key_hash NOT NULL UNIQUE column. */
 export const unusedKeyHash = () => sha256Hex(crypto.getRandomValues(new Uint8Array(32)));
 
 /**

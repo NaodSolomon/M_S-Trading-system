@@ -187,15 +187,15 @@ describe('admin security', () => {
 });
 
 describe('brand assets', () => {
-  it('serves the logo and favicon as PNG (dashboard) and the archived page only when the website is enabled', async () => {
+  it('serves the logo and favicon as PNG (dashboard); the root only redirects to the dashboard (website removed, WO-098)', async () => {
     const { app } = await import('../../apps/worker/src/index.ts');
     for (const path of ['/brand/logo.png', '/favicon.png']) {
       const res = await app.request(path, {}, env);
       expect(res.headers.get('content-type')).toBe('image/png');
       expect(new Uint8Array(await res.arrayBuffer()).slice(1, 4)).toEqual(new Uint8Array([0x50, 0x4e, 0x47]));
     }
-    const page = await (await app.request('/', {}, env)).text();
-    expect(page).toContain('src="/brand/logo.png"');
-    expect(page).toContain('M_S Trading');
+    const root = await app.request('/', {}, env);
+    expect(root.status).toBe(302);
+    expect(root.headers.get('location')).toBe('/dashboard');
   });
 });

@@ -3,6 +3,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { mockTelegram } from '../../apps/worker/src/telegram/client.ts';
 import { processOutbox } from '../../apps/worker/src/jobs/outbox.ts';
+import { harness } from './enrollment-harness.ts';
 import { createD1, migrate, seed } from './d1.ts';
 
 export const BOT_TOKEN = '123456:TEST-TOKEN-NOT-REAL';
@@ -31,9 +32,6 @@ export function makeEnv(overrides: Partial<Env> = {}) {
     PAYMENT_FLOW_ENABLED: 'true',
     AUTO_MATCH_CBE_ENABLED: 'false',
     AUTO_MATCH_TELEBIRR_ENABLED: 'false',
-    // The retired website API is kept (WO-070) and many payment tests reach the shared claim service through it.
-    // Production default is off; tests/e2e/telegram-native.test.ts checks that.
-    ENROLLMENT_WEBSITE_ENABLED: 'true',
     ...overrides,
   };
   return { env, db: DB };
@@ -48,7 +46,8 @@ export function telegramLogin(id: string, authDate = Math.floor(clock.now() / 10
 }
 
 export async function call(env: Env, method: string, path: string, body?: unknown, cookie?: string, headers: Record<string, string> = {}) {
-  const res = await app.request(
+  // /api/* is the test-only enrollment harness (the website routes were removed from the Worker, WO-098).
+  const res = await (path.startsWith('/api/') ? harness : app).request(
     path,
     { method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) },
     env,
@@ -71,7 +70,7 @@ export function joinRequest(env: Env, from: string, link: string | undefined, ch
   return webhook(env, { chat_join_request: { chat: { id: Number(chatId) }, from: { id: Number(from) }, ...(link ? { invite_link: { invite_link: link } } : {}) } });
 }
 
-/** Web enrollment. Without a referral link a questionnaire answer is needed; default 'client_ads' (M_S Trading, regular price). */
+/** Enrollment through the test harness (shared services). Without a referral link a questionnaire answer is needed; default 'client_ads' (M_S Trading, regular price). */
 export async function enroll(env: Env, tgId: string, ref?: string, source: string | null = ref ? null : 'client_ads') {
   return call(env, 'POST', '/api/enroll', { telegram: telegramLogin(tgId, undefined, tgId), ...(ref ? { ref } : {}), ...(source ? { source } : {}) });
 }

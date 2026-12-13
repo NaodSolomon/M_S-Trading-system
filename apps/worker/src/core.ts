@@ -17,14 +17,12 @@ export interface Env {
   AUTO_MATCH_CBE_ENABLED?: string;
   AUTO_MATCH_TELEBIRR_ENABLED?: string;
   PAYMENT_WINDOW_HOURS?: string;
-  PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links (and the inactive website)
+  PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
   COURSE_DESCRIPTION?: string; // owner-approved course text (English); unset -> generic line (never invented)
   COURSE_DESCRIPTION_AM?: string; // Amharic version; unset -> the English text is shown to Amharic users
   PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text (English); unset -> generic wording
   PAYMENT_INSTRUCTIONS_AM?: string; // Amharic version; unset -> the English text
-  // Optional customer website (WO-070): inactive unless 'true' (or the local demo below). The dashboard is separate.
-  ENROLLMENT_WEBSITE_ENABLED?: string;
   // Native Telegram receipts (WO-071/072): shared secret of the local receipt processor (32+ chars). Unset ->
   // attachments get the "temporarily unavailable" reply and manual reference entry.
   RECEIPT_PROCESSOR_TOKEN?: string;
@@ -43,9 +41,6 @@ export interface Env {
   RESEND_API_KEY?: string;
   // Client dashboard (WO-050): Telegram IDs allowed read-only access, in addition to admins.
   DASHBOARD_VIEWER_IDS?: string;
-  // Optional website synthetic demonstration (WO-060). Honoured only when ENVIRONMENT is 'local' AND the request
-  // comes to 127.0.0.1/localhost; set only by npm run dev:demo (--var). Never a production sign-in path.
-  WEBSITE_DEMO?: string;
 }
 
 const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -71,8 +66,6 @@ export function config(env: Env) {
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : ('disabled' as const),
-    websiteDemo: env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local',
-    websiteEnabled: env.ENROLLMENT_WEBSITE_ENABLED === 'true' || (env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local'),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
     // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
     liveTest: env.TELEGRAM_MODE === 'live' && !production,

@@ -17,7 +17,6 @@
   // The workers.dev address is the simplest HTTPS origin for the webhook, the dashboard and the processor.
   // With a custom domain, set "workers_dev": false and add "routes".
   "workers_dev": true,
-  "assets": { "directory": "./public" },
   "d1_databases": [
     // Create with: npx wrangler d1 create ms-trading-enrollment  (prints the id)
     { "binding": "DB", "database_name": "ms-trading-enrollment", "database_id": "REPLACE_WITH_D1_DATABASE_ID", "migrations_dir": "migrations" }

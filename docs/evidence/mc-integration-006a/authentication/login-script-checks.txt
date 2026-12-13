@@ -1,0 +1,26 @@
+# dashboard-login.mjs checks, 2026-12-14T01:43:15+03:00
+Isolated demo Worker on 8798 serving a copy of state-demo2 (.wrangler/state-demo-006a), started like npm run dev:demo.
+The owner's 8789 was unresponsive at this time (see report), so the defaults (--demo = 8789) were exercised with --base/--persist overrides.
+
+$ node scripts/dashboard-login.mjs --demo --base http://127.0.0.1:8797   (nothing listens on 8797)
+No Worker answers at http://127.0.0.1:8797. Start it first in another window: npm run dev:demo
+exit 2
+
+$ node scripts/dashboard-login.mjs --demo --base http://127.0.0.1:8798 --persist .wrangler/backups/state-demo2-20261214-pre0004   (pre-migration backup)
+This database is missing migrations: 0004_language_receipt_jobs.sql, 0005_security_hardening.sql.
+Apply them (additive), then run this again: npx wrangler d1 migrations apply DB --local --persist-to .wrangler/backups/state-demo2-20261214-pre0004  (in apps/worker)
+exit 2
+
+$ node scripts/dashboard-login.mjs --demo --base http://127.0.0.1:8798 --persist .wrangler/state-demo-006a --user 1418141322   (ordinary test customer)
+User 1418141322 is not in ADMIN_TELEGRAM_IDS or DASHBOARD_VIEWER_IDS of .dev.vars.example; sign-in would be refused.
+exit 2
+
+$ node scripts/dashboard-login.mjs --demo --base http://127.0.0.1:8798 --persist .wrangler/state-demo-006a
+http://127.0.0.1:8798/dashboard/login?code=<redacted>
+Single use, valid 10 minutes. Open it, then press "Sign in".
+
+POST /dashboard/login with that code -> 303 http://127.0.0.1:8798/dashboard
+POST again (reuse)                   -> 401
+GET /                                -> 302 http://127.0.0.1:8798/dashboard
+GET /api/config                      -> 404
+GET /receipt.js                      -> 404

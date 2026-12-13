@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, mockTelegram, processOutbox } from '../helpers/env.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
-import { app } from '../../apps/worker/src/index.ts';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -73,11 +72,3 @@ describe('admin report preview and export', () => {
   });
 });
 
-describe('receipt hints endpoint', () => {
-  it('suggests fields from QR text and bounds input size', async () => {
-    const r = await app.request('/api/receipt-hints', { method: 'POST', body: 'telebirr Transaction Number: 0CK7ABC123 ETB 3,000.00' }, env);
-    expect(await r.json()).toEqual({ provider: 'telebirr', reference: '0CK7ABC123', amountMinor: 300000 });
-    const big = await app.request('/api/receipt-hints', { method: 'POST', body: 'x'.repeat(2001) }, env);
-    expect(big.status).toBe(413);
-  });
-});
