@@ -1,0 +1,116 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment
+
+ ✓ tests/e2e/test-accounts.test.ts > two-account live-test configuration (mock transport) > secondary account is refused every admin and dashboard command, leaks nothing, changes nothing 159ms
+ ✓ tests/e2e/test-accounts.test.ts > two-account live-test configuration (mock transport) > primary account keeps admin rights: approves the secondary account's synthetic claim and gets a dashboard link 35ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > correct amount and reference with the WRONG payer digits never auto-approves; it goes to a human 124ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > a credit with no payer digits at all is never enough on its own 28ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > credit to a receiving account that is not the merchant's goes to review 28ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > overpayment: never auto-approved, and the allocation guard refuses a manual /approve too 27ms
+ ✓ tests/e2e/enrollment-access.test.ts > direct enrollment with manual statement approval > runs end to end and admits only the right account 153ms
+ ✓ tests/e2e/enrollment-access.test.ts > referral attribution and identity > prices referral at 300000 and freezes first-touch attribution 33ms
+ ✓ tests/e2e/enrollment-access.test.ts > referral attribution and identity > a cookie only ever reaches its own enrollment 28ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > pairing code is single-use and expires 120ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > SEC-04: pairing failures are limited per visitor and never leave a device_paired audit row 63ms
+ ✓ tests/e2e/unresolved-credit.test.ts > credit without a provider reference > is stored under a hash placeholder, alerts admins and is never auto-matched 157ms
+ ✓ tests/e2e/unresolved-credit.test.ts > credit without a provider reference > contract: exactly one of reference / receiptKey; a placeholder cannot be sent as a reference 42ms
+ ✓ tests/e2e/telegram-first.test.ts > Telegram-first customer journey (no website) > Influencer 1 link, Influencer 2 and M_S Trading customers register, claim, are verified, invited and admitted in the bot 270ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > a claim the customer typed with a different amount than the fee is refused before it exists 28ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > pending/failed payment (no merchant credit): waits, cannot be approved against a credit, grants nothing 33ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > duplicate approval requests: the second /approve changes nothing; one allocation, one entitlement, one audit row 34ms
+ ✓ tests/e2e/enrollment-access.test.ts > claim validation and payment safety > rejects wrong amount, bad reference, duplicates; allows resubmission after rejection 35ms
+ ✓ tests/e2e/enrollment-access.test.ts > claim validation and payment safety > stolen receipt: two registrants, one reference -> both to review, only one can ever be paid 32ms
+ ✓ tests/e2e/enrollment-access.test.ts > claim validation and payment safety > a referral claim cannot be approved against a direct-priced credit (exact amount) 26ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > accepts a valid signed batch and acks deterministically on retry 48ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > rejects tampered body 25ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > rejects stale timestamp 23ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > rejects wrong key 22ms
+ ✓ tests/e2e/unresolved-credit.test.ts > credit without a provider reference > customers cannot claim a placeholder reference 29ms
+ ✓ tests/e2e/unresolved-credit.test.ts > credit without a provider reference > admin links it to a claim with a reason; amount must match; it cannot be linked twice 83ms
+ ✓ tests/e2e/unresolved-credit.test.ts > credit without a provider reference > wrong amount or provider is refused atomically 33ms
+ ✓ tests/e2e/telegram-first.test.ts > Telegram claim conversation safety > a photo before Submit Receipt is not downloaded; the customer is pointed at Submit Receipt 25ms
+ ✓ tests/e2e/telegram-first.test.ts > Telegram claim conversation safety > bad input is re-asked, Cancel stops, an open claim blocks a second one, a rejected claim can be resubmitted 51ms
+ ✓ tests/e2e/telegram-first.test.ts > Telegram claim conversation safety > a step expires after 30 minutes; other users and group chats never touch a conversation 29ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > a rejected claim can never be approved afterwards (claim state machine) 28ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > a reversed credit cannot be allocated, and an allocated one cannot be reused for a second enrollment 38ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > a second identical credit (same provider reference, new device event) is refused by the database 16ms
+ ✓ tests/e2e/financial-integrity.test.ts > WO-111 financial integrity (synthetic) > concurrent automatic and manual approvals of one claim: exactly one allocation 28ms
+ ✓ tests/e2e/telegram-first.test.ts > Telegram claim conversation safety > enrollment closed: Register Now fixes no price and /pay is refused 44ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > rejects replayed nonce, revoked and unknown devices 32ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > validates payload, size, event age and synthetic policy 65ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > heartbeat feeds /devices health without transaction details; silence is "unknown" 28ms
+ ✓ tests/e2e/enrollment-access.test.ts > admin authorization, pause and webhook hygiene > non-admin cannot invoke admin commands 26ms
+ ✓ tests/e2e/enrollment-access.test.ts > admin authorization, pause and webhook hygiene > empty admin list denies everyone 36ms
+ ✓ tests/e2e/enrollment-access.test.ts > admin authorization, pause and webhook hygiene > pause blocks new enrollment and claims; resume restores 29ms
+ ✓ tests/e2e/enrollment-access.test.ts > admin authorization, pause and webhook hygiene > payment flow flag off -> customer endpoints refuse 37ms
+ ✓ tests/e2e/device-reconciliation.test.ts > device authentication > signature DER parser rejects malformed input 20ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > receipt-first: exact, payer-bound credit auto-approves and queues invite 43ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > SMS-first: credit waits, claim later auto-approves (telebirr, referral price) 31ms
+ ✓ tests/e2e/enrollment-access.test.ts > admin authorization, pause and webhook hygiene > webhook requires the secret and processes each update_id once 18ms
+ ✓ tests/e2e/enrollment-access.test.ts > access edge cases > invite creation failure retries; ambiguous approve leaves link usable 29ms
+ ✓ tests/e2e/enrollment-access.test.ts > access edge cases > bot lacking invite rights: bounded retries, then failed with an admin alert; no access granted 27ms
+ ✓ tests/e2e/enrollment-access.test.ts > access edge cases > expired, refunded and wrong-chat requests are not approved; /link reissues only for the owner 42ms
+ ✓ tests/e2e/enrollment-access.test.ts > access edge cases > already-participant answer counts as admitted 30ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > auto-match disabled by env (default) -> review, never entitlement 32ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > wrong receiving account -> review, never entitlement 33ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > payer not bound -> review, never entitlement 22ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > unverified template -> review, never entitlement 28ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > stale credit -> review, never entitlement 26ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > underpayment -> review, never entitlement 26ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > runtime /automatch off forces review; reviewer can then /approve the recorded credit 60ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > underpaid credit cannot be manually approved either 28ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > device outage: manual statement approval, then the late SMS does not double-count 34ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > reversal of an allocated credit alerts admins and changes nothing automatically 38ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > unparsed allowlisted message alerts without content 26ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > ENVIRONMENT="production" ignores synthetic templates and refuses synthetic events (SEC-05) 34ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > ENVIRONMENT="" ignores synthetic templates and refuses synthetic events (SEC-05) 32ms
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > ENVIRONMENT="prod" ignores synthetic templates and refuses synthetic events (SEC-05) 30ms
+stderr | tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > M2: a non-conflict DB failure is not acked as duplicate; the retry records the credit
+unhandled simulated D1 failure
+
+ ✓ tests/e2e/device-reconciliation.test.ts > automated reconciliation (synthetic) > ENVIRONMENT="staging" ignores synthetic templates and refuses synthetic events (SEC-05) 36ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > M1: overlapping outbox runs handle each row once 31ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > M2: a non-conflict DB failure is not acked as duplicate; the retry records the credit 30ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > M3: cron re-matches a pending claim whose credit already exists 33ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > L5: rejecting an already-approved claim sends nothing and audits nothing 30ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > L6: payer hints with spaces normalize identically on both sides 33ms
+ ✓ tests/e2e/device-reconciliation.test.ts > review regressions (MC-OVERNIGHT-001 reviewer findings) > L8: invalid base64 signature is a 401, not a 500 21ms
+ ✓ tests/e2e/telegram-native.test.ts > language selection and persistence (WO-065/066) > first contact gets the bilingual welcome with two equal buttons; nothing else, no language pre-selected 46ms
+ ✓ tests/e2e/telegram-native.test.ts > language selection and persistence (WO-065/066) > Amharic and English selection; the saved language survives a backend restart and is not asked again 31ms
+ ✓ tests/e2e/telegram-native.test.ts > language selection and persistence (WO-065/066) > /language and the menu button change the language, confirm it, and return to the same step 57ms
+ ✓ tests/e2e/telegram-native.test.ts > language selection and persistence (WO-065/066) > invalid, expired, foreign and group language presses change nothing 27ms
+ ✓ tests/e2e/telegram-native.test.ts > affiliate link, pricing and attribution across language changes (WO-065/067) > a valid link is recorded before the language step, skips the question, shows only 3,000 ETB, and survives language changes 45ms
+ ✓ tests/e2e/telegram-native.test.ts > affiliate link, pricing and attribution across language changes (WO-065/067) > direct entry: exactly two choices, no price or discount before the answer, then only the matching fee 31ms
+ ✓ tests/e2e/telegram-native.test.ts > affiliate link, pricing and attribution across language changes (WO-065/067) > an invalid link gives the two-option question (no discount from the link itself) 23ms
+ ✓ tests/e2e/telegram-native.test.ts > message catalogue coverage (WO-064/068) > every message exists in both languages with the same placeholders, and renders without leftovers 33ms
+ ✓ tests/e2e/telegram-native.test.ts > message catalogue coverage (WO-064/068) > buttons exist in both languages; Amharic labels carry no English explanations in parentheses 19ms
+ ✓ tests/e2e/telegram-native.test.ts > message catalogue coverage (WO-064/068) > a missing placeholder value is an error, never a visible {placeholder} 19ms
+ ✓ tests/e2e/telegram-native.test.ts > message catalogue coverage (WO-064/068) > HTML in variables is escaped; Unicode passes through 16ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > screenshot: received -> read -> details shown -> Confirm -> canonical claim for the fee; never "verified" 2125ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > PDF (text layer + QR) and telebirr: read, payer digits asked when the receipt has none, then claimed 1758ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > flagged reference: compare line shown until the customer edits it; status in Amharic; example amount is the own fee 58ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > correction: Edit Details -> reference and amount, then confirm with the corrected values 1227ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > OCR/QR disagreement and unreadable receipts ask for another receipt or manual entry; manual entry works 1079ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > unsupported, oversized and malformed files: clear message, no download of unsupported ones 51ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > processor down: nothing queued, customer offered manual entry; processor timeout: job fails and the customer is told 152ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > duplicates: the same file while reading is refused, after reading it reuses the result; daily limit applies 1079ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > wrong state: files outside the flow are not queued; cancelling during processing drops the result silently 255ms
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > SEC-06: a stale lease holder cannot read or post; an expired lease nobody renews fails and the customer is told 161ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > native receipt conversation (WO-071..076) > a language change mid-flow keeps the step, the pending job and the claim; the notice comes in the new language 990ms
+ ✓ tests/e2e/telegram-native.test.ts > processor routes, privacy and website retirement (WO-070/072/077) > receipt routes: off without a token, 401 with a wrong one, strict result schema, file only while leased 72ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > processor routes, privacy and website retirement (WO-070/072/077) > only permitted fields are stored; no file bytes are kept; old jobs are deleted after 7 days 975ms
+Estimating resolution as 357
+ ✓ tests/e2e/telegram-native.test.ts > processor routes, privacy and website retirement (WO-070/072/077) > the bot token and Telegram file URLs never reach a customer message or an API response body 911ms
+ ✓ tests/e2e/telegram-native.test.ts > processor routes, privacy and website retirement (WO-070/072/077) > mock file/call routes exist only in local mock mode on loopback with the webhook secret 30ms
+ ✓ tests/e2e/telegram-native.test.ts > processor routes, privacy and website retirement (WO-070/072/077) > the customer website is removed in every environment; the dashboard and brand assets stay (WO-098) 45ms
+
+ Test Files  7 passed (7)
+      Tests  98 passed (98)
+   Start at  02:01:07
+   Duration  13.67s (tests 72%, import 22%, transform 6%, worker 1%)
+
