@@ -68,7 +68,7 @@ this batch unless it says otherwise.
 | WO-113 | Integrated regression | **PARTIALLY COMPLETE** | everything passed on isolated instances; the owner's 8787 smoke test could not run (MC-ENV-003) |
 | WO-114 | Linux container | **COMPLETE** | §P |
 | WO-115 | Dedicated deployment preparation | **COMPLETE** (documents) | no command was run on a real server or account |
-| WO-116 | Client acceptance and morning handoff | **COMPLETE** | `docs/runbooks/morning-acceptance-006a.md` plus the four Word manuals |
+| WO-116 | Client acceptance and morning handoff | **COMPLETE** | `docs/runbooks/morning-acceptance-006a.md`; Founder, Client Operations and Technical Administrator manuals updated. Localization Approval unchanged: no customer-facing text changed in 006A (`messages.ts` identical to `215b72b`) |
 
 ## C. Customer website retirement
 
