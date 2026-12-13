@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import jsQR from 'jsqr';
 import { createWorker, OEM } from 'tesseract.js';
+import { LIMITS } from './limits.mjs';
 import { imageSize, sniff } from './sniff.mjs';
 
 export { imageSize, sniff };
@@ -19,16 +20,7 @@ const pdfjs = await import(pathToFileURL(join(dirname(require.resolve('pdfjs-dis
 const LANG_PATH = join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 const FONT_PATH = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
 
-export const LIMITS = {
-  maxBytes: 10 * 1024 * 1024,
-  maxSidePx: 10_000, // header check, before any decode
-  maxPixels: 40_000_000,
-  workSidePx: 2400, // longest side handed to OCR/QR
-  minSidePx: 1200, // small (Telegram-compressed) photos are upscaled to this for OCR
-  pdfMaxPages: 10, // more pages: refused as unsupported
-  pdfReadPages: 3,
-  jobMs: 60_000, // whole job; OCR cannot be interrupted, so the worker is replaced on timeout
-};
+export { LIMITS };
 
 export class ReadError extends Error {
   constructor(code) {

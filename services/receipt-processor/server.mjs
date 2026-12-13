@@ -6,10 +6,11 @@
 // Token: RECEIPT_PROCESSOR_TOKEN from the environment, else from the vars file. Never printed or logged.
 // Single instance: the health port (127.0.0.1:8790, loopback only) is the lock; a second start exits.
 // Stop: Ctrl+C (finishes the current job first). --once: process until the queue is empty, then exit.
+// Reading happens in a child process (isolated.mjs): a runaway file is killed, the processor keeps polling.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { createReader } from './reader.mjs';
+import { createIsolatedReader } from './isolated.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -68,7 +69,7 @@ await new Promise((resolve) => {
   health.listen(HEALTH_PORT, '127.0.0.1', resolve);
 });
 
-const reader = await createReader();
+const reader = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
 const stop = () => {
   if (stopping) return;
   stopping = true;
@@ -79,7 +80,7 @@ process.on('SIGTERM', stop);
 
 /** Reads the job's file with a size cap (the Worker also enforces it). */
 async function download(job) {
-  const res = await api(`/receipts/jobs/${job.id}/file`);
+  const res = await api(`/receipts/jobs/${job.id}/file`, { headers: { 'x-receipt-lease': job.lease ?? '' } });
   if (res.status === 413) return { error: 'too_large' };
   if (res.status === 409) return { gone: true };
   if (!res.ok) return { error: 'download' };
@@ -96,7 +97,7 @@ async function download(job) {
 async function postResult(job, result) {
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await api(`/receipts/jobs/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(result) });
+      const res = await api(`/receipts/jobs/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(result) });
       if (res.ok || res.status === 409 || res.status === 400) return res.status; // 409: cancelled/expired; 400: never retry a rejected body
     } catch {
       // network: retry below

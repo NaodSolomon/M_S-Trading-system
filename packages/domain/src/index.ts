@@ -160,8 +160,22 @@ const REF_LABEL =
   /\b(?:trans(?:action|\.)?\s*(?:[il1]d|number|no\b\.?|ref(?:erence)?(?:\s*no\b\.?)?)|reference(?:\s*(?:no\b\.?|number|[il1]d))?|ref\b\.?(?:\s*no\b\.?)?|txn\s*(?:[il1]d|no\b\.?|ref)|receipt\s*(?:no\b\.?|number))\s*[:#.]?\s*/i;
 const PAYER = /payer|sender|\bfrom\b|debit(?:ed)?\s*(?:from|account|a\/c)|source|your\s*account/i;
 const RECEIVER = /receiver|beneficiary|recipient|credit(?:ed)?\s*(?:to|account|a\/c|party)|\bto\b/i;
-// Masked ("1000****1234", "9** *** 1234") or long plain (8+ digits) account/phone; captures the last 4 digits.
-const ACCOUNT = /(?:[*•xX]{2,}[\d*•xX]*?|(?<!\d)\d{4,})(\d{4})(?!\d)/g;
+// Masked ("1000****1234", "9** *** 1234") or long plain (8+ digits) account/phone; yields the last 4 digits.
+// A single character-class run, judged in code: the previous one-regex form backtracked cubically on long runs of
+// x/X/* without trailing digits (SEC-01: 2,000 chars took 3 s, 20,000 would block for about an hour).
+const ACCOUNT_RUN = /[\d*•xX]+/g;
+function* accountsIn(line: string): Generator<{ index: number; length: number; suffix: string }> {
+  for (const m of line.matchAll(ACCOUNT_RUN)) {
+    const run = m[0];
+    const digits = /\d+$/.exec(run)?.[0] ?? '';
+    if (digits.length < 4) continue;
+    const masked = /[*•xX]{2}/.test(run.slice(0, -4));
+    if (masked || digits.length >= 8) {
+      const start = masked ? run.search(/[*•xX]{2}/) : run.length - digits.length;
+      yield { index: m.index + start, length: run.length - start, suffix: digits.slice(-4) };
+    }
+  }
+}
 const STATUS_WORD = /\b(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)\b/i;
 const STATUS_LINE = /^(?:(?:transfer|transaction|payment)\s+)?(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)(?:\s+(?:transfer|transaction|payment))?[.!]?$/i;
 const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
@@ -226,12 +240,12 @@ function accountSuffixes(lines: string[]): { payer?: string; receiver?: string }
   for (const raw of lines) {
     const line = raw.replace(/(?<=[*•xX])\s+(?=[\d*•xX])|(?<=\d)\s+(?=[*•xX])/g, ''); // "9** *** 1234"
     let prev = 0;
-    for (const m of line.matchAll(ACCOUNT)) {
+    for (const m of accountsIn(line)) {
       let label = line.slice(prev, m.index);
       if (prev === 0 && pending && !hasLetters(label)) label = `${pending} ${label}`;
-      prev = m.index + m[0].length;
+      prev = m.index + m.length;
       const role = roleOf(label) ?? (/account|a\/c|phone/i.test(label) ? section : undefined);
-      if (role) out[role] ??= m[1];
+      if (role) out[role] ??= m.suffix;
     }
     if (prev === 0) section = roleOf(line) ?? section;
     pending = prev === 0 ? line : '';

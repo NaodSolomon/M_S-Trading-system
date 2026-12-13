@@ -4,13 +4,14 @@
 import type { Context, Hono } from 'hono';
 import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolvedReference } from '@mc/domain';
-import { alertAdmins, audit, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 
 const MAX_BODY = 64 * 1024;
 const FRESHNESS_MS = 5 * 60_000;
 const MAX_EVENT_AGE_MS = 30 * 86400_000;
+const PAIR_FAILURE_LIMIT = 10; // per client per 15 minutes; a pairing code has about 2^39 possible values and lives 15 minutes
 type C = Context<{ Bindings: Env }>;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
@@ -148,6 +149,9 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
       return c.json({ error: 'invalid_public_key' }, 400);
     }
     const db = c.env.DB;
+    // SEC-04: unauthenticated route; failures are limited per client so audit rows cannot grow without bound.
+    const client = await clientOf(c.req.raw);
+    if (await overLimit(db, 'device_pair', client, PAIR_FAILURE_LIMIT, 15 * 60_000)) return c.json({ error: 'too_many_attempts' }, 429);
     const deviceId = randomId('d_');
     const codeHash = await sha256Hex(body.data.code);
     const now = nowIso();
@@ -157,11 +161,14 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
         db
           .prepare(`INSERT INTO devices (id, label, public_key_spki, created_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pairing_codes WHERE code_hash = ? AND device_id = ?)`)
           .bind(deviceId, body.data.label, body.data.publicKeySpki, now, codeHash, deviceId),
-        auditStmt(db, 'device-pairing', 'device_paired', deviceId, { label: body.data.label }),
+        // Only when the device row exists: a failed attempt must not leave a 'device_paired' audit row behind.
+        db
+          .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'device-pairing', 'device_paired', ?, ? WHERE EXISTS (SELECT 1 FROM devices WHERE id = ?)`)
+          .bind(now, deviceId, JSON.stringify({ label: body.data.label }), deviceId),
       ]);
       if (r[1]!.meta.changes !== 1) throw new Error('code');
     } catch {
-      await audit(db, 'device-pairing', 'device_pair_failed', null);
+      await db.batch([rateEventStmt(db, 'device_pair', client), auditStmt(db, 'device-pairing', 'device_pair_failed', null)]);
       return c.json({ error: 'invalid_or_used_code' }, 401);
     }
     return c.json({ deviceId });

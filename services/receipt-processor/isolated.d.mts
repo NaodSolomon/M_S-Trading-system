@@ -1,0 +1,7 @@
+import type { ReadResult } from './reader.mjs';
+export function createIsolatedReader(opts?: { jobMs?: number; graceMs?: number; heapMb?: number; onEvent?: (e: string) => void }): {
+  read(bytes: Uint8Array | ArrayBuffer): Promise<ReadResult>;
+  close(): Promise<void>;
+  pid(): number | null;
+};
+export function childEnv(env: Record<string, string | undefined>): Record<string, string | undefined>;

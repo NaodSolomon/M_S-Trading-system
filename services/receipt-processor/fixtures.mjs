@@ -1,6 +1,7 @@
 // Synthetic receipt fixtures, generated at run time (nothing realistic is committed). Every image and PDF carries
 // a "SYNTHETIC TEST FIXTURE" banner and invented values; the layouts are simplified, not copies of provider receipts.
 import { createCanvas } from '@napi-rs/canvas';
+import { deflateSync } from 'node:zlib';
 import QRCode from 'qrcode';
 import { imageSize } from './sniff.mjs';
 
@@ -117,11 +118,22 @@ function stream(dict, data) {
 /**
  * A synthetic receipt PDF. mode 'text': machine-readable text layer (+ QR image when the provider has one);
  * 'scanned': the whole receipt as one JPEG, no text layer; 'encrypted': a standard-security /Encrypt dictionary
- * whose user password is not empty (pdf.js asks for a password); 'pages': `pages` blank pages.
+ * whose user password is not empty (pdf.js asks for a password); 'pages': `pages` blank pages; 'bomb': a small
+ * file whose compressed page content unpacks to `mb` megabytes of drawing operators (SEC-02 tests).
  */
-export async function receiptPdf({ provider = 'cbe', mode = 'text', pages = 1 } = {}) {
+export async function receiptPdf({ provider = 'cbe', mode = 'text', pages = 1, mb = 64 } = {}) {
   const spec = SYNTHETIC[provider];
   const kids = (n, first) => Array.from({ length: n }, (_, i) => `${first + i} 0 R`).join(' ');
+  if (mode === 'bomb') {
+    const op = '1 0 0 1 0 0 cm\n';
+    const content = deflateSync(Buffer.from(op.repeat(Math.ceil((mb * 1024 * 1024) / op.length))), { level: 9 });
+    return assemble([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R >>',
+      stream('/Filter /FlateDecode', new Uint8Array(content)),
+    ]);
+  }
   if (mode === 'pages') {
     const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids(pages, 3)}] /Count ${pages} >>`];
     for (let i = 0; i < pages; i++) objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>');

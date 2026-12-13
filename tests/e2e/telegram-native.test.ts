@@ -38,10 +38,18 @@ function sendFile(u: string, bytes: Uint8Array, as: 'photo' | 'pdf' | 'image' = 
   return webhook(env, { message: { ...message, chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
 }
 
+/** Lease tokens by job id, as the processor service keeps them (SEC-06a). */
+const leases = new Map<string, string>();
+const withLease = (id: string) => ({ ...AUTH, 'x-receipt-lease': leases.get(id) ?? '' });
 const processor = {
-  lease: () => call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH),
-  file: (id: string) => app.request(`/receipts/jobs/${id}/file`, { headers: AUTH }, env),
-  result: (id: string, body: unknown) => call(env, 'POST', `/receipts/jobs/${id}/result`, body, undefined, AUTH),
+  lease: async () => {
+    const r = await call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH);
+    const j = r.json as { id?: string; lease?: string } | undefined;
+    if (j?.id && j.lease) leases.set(j.id, j.lease);
+    return r;
+  },
+  file: (id: string) => app.request(`/receipts/jobs/${id}/file`, { headers: withLease(id) }, env),
+  result: (id: string, body: unknown) => call(env, 'POST', `/receipts/jobs/${id}/result`, body, undefined, withLease(id)),
 };
 /** What the processor service does for one job: lease, download, read, post. Then the outbox delivers the notice. */
 async function processNext() {
@@ -347,7 +355,9 @@ describe('native receipt conversation (WO-071..076)', () => {
     await sendFile(U, png, 'photo', 'same');
     expect(lastReply(U)).toMatch(/^Please check the details we found/);
     expect(n('receipt_jobs')).toBe(1);
-    for (let i = 0; i < 9; i++) db.raw.prepare(`INSERT INTO receipt_jobs (id, telegram_user_id, enrollment_id, provider, file_id, file_unique_id, kind, status, created_at) SELECT 'rj_x' || ?, telegram_user_id, enrollment_id, provider, 'f', 'u' || ?, 'photo', 'failed', created_at FROM receipt_jobs LIMIT 1`).run(i, i);
+    // SEC-06c: the limit counts the append-only audit log, so jobs that were removed still count.
+    for (let i = 0; i < 9; i++) db.raw.prepare(`INSERT INTO audit_log (at, actor, action, subject) SELECT at, actor, action, 'rj_x' || ? FROM audit_log WHERE action = 'receipt_queued' LIMIT 1`).run(i);
+    db.raw.prepare(`DELETE FROM receipt_jobs`).run();
     await tap(env, U, 'Send Another Receipt');
     await sendFile(U, png, 'photo', 'eleventh');
     expect(lastReply(U)).toBe(t('en', 'too_many_receipts'));
@@ -372,6 +382,34 @@ describe('native receipt conversation (WO-071..076)', () => {
     expect((await processor.result((lease.json as { id: string }).id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000 } })).status).toBe(409);
     await processOutbox(env);
     expect(mockTelegram.calls.length).toBe(sent);
+  }, 30_000);
+
+  it('SEC-06: a stale lease holder cannot read or post; an expired lease nobody renews fails and the customer is told', async () => {
+    await atReceiptStep(U, 'CBE');
+    await sendFile(U, await receiptImage({ provider: 'cbe' }));
+    const first = await processor.lease();
+    const id = (first.json as { id: string }).id;
+    const stale = leases.get(id)!;
+    clock.now = () => T0 + 2 * 60_000 + 1_000; // first lease expired; a second processor run takes the job
+    expect((await processor.lease()).status).toBe(200);
+    expect(leases.get(id)).not.toBe(stale);
+    const staleHeaders = { ...AUTH, 'x-receipt-lease': stale };
+    expect((await app.request(`/receipts/jobs/${id}/file`, { headers: staleHeaders }, env)).status).toBe(409);
+    expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, staleHeaders)).status).toBe(409);
+    expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, AUTH)).status).toBe(409);
+    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000 } })).status).toBe(200);
+    expect(q('SELECT status, lease_token FROM receipt_jobs')).toEqual({ status: 'done', lease_token: null });
+    await processOutbox(env);
+
+    // Next file: leased once, then the processor dies. Before, the job stayed "processing" until someone re-leased it.
+    await tap(env, U, 'Send Another Receipt');
+    await sendFile(U, await receiptImage({ provider: 'cbe' }), 'photo', 'second');
+    await processor.lease();
+    clock.now = () => T0 + 2 * 60_000 + 1_000 + 4 * 60_000 + 2_000; // lease expired more than one lease period ago
+    await runScheduled(env, '*/5 * * * *');
+    await processOutbox(env);
+    expect(q(`SELECT status, lease_token FROM receipt_jobs WHERE file_unique_id = 'second'`)).toEqual({ status: 'failed', lease_token: null });
+    expect(lastReply(U)).toBe(t('en', 'processing_unavailable')); // the customer is released from "still reading"
   }, 30_000);
 
   it('a language change mid-flow keeps the step, the pending job and the claim; the notice comes in the new language', async () => {

@@ -84,4 +84,18 @@ describe('receipt extraction: QR / short text', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(RECEIPT_TEXT_MAX).toBe(20_000);
   });
+  it('SEC-01: no catastrophic backtracking on long runs of mask characters, digits, separators or labels', () => {
+    for (const hostile of ['x'.repeat(20_000), 'X*'.repeat(10_000), '*'.repeat(20_000), `${'1'.repeat(19_999)}a`, '1,'.repeat(10_000), 'Amount '.repeat(3_000), `From ${'x9'.repeat(9_000)}`, 'Ref: '.repeat(4_000)]) {
+      const t0 = Date.now();
+      extractReceiptDetails(hostile);
+      expect(Date.now() - t0, hostile.slice(0, 12)).toBeLessThan(500);
+    }
+  });
+  it('account suffixes: masked and long plain numbers still found, short or unmasked ones not', () => {
+    expect(extractReceiptDetails('From: 1000****1234\nTo: 9** *** 5678').payerSuffix).toBe('1234');
+    expect(extractReceiptDetails('From: 1000****1234\nTo: 9** *** 5678').receiverSuffix).toBe('5678');
+    expect(extractReceiptDetails('Payer account 1000123412345678').payerSuffix).toBe('5678');
+    expect(extractReceiptDetails('Payer account 1234567').payerSuffix).toBeUndefined();
+    expect(extractReceiptDetails('Payer account x1234').payerSuffix).toBeUndefined();
+  });
 });

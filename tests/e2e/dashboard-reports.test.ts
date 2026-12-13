@@ -56,6 +56,18 @@ describe('dashboard authentication', () => {
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'dashboard_denied'`)).toEqual({ n: 1 });
   });
 
+  it('SEC-03: failed sign-ins are limited per visitor, so one visitor cannot lock everyone else out', async () => {
+    const form = (code: string, ip: string) => req('/dashboard/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': ip }, body: `code=${code}` });
+    for (let i = 0; i < 20; i++) expect((await form('0'.repeat(32), '203.0.113.7')).status).toBe(401);
+    expect((await form('0'.repeat(32), '203.0.113.7')).status).toBe(429);
+    await command(env, VIEWER, '/dashboard');
+    const code = /code=([a-f0-9]{32})/.exec(lastReply(VIEWER))![1]!;
+    expect((await form(code, '203.0.113.7')).status).toBe(429); // still blocked, even with a good code
+    expect((await form(code, '198.51.100.9')).status).toBe(303); // a different visitor signs in
+    expect(q(`SELECT count(*) n FROM rate_events WHERE bucket = 'dashboard_login'`)).toEqual({ n: 20 });
+    expect(q(`SELECT count(*) n FROM rate_events WHERE client LIKE '%203.0.113.7%'`)).toEqual({ n: 0 }); // stored hashed
+  });
+
   it('GET of the link does not consume it (link previews); expired codes fail; session expires; removed viewers lose access', async () => {
     await command(env, VIEWER, '/dashboard');
     const code = /code=([a-f0-9]{32})/.exec(lastReply(VIEWER))![1]!;

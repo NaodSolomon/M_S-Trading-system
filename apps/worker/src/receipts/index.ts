@@ -67,10 +67,15 @@ export async function queueReceipt(env: Env, tgId: string, enrollmentId: string,
   const dup = await db.prepare('SELECT id, status FROM receipt_jobs WHERE enrollment_id = ? AND file_unique_id = ?').bind(enrollmentId, att.fileUniqueId).first<{ id: string; status: string }>();
   if (dup && ['queued', 'processing'].includes(dup.status)) return { status: 'busy' };
   if (dup?.status === 'done') return { status: 'duplicate', jobId: dup.id };
-  if (await db.prepare(`SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing')`).bind(tgId).first()) return { status: 'busy' };
-  const day = await db.prepare('SELECT count(*) n FROM receipt_jobs WHERE telegram_user_id = ? AND created_at > ?').bind(tgId, new Date(clock.now() - 86400_000).toISOString()).first<{ n: number }>();
-  if ((day?.n ?? 0) >= RECEIPT_LIMITS.perUserPerDay) return { status: 'rate_limited' };
+  // Processor down first: a job stuck from a crashed processor must not keep the customer on "still reading".
   if (!(await processorUp(env))) return { status: 'unavailable' };
+  if (await db.prepare(`SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing')`).bind(tgId).first()) return { status: 'busy' };
+  // SEC-06c: counted from the append-only audit log, so cancelling and re-sending a file does not reset the limit.
+  const day = await db
+    .prepare(`SELECT count(*) n FROM audit_log WHERE actor = ? AND action = 'receipt_queued' AND at > ?`)
+    .bind(`tg:${tgId}`, new Date(clock.now() - 86400_000).toISOString())
+    .first<{ n: number }>();
+  if ((day?.n ?? 0) >= RECEIPT_LIMITS.perUserPerDay) return { status: 'rate_limited' };
   const id = randomId('rj_', 16);
   // A failed/cancelled earlier attempt of the same file is replaced (the unique key is enrollment + file).
   await db.batch([
@@ -84,7 +89,7 @@ export async function queueReceipt(env: Env, tgId: string, enrollmentId: string,
 }
 
 export const cancelReceiptJob = (db: D1Database, jobId: string) =>
-  db.prepare(`UPDATE receipt_jobs SET status = 'cancelled', finished_at = ?, lease_expires_at = NULL WHERE id = ? AND status IN ('queued', 'processing')`).bind(nowIso(), jobId).run();
+  db.prepare(`UPDATE receipt_jobs SET status = 'cancelled', finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status IN ('queued', 'processing')`).bind(nowIso(), jobId).run();
 
 /** Fields a result may carry: exactly what the claim flow shows. No names, balances or free text. */
 export const receiptResult = z.discriminatedUnion('ok', [
@@ -132,15 +137,18 @@ export async function sweepReceiptJobs(env: Env) {
   const stuck = await db
     .prepare(
       `SELECT id, telegram_user_id FROM receipt_jobs
-       WHERE (status = 'queued' AND created_at < ?) OR (status = 'processing' AND lease_expires_at < ? AND attempts >= ?) LIMIT 50`,
+       WHERE (status = 'queued' AND created_at < ?)
+          OR (status = 'processing' AND lease_expires_at < ? AND (attempts >= ? OR lease_expires_at < ?)) LIMIT 50`,
     )
-    .bind(new Date(clock.now() - QUEUE_TIMEOUT_MS).toISOString(), now, MAX_ATTEMPTS)
+    // SEC-06b: an expired lease nobody re-leased within one more lease period (processor gone) also fails.
+    .bind(new Date(clock.now() - QUEUE_TIMEOUT_MS).toISOString(), now, MAX_ATTEMPTS, new Date(clock.now() - LEASE_MS).toISOString())
     .all<{ id: string; telegram_user_id: string }>();
   for (const j of stuck.results) {
-    const r = await db.prepare(`UPDATE receipt_jobs SET status = 'failed', error = 'timeout', finished_at = ?, lease_expires_at = NULL WHERE id = ? AND status IN ('queued', 'processing')`).bind(now, j.id).run();
+    const r = await db.prepare(`UPDATE receipt_jobs SET status = 'failed', error = 'timeout', finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status IN ('queued', 'processing')`).bind(now, j.id).run();
     if (r.meta.changes === 1) await onReceiptFinished(env, j.telegram_user_id, j.id);
   }
   await db.prepare(`DELETE FROM receipt_jobs WHERE created_at < ? AND status IN ('done', 'failed', 'cancelled')`).bind(new Date(clock.now() - RETENTION_MS).toISOString()).run();
+  await db.prepare('DELETE FROM rate_events WHERE at < ?').bind(new Date(clock.now() - 86400_000).toISOString()).run(); // SEC-03/04 limiter rows
 }
 
 function authorized(env: Env, header: string | undefined) {
@@ -168,18 +176,20 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
       .bind(now, MAX_ATTEMPTS)
       .first<{ id: string; kind: string; provider: string }>();
     if (!job) return c.body(null, 204);
+    // SEC-06a: each lease has its own token; /file and /result need it, so a stale holder cannot post a result.
+    const lease = randomId('', 24);
     const r = await db
-      .prepare(`UPDATE receipt_jobs SET status = 'processing', attempts = attempts + 1, lease_expires_at = ? WHERE id = ? AND (status = 'queued' OR (status = 'processing' AND lease_expires_at < ?))`)
-      .bind(new Date(clock.now() + LEASE_MS).toISOString(), job.id, now)
+      .prepare(`UPDATE receipt_jobs SET status = 'processing', attempts = attempts + 1, lease_expires_at = ?, lease_token = ? WHERE id = ? AND (status = 'queued' OR (status = 'processing' AND lease_expires_at < ?))`)
+      .bind(new Date(clock.now() + LEASE_MS).toISOString(), lease, job.id, now)
       .run();
     if (r.meta.changes !== 1) return c.body(null, 204); // another poller won
-    return c.json({ id: job.id, kind: job.kind, provider: job.provider, leaseMs: LEASE_MS, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes });
+    return c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs: LEASE_MS, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes });
   });
 
   /** The leased job's file, fetched from Telegram now and passed through; nothing is written to storage. */
   app.get('/receipts/jobs/:id/file', async (c) => {
-    const job = await c.env.DB.prepare(`SELECT file_id, kind FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_expires_at > ?`)
-      .bind(c.req.param('id'), nowIso())
+    const job = await c.env.DB.prepare(`SELECT file_id, kind FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_expires_at > ? AND lease_token = ?`)
+      .bind(c.req.param('id'), nowIso(), c.req.header('x-receipt-lease') ?? '')
       .first<{ file_id: string; kind: string }>();
     if (!job) return c.json({ error: 'not_leased' }, 409);
     try {
@@ -197,12 +207,13 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     if (!body.success) return c.json({ error: 'invalid_result' }, 400);
     const db = c.env.DB;
     const id = c.req.param('id');
-    const job = await db.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing'`).bind(id).first<{ telegram_user_id: string }>();
+    const lease = c.req.header('x-receipt-lease') ?? '';
+    const job = await db.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_token = ?`).bind(id, lease).first<{ telegram_user_id: string }>();
     if (!job) return c.json({ error: 'not_leased' }, 409);
     const r = body.data;
     const upd = await db
-      .prepare(`UPDATE receipt_jobs SET status = ?, result = ?, error = ?, finished_at = ?, lease_expires_at = NULL WHERE id = ? AND status = 'processing'`)
-      .bind(r.ok ? 'done' : 'failed', r.ok ? JSON.stringify(r.fields) : null, r.ok ? null : r.error, nowIso(), id)
+      .prepare(`UPDATE receipt_jobs SET status = ?, result = ?, error = ?, finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'processing' AND lease_token = ?`)
+      .bind(r.ok ? 'done' : 'failed', r.ok ? JSON.stringify(r.fields) : null, r.ok ? null : r.error, nowIso(), id, lease)
       .run();
     if (upd.meta.changes !== 1) return c.json({ error: 'not_leased' }, 409);
     await onReceiptFinished(c.env, job.telegram_user_id, id);

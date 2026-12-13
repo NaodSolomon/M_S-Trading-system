@@ -4,12 +4,14 @@
 // Authorization is re-checked on every request, so removing an ID from configuration revokes access at once.
 import type { Context, Hono, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { audit, clock, config, nowIso, sha256Hex, type Env } from '../core.ts';
+import { audit, clientOf, clock, config, nowIso, overLimit, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { unknownCommand, type BotReply } from '../telegram/customer.ts';
 
 const LOGIN_TTL_MS = 10 * 60_000;
 const SESSION_TTL_MS = 8 * 3600_000;
-const FAILED_LOGIN_LIMIT = 20; // per 15 minutes, all sources: codes are 128-bit, this only stops noisy probing
+// Per client per 15 minutes (SEC-03: a global limit let anyone lock every viewer out). Codes are 128-bit, single-use and
+// expire in 10 minutes, so this only stops noisy probing and bounds audit rows per client.
+const FAILED_LOGIN_LIMIT = 20;
 export const SESSION_COOKIE = 'mc_dash';
 type C = Context<{ Bindings: Env }>;
 
@@ -86,16 +88,15 @@ export function mountDashboardAuth(app: Hono<{ Bindings: Env }>) {
   app.post('/dashboard/login', async (c) => {
     secureHeaders(c);
     const db = c.env.DB;
-    const since = new Date(clock.now() - 15 * 60_000).toISOString();
-    const failures = (await db.prepare(`SELECT count(*) n FROM audit_log WHERE action = 'dashboard_login_failed' AND at >= ?`).bind(since).first<{ n: number }>())?.n ?? 0;
-    if (failures >= FAILED_LOGIN_LIMIT) return c.html(page('<h1>Too many attempts</h1><p>Try again in 15 minutes.</p>'), 429);
+    const client = await clientOf(c.req.raw);
+    if (await overLimit(db, 'dashboard_login', client, FAILED_LOGIN_LIMIT, 15 * 60_000)) return c.html(page('<h1>Too many attempts</h1><p>Try again in 15 minutes.</p>'), 429);
     const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
     const code = typeof form.code === 'string' && /^[a-f0-9]{32}$/.test(form.code) ? form.code : null;
     const hash = code ? await sha256Hex(code) : '';
     const used = await db.prepare('UPDATE dashboard_logins SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?').bind(nowIso(), hash, nowIso()).run();
     const login = used.meta.changes === 1 ? await db.prepare('SELECT telegram_user_id FROM dashboard_logins WHERE code_hash = ?').bind(hash).first<{ telegram_user_id: string }>() : null;
     if (!login || !canViewDashboard(c.env, login.telegram_user_id)) {
-      await audit(db, 'dashboard', 'dashboard_login_failed', null);
+      await db.batch([rateEventStmt(db, 'dashboard_login', client), db.prepare('INSERT INTO audit_log (at, actor, action, subject, detail) VALUES (?, ?, ?, NULL, NULL)').bind(nowIso(), 'dashboard', 'dashboard_login_failed')]);
       return c.html(page('<h1>Sign-in link expired or already used</h1><p>Request a new one with /dashboard in the bot.</p>'), 401);
     }
     const token = randomHex(32);

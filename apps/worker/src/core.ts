@@ -48,15 +48,17 @@ const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Bo
 
 export function config(env: Env) {
   const production = env.ENVIRONMENT === 'production';
+  // SEC-05: synthetic payments only where the environment says it is local or test; unset or misspelled refuses them.
+  const devLike = env.ENVIRONMENT === 'local' || env.ENVIRONMENT === 'test';
   return {
     production,
     paymentFlow: env.PAYMENT_FLOW_ENABLED === 'true',
     autoMatchEnv: { cbe: env.AUTO_MATCH_CBE_ENABLED === 'true', telebirr: env.AUTO_MATCH_TELEBIRR_ENABLED === 'true' } as Record<string, boolean>,
-    allowSynthetic: env.ALLOW_SYNTHETIC_EVENTS === 'true' && !production,
+    allowSynthetic: env.ALLOW_SYNTHETIC_EVENTS === 'true' && devLike,
     admins: list(env.ADMIN_TELEGRAM_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
     receivingAccounts: list(env.RECEIVING_ACCOUNTS),
     // Synthetic templates can never be allowlisted in production, whatever the config says.
-    allowedTemplates: list(env.ALLOWED_TEMPLATES).filter((t) => !(production && t.startsWith('synthetic-'))),
+    allowedTemplates: list(env.ALLOWED_TEMPLATES).filter((t) => devLike || !t.startsWith('synthetic-')),
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
     viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
@@ -111,6 +113,20 @@ export async function audit(db: D1Database, actor: string, action: string, subje
   await auditStmt(db, actor, action, subject, detail).run();
 }
 
+/**
+ * Per-client failure limit (SEC-03/SEC-04). The client is identified by a truncated hash of Cloudflare's
+ * cf-connecting-ip ("local" when absent, as in local development); rows live one day (scheduled prune).
+ */
+export async function clientOf(req: Request): Promise<string> {
+  return (await sha256Hex(`client:${req.headers.get('cf-connecting-ip') ?? 'local'}`)).slice(0, 16);
+}
+export async function overLimit(db: D1Database, bucket: string, client: string, limit: number, windowMs: number) {
+  const since = new Date(clock.now() - windowMs).toISOString();
+  const n = (await db.prepare('SELECT count(*) n FROM rate_events WHERE bucket = ? AND client = ? AND at >= ?').bind(bucket, client, since).first<{ n: number }>())?.n ?? 0;
+  return n >= limit;
+}
+export const rateEventStmt = (db: D1Database, bucket: string, client: string) => db.prepare('INSERT INTO rate_events (bucket, client, at) VALUES (?, ?, ?)').bind(bucket, client, nowIso());
+
 export function outboxStmt(db: D1Database, kind: string, dedupeKey: string, payload: unknown) {
   return db
     .prepare('INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -139,6 +155,10 @@ export function missingConfig(env: Env): string[] {
   if (!env.INFLUENCER_2_NAME) out.push('INFLUENCER_2_NAME');
   if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');
   if (!cfg.viewers.length) out.push('DASHBOARD_VIEWER_IDS');
+  if (!env.ENVIRONMENT) out.push('ENVIRONMENT (unset: synthetic payments are refused)');
+  if (env.ALLOW_SYNTHETIC_EVENTS === 'true' && !cfg.allowSynthetic) out.push(`ALLOW_SYNTHETIC_EVENTS is ignored outside local/test`);
+  // SEC-10: the webhook secret is the only thing between the internet and the bot's update route.
+  if (env.TELEGRAM_MODE === 'live' && (env.TELEGRAM_WEBHOOK_SECRET ?? '').length < 32) out.push('TELEGRAM_WEBHOOK_SECRET (32+ random characters)');
   if (env.EMAIL_MODE && !['mock', 'disabled'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (no live provider)`);
   return out;
 }

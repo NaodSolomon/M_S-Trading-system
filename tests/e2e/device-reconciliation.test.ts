@@ -83,6 +83,21 @@ describe('device authentication', () => {
     expect(count('devices')).toBe(1);
   });
 
+  it('SEC-04: pairing failures are limited per visitor and never leave a device_paired audit row', async () => {
+    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const spki = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const bad = { code: 'ZZZZZZZZ', publicKeySpki: spki, label: 'x' };
+    const paired = count(`audit_log WHERE action = 'device_paired'`);
+    for (let i = 0; i < 10; i++) expect((await call(env, 'POST', '/device/pair', bad, undefined, { 'cf-connecting-ip': '203.0.113.7' })).status).toBe(401);
+    expect((await call(env, 'POST', '/device/pair', bad, undefined, { 'cf-connecting-ip': '203.0.113.7' })).status).toBe(429);
+    expect(count(`audit_log WHERE action = 'device_pair_failed'`)).toBe(10);
+    expect(count(`audit_log WHERE action = 'device_paired'`)).toBe(paired);
+    await command(env, ADMIN, '/paircode');
+    const code = /: ([A-Z0-9]{8})/.exec(lastReply(ADMIN))![1]!;
+    expect((await call(env, 'POST', '/device/pair', { ...bad, code }, undefined, { 'cf-connecting-ip': '198.51.100.9' })).status).toBe(200);
+    expect(count(`audit_log WHERE action = 'device_paired'`)).toBe(paired + 1);
+  });
+
   it('accepts a valid signed batch and acks deterministically on retry', async () => {
     const ev = credit();
     const r1 = await signed(d, '/device/events', { events: [ev] });
@@ -248,8 +263,8 @@ describe('automated reconciliation (synthetic)', () => {
     expect(count('incoming_credits')).toBe(0);
   });
 
-  it('production ignores synthetic templates and refuses synthetic events', async () => {
-    ({ env, db } = makeEnv({ ...AUTO, ENVIRONMENT: 'production' }));
+  it.each(['production', '', 'prod', 'staging'])('ENVIRONMENT=%j ignores synthetic templates and refuses synthetic events (SEC-05)', async (name) => {
+    ({ env, db } = makeEnv({ ...AUTO, ENVIRONMENT: name }));
     d = await pair();
     expect((await signed(d, '/device/events', { events: [credit()] })).json.acks?.[0]?.reason).toBe('synthetic_not_allowed');
     const c = await claim('7100000008', 'FT00A1234568', { payerHint: '9876' });
