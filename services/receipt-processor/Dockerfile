@@ -3,7 +3,7 @@
 # Runs as the unprivileged `node` user, outbound HTTPS only, no published port (pull model: it polls the Worker).
 # Pinned: the Node patch release below and package-lock.json. For a fully pinned base, replace the tag with
 # its digest (docker buildx imagetools inspect node:22.19.0-bookworm-slim) before the first production build.
-# shortcut: not built on this machine (Docker engine not running during MC-OVERNIGHT-002); first build is a release step.
+# Built and run for linux/amd64 in MC-INTEGRATION-006A (docs/evidence/mc-integration-006a/container/README.md).
 
 FROM node:22.19.0-bookworm-slim AS deps
 WORKDIR /app

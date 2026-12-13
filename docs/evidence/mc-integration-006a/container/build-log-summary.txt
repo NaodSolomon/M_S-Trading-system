@@ -1,0 +1,25 @@
+#7 [deps 2/8] WORKDIR /app
+#7 DONE 0.7s
+#8 [deps 3/8] COPY package.json package-lock.json ./
+#8 DONE 0.1s
+#9 [deps 4/8] COPY apps/worker/package.json apps/worker/
+#9 DONE 0.0s
+#10 [deps 5/8] COPY packages/domain/package.json packages/domain/
+#10 DONE 0.0s
+#11 [deps 6/8] COPY packages/contracts/package.json packages/contracts/
+#11 DONE 0.0s
+#12 [deps 7/8] COPY services/receipt-processor/package.json services/receipt-processor/
+#12 DONE 0.0s
+#13 [deps 8/8] RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund --workspace @mc/receipt-processor  && npm cache clean --force
+#13 DONE 38.5s
+#14 [stage-1 3/7] COPY --from=deps --chown=root:root /app/node_modules ./node_modules
+#14 DONE 2.9s
+#15 [stage-1 4/7] COPY --chown=root:root packages/domain/package.json packages/domain/
+#15 DONE 0.1s
+#16 [stage-1 5/7] COPY --chown=root:root packages/domain/src packages/domain/src
+#16 DONE 0.1s
+#17 [stage-1 6/7] COPY --chown=root:root services/receipt-processor/package.json services/receipt-processor/
+#17 DONE 0.1s
+#18 [stage-1 7/7] COPY --chown=root:root services/receipt-processor/server.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/
+#18 DONE 0.2s
+#19 DONE 14.9s

@@ -1,0 +1,18 @@
+OK       apps/worker/.dev.vars exists
+OK       apps/worker/.dev.vars.live exists
+OK       apps/worker/.dev.vars git-ignored and untracked
+OK       apps/worker/.dev.vars.live git-ignored and untracked
+OK       bot token present (format only)
+OK       webhook secret is not the example placeholder
+OK       mock instance (8787) stays TELEGRAM_MODE=mock
+OK       live-test instance sets TELEGRAM_MODE=live
+OK       live-test group id looks like a supergroup (-100...)
+OK       live-test admin ids are user ids (positive)
+OK       live-test user allowlist set
+OK       every admin is on the test-user allowlist
+OK       second test participant configured
+OK       live-test payment collection off
+OK       live-test auto-match off
+OK       live-test email delivery not live
+
+Live-test configuration complete.

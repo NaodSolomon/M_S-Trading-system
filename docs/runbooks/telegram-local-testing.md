@@ -19,14 +19,26 @@ For the owner. Runs the real bot `@mstrading01bot` against a Worker on your PC, 
 
 `.dev.vars` holds the token and webhook secret and stays untracked. `.dev.vars.live` holds only non-secret overrides and is loaded after `.dev.vars`. Both are git-ignored; check with `git check-ignore -v apps/worker/.dev.vars apps/worker/.dev.vars.live`.
 
-## 0. Status (updated MC-OVERNIGHT-002, 2026-12-13)
+## 0. Status (updated MC-INTEGRATION-006A, 2026-12-14)
 
 Prepared offline. **No live scenario has been run** (L1–L36 all NOT RUN). MC-OVERNIGHT-002 added migration 0005 (receipt lease tokens, per-visitor rate limits): run `npm run db:migrate:live` before starting the live-test Worker, or receipt scenarios fail with `poll failed: HTTP 500`. It also refined the wording (shorter language-change prompt, localized receipt status words, fee-based amount example, a check prompt for references OCR may have misread). MC-INTEGRATION-005B changed the bot again: bilingual welcome and saved language, button-driven navigation, and receipts sent as photos or PDFs inside Telegram (read by the local receipt processor). See `docs/architecture/telegram-language-management.md` and `docs/architecture/native-telegram-receipt-processing.md`. `apps/worker/.dev.vars.live` contains:
 - Test group: `-1005742914896` ("Test1").
 - Admin: `477462298` (@Nadoom360).
-- Test-user allowlist: `477462298` only.
+- Test-user allowlist: `477462298,1418141322` (set in MC-INTEGRATION-006A, WO-108).
+- Second test account `1418141322` (@Tsionasegidd) is an **ordinary customer**: it is not in `ADMIN_TELEGRAM_IDS` and not in `DASHBOARD_VIEWER_IDS`. `node scripts/telegram-check.mjs --config` reports "second test participant configured" (evidence: `docs/evidence/mc-integration-006a/telegram/config-check.txt`). The mock test `tests/e2e/test-accounts.test.ts` checks this exact pair: the secondary account is refused 17 admin and dashboard commands, and the primary keeps admin rights.
 
-A second test participant is still missing, so L3, L6–L8, L10, L26 and L31 need a second account.
+### Two-account test matrix (WO-108)
+
+| Role in L-table | Account | Rights | Used for |
+|---|---|---|---|
+| **A** (admin) | 477462298 @Nadoom360 | admin, dashboard | approvals, rejections, lookups, `/paircode`, `/dashboard`, revocation; also acts as customer **P** where a scenario needs two customers (L25–L28) |
+| **S** (secondary) | 1418141322 @Tsionasegidd | ordinary customer only | every scenario that needs a non-admin: **P** in L1–L5, L9–L24, L30, L33 (denied `/dashboard`); **Q** in L3, L26, L31 |
+
+Constraints with only two accounts:
+- "Fresh account" scenarios (L1, L3, L6) can each be run once per account on a given live-test database. S is fresh now; 477462298 already exists in `state-live`. For a second fresh run, either use a third account or (owner decision) delete `apps/worker/.wrangler/state-live` as described in section 4.
+- L6–L7 (affiliate link) need a fresh account: run them with S **instead of** L1–L2 if the affiliate path is the priority, or after a fresh live-test database.
+- L26 and L31 use A as P (the invite owner) and S as Q (the intruder).
+- Never add 1418141322 to `ADMIN_TELEGRAM_IDS` or `DASHBOARD_VIEWER_IDS`.
 
 Check the configuration at any time, offline. It sends nothing to Telegram and prints no token, secret or ID:
 ```powershell
@@ -137,7 +149,7 @@ Receipt-specific:
 
 ## 3. Live test scenarios
 
-Accounts: **A** = admin (477462298), **P** = first test participant, **Q** = second test participant (pending). Reset a test account between runs only by using a different account; there is no customer reset command. Expected texts are quoted from `docs/localization/telegram-message-catalog-en.md` / `-am.md`; check the Amharic renders correctly on the phone.
+Accounts: **A** = admin (477462298), **P** = first test participant, **Q** = second test participant. With the two configured accounts, see the matrix in section 0: S (1418141322) plays P or Q, and A plays P only where two customers are needed. Reset a test account between runs only by using a different account; there is no customer reset command. Expected texts are quoted from `docs/localization/telegram-message-catalog-en.md` / `-am.md`; check the Amharic renders correctly on the phone.
 
 | # | Action | Expected result |
 |---|---|---|

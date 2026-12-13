@@ -1,0 +1,5 @@
+22:56:49 receipt processor polling http://127.0.0.1:8798 (health http://127.0.0.1:8790/health)
+22:57:25 job rj_7hj... photo -> fields:8 (2509 ms, post 200)
+22:57:36 job rj_tqs... pdf -> fields:8 (680 ms, post 200)
+22:57:40 stopping…
+22:57:40 stopped
