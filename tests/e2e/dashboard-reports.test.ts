@@ -1,11 +1,11 @@
 // WO-045/047/048/049/050: dashboard authentication and the daily Influencer 1 email report.
 // Mock Telegram and mock email transports only; synthetic data.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, processOutbox, startIn, tap } from '../helpers/env.ts';
 import { app } from '../../apps/worker/src/index.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { EmailError, mockEmail, generateDailyReports, deliverDailyReports } from '../../apps/worker/src/reports/daily.ts';
-import type { Env } from '../../apps/worker/src/core.ts';
+import { missingConfig, type Env } from '../../apps/worker/src/core.ts';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -246,6 +246,94 @@ describe('daily Influencer 1 report', () => {
     expect(mockEmail.sent.map((m) => m.idempotencyKey)).toEqual([`report:${row.id}:1`]);
     expect(q(`SELECT status, resend_count FROM influencer_reports`)).toEqual({ status: 'simulated', resend_count: 1 });
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'report_resend'`)).toEqual({ n: 1 });
+  });
+
+  describe('live transport: Resend (WO-090), fetch stubbed, nothing leaves the machine', () => {
+    const LIVE = { ...BASE, EMAIL_MODE: 'resend', EMAIL_LIVE_ENABLED: 'true', RESEND_API_KEY: 're_SYNTHETICtestkey0123456789', EMAIL_FROM: 'M_S Trading <reports@mstrading-reports.com>', INFLUENCER_1_EMAIL: 'creator.one@mailbox-provider.com' };
+    let calls: { url: string; init: RequestInit }[] = [];
+    let answer: () => Promise<Response> = async () => new Response(JSON.stringify({ id: 'msg_synthetic_1' }), { status: 200 });
+    const realFetch = globalThis.fetch;
+    beforeEach(() => {
+      calls = [];
+      answer = async () => new Response(JSON.stringify({ id: 'msg_synthetic_1' }), { status: 200 });
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return answer();
+      }) as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+    const due = async (o: Partial<Env> = {}) => {
+      ({ env, db } = makeEnv({ ...LIVE, ...o } as Partial<Env>));
+      at('2026-12-11T21:10:00Z');
+      await generateDailyReports(env);
+    };
+
+    it('sends once with the key, sender, recipient and both formats; recorded as sent via resend', async () => {
+      await due();
+      await deliverDailyReports(env);
+      expect(calls).toHaveLength(1);
+      const { url, init } = calls[0]!;
+      expect(url).toBe('https://api.resend.com/emails');
+      const h = init.headers as Record<string, string>;
+      expect(h.authorization).toBe('Bearer re_SYNTHETICtestkey0123456789');
+      const row = q<{ id: string; status: string; transport: string; last_error: string | null }>(`SELECT id, status, transport, last_error FROM influencer_reports`);
+      expect(h['idempotency-key']).toBe(`report:${row.id}:0`);
+      const body = JSON.parse(String(init.body));
+      expect(body).toMatchObject({ from: LIVE.EMAIL_FROM, to: [LIVE.INFLUENCER_1_EMAIL], subject: expect.stringContaining('M_S Trading daily report') });
+      expect(body.html).toMatch(/Arial/);
+      expect(body.text).toMatch(/Verified enrollment revenue/);
+      expect(row).toMatchObject({ status: 'sent', transport: 'resend', last_error: null });
+      await deliverDailyReports(env);
+      expect(calls).toHaveLength(1); // already sent: never again
+      expect(mockEmail.sent).toHaveLength(0);
+    });
+
+    it('fails closed: any missing or placeholder setting means no request at all', async () => {
+      for (const o of [{ EMAIL_LIVE_ENABLED: undefined }, { EMAIL_LIVE_ENABLED: 'yes' }, { RESEND_API_KEY: undefined }, { RESEND_API_KEY: 'sk_wrong' }, { EMAIL_FROM: undefined }, { EMAIL_FROM: 'M_S Trading <reports@example.com>' }, { INFLUENCER_1_EMAIL: 'influencer1@example.invalid' }]) {
+        await due(o);
+        await deliverDailyReports(env);
+        expect(calls).toHaveLength(0);
+        expect(q(`SELECT DISTINCT status FROM influencer_reports`)).toEqual({ status: 'pending' });
+        expect(missingConfig(env).some((m) => m.startsWith('email: '))).toBe(true);
+      }
+      await due();
+      expect(missingConfig(env).filter((m) => m.startsWith('email: '))).toEqual([]);
+    });
+
+    it('429/5xx/network retry with the same key; 4xx is permanent; 409 or no id is ambiguous; nothing secret is stored', async () => {
+      await due();
+      answer = async () => new Response('{"message":"rate limited for creator.one@mailbox-provider.com"}', { status: 429 });
+      await deliverDailyReports(env);
+      answer = async () => {
+        throw new TypeError('fetch failed');
+      };
+      at('2026-12-11T21:20:00Z');
+      await deliverDailyReports(env);
+      answer = async () => new Response('{}', { status: 503 });
+      at('2026-12-11T21:40:00Z');
+      await deliverDailyReports(env);
+      answer = async () => new Response(JSON.stringify({ id: 'msg_synthetic_2' }), { status: 200 });
+      at('2026-12-11T22:30:00Z');
+      await deliverDailyReports(env);
+      expect(new Set(calls.map((c) => (c.init.headers as Record<string, string>)['idempotency-key'])).size).toBe(1);
+      expect(q(`SELECT status, attempts FROM influencer_reports`)).toEqual({ status: 'sent', attempts: 4 });
+
+      for (const [status, expected] of [[422, 'failed'], [401, 'failed'], [409, 'ambiguous']] as const) {
+        await due();
+        answer = async () => new Response('{"message":"invalid from address re_SYNTHETICtestkey0123456789"}', { status });
+        await deliverDailyReports(env);
+        expect(q(`SELECT status FROM influencer_reports`)).toEqual({ status: expected });
+      }
+      await due();
+      answer = async () => new Response('{}', { status: 200 }); // accepted but no message id
+      await deliverDailyReports(env);
+      expect(q(`SELECT status FROM influencer_reports`)).toEqual({ status: 'ambiguous' });
+      const stored = JSON.stringify(db.raw.prepare('SELECT * FROM influencer_reports').all()) + JSON.stringify(db.raw.prepare('SELECT * FROM audit_log').all()) + JSON.stringify(db.raw.prepare('SELECT * FROM outbox').all());
+      expect(stored).not.toContain('re_SYNTHETIC');
+      expect(stored).not.toContain('creator.one@');
+    });
   });
 
   it('dashboard shows report history labelled simulated, operations status and email preview', async () => {

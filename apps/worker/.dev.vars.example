@@ -15,6 +15,8 @@ RECEIPT_PROCESSOR_TOKEN=local-synthetic-receipt-processor-token-0001
 # Daily Influencer 1 report: mock transport only (nothing is ever sent). example.invalid can never receive mail.
 EMAIL_MODE=mock
 INFLUENCER_1_EMAIL=influencer1@example.invalid
+# Real delivery (production only, see docs/runbooks/email-production-configuration.md). Never set these locally:
+# EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, EMAIL_FROM="M_S Trading <reports@your-verified-domain>", RESEND_API_KEY (Worker secret)
 # Pending owner input; unset values show placeholders ("Influencer 1"/"Influencer 2", no course description).
 # INFLUENCER_1_NAME=
 # INFLUENCER_2_NAME=

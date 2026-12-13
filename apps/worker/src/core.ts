@@ -36,7 +36,11 @@ export interface Env {
   INFLUENCER_1_EMAIL?: string; // unset -> reports are generated but never delivered
   INFLUENCER_REPORT_ENABLED?: string; // 'false' stops generation
   REPORT_DELAY_MINUTES?: string; // after Addis midnight; default 5 (00:05 EAT)
-  EMAIL_MODE?: string; // disabled (default) | mock. No live provider is implemented.
+  EMAIL_MODE?: string; // disabled (default) | mock | resend
+  // Live email (WO-090): all of these, or nothing is sent. The key is a Worker secret, never a var.
+  EMAIL_LIVE_ENABLED?: string; // 'true' to allow real delivery
+  EMAIL_FROM?: string; // verified sender, e.g. "M_S Trading <reports@example.com>"
+  RESEND_API_KEY?: string;
   // Client dashboard (WO-050): Telegram IDs allowed read-only access, in addition to admins.
   DASHBOARD_VIEWER_IDS?: string;
   // Optional website synthetic demonstration (WO-060). Honoured only when ENVIRONMENT is 'local' AND the request
@@ -66,7 +70,7 @@ export function config(env: Env) {
     influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Influencer 1', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Influencer 2' },
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
-    emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : ('disabled' as const),
+    emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : ('disabled' as const),
     websiteDemo: env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local',
     websiteEnabled: env.ENROLLMENT_WEBSITE_ENABLED === 'true' || (env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local'),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
@@ -159,7 +163,8 @@ export function missingConfig(env: Env): string[] {
   if (env.ALLOW_SYNTHETIC_EVENTS === 'true' && !cfg.allowSynthetic) out.push(`ALLOW_SYNTHETIC_EVENTS is ignored outside local/test`);
   // SEC-10: the webhook secret is the only thing between the internet and the bot's update route.
   if (env.TELEGRAM_MODE === 'live' && (env.TELEGRAM_WEBHOOK_SECRET ?? '').length < 32) out.push('TELEGRAM_WEBHOOK_SECRET (32+ random characters)');
-  if (env.EMAIL_MODE && !['mock', 'disabled'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (no live provider)`);
+  if (env.EMAIL_MODE && !['mock', 'disabled', 'resend'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock or resend)`);
+  if (env.EMAIL_MODE === 'resend') out.push(...liveEmailProblems(env).map((p) => `email: ${p}`));
   return out;
 }
 
@@ -186,4 +191,15 @@ export interface Campaign {
 /** One campaign per deployment (scope). */
 export async function getCampaign(db: D1Database): Promise<Campaign | null> {
   return db.prepare('SELECT * FROM campaigns ORDER BY opens_at LIMIT 1').first<Campaign>();
+}
+
+/** Why real email delivery is off; empty means it may send. Fail closed: every item must be present and valid. */
+export function liveEmailProblems(env: Env): string[] {
+  const out: string[] = [];
+  if (env.EMAIL_MODE !== 'resend') out.push('EMAIL_MODE is not resend');
+  if (env.EMAIL_LIVE_ENABLED !== 'true') out.push('EMAIL_LIVE_ENABLED is not true');
+  if (!/^re_[A-Za-z0-9_]{16,}$/.test(env.RESEND_API_KEY ?? '')) out.push('RESEND_API_KEY missing or malformed');
+  if (!/^([^<>@\r\n]{1,64} )?<?[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}>?$/i.test(env.EMAIL_FROM ?? '') || /example\.|\.invalid>?$|\.test>?$/i.test(env.EMAIL_FROM ?? '')) out.push('EMAIL_FROM missing or not a real sender');
+  if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/i.test(env.INFLUENCER_1_EMAIL?.trim() ?? '') || /@example\.|\.invalid$|\.test$/i.test(env.INFLUENCER_1_EMAIL ?? '')) out.push('INFLUENCER_1_EMAIL missing or a placeholder');
+  return out;
 }

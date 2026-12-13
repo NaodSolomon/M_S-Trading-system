@@ -1,6 +1,6 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { csvCell, formatAddis, maskId } from '@mc/domain';
-import { audit, auditStmt, clock, config, getCampaign, getSetting, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { audit, auditStmt, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
 import { correctAttribution } from '../attribution/index.ts';
 import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
@@ -49,7 +49,7 @@ export const commands: Record<string, Command> = {
       `Outbox: pending ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}, failed ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}, ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
       `Devices: active ${await one(`SELECT count(*) n FROM devices WHERE status = 'active'`)}, no contact for 30+ min ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(staleBefore).first<{ n: number }>())?.n ?? 0}`,
       `Last credit recorded ${when(await max('SELECT max(received_at) v FROM incoming_credits'))}`,
-      `Email reports: ${config(env).emailMode === 'mock' ? 'MOCK (simulated, nothing is sent)' : 'delivery disabled'}`,
+      `Email reports: ${config(env).emailMode === 'mock' ? 'MOCK (simulated, nothing is sent)' : config(env).emailMode === 'resend' ? (liveEmailProblems(env).length ? 'LIVE configured but OFF (see missing configuration)' : 'LIVE via Resend') : 'delivery disabled'}`,
       `Missing configuration: ${missingConfig(env).join(', ') || 'none'}`,
     ].join('\n');
   },

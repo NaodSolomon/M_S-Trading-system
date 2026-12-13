@@ -1,9 +1,10 @@
 // Daily Influencer 1 email report (WO-047/048/049). Influencer 2 never gets one (DB CHECK + no code path).
 // Stages: calculate -> immutable snapshot row (one per campaign/influencer/Addis day) -> delivery queue on the
 // same row -> transport -> acknowledgement. Bounded retries; an unknown outcome is 'ambiguous' and only an
-// admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'.
+// admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'. Real delivery
+// (Resend) needs EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, RESEND_API_KEY, EMAIL_FROM and a real recipient.
 import { addisDate, lastCompletedReportDay, rate } from '@mc/domain';
-import { alertAdmins, clock, config, getCampaign, nowIso, randomId, type Env } from '../core.ts';
+import { alertAdmins, clock, config, getCampaign, liveEmailProblems, nowIso, randomId, type Env } from '../core.ts';
 import { computeAnalytics, loadDataset, type Dataset } from '../analytics/index.ts';
 
 const DAY_MS = 86400_000;
@@ -129,7 +130,13 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html: string;
-  idempotencyKey: string; // for a future provider: same key -> same message
+  idempotencyKey: string; // same key -> the provider sends at most once (Resend keeps keys for 24 hours)
+}
+interface Transport {
+  name: 'mock' | 'resend';
+  /** Status recorded on success: a mock delivery is never 'sent'. */
+  okStatus: 'simulated' | 'sent';
+  send(m: EmailMessage): Promise<void>;
 }
 /** Local/test transport: records messages in memory, never touches the network. */
 export const mockEmail = {
@@ -140,14 +147,49 @@ export const mockEmail = {
     this.fail = null;
   },
 };
-/** Only the mock exists. Anything else (including 'live') delivers nothing: fail closed. */
-function emailTransport(env: Env): ((m: EmailMessage) => Promise<void>) | null {
-  if (config(env).emailMode !== 'mock') return null;
-  return async (m) => {
-    const err = mockEmail.fail?.(m);
-    if (err) throw err;
-    mockEmail.sent.push(m);
-  };
+const RESEND_URL = 'https://api.resend.com/emails';
+const SEND_TIMEOUT_MS = 15_000;
+
+/** Resend HTTPS API (WO-090). Errors are classified, never echoed: no address, key or provider body is kept. */
+async function resendSend(env: Env, m: EmailMessage) {
+  let res: Response;
+  try {
+    res = await fetch(RESEND_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': m.idempotencyKey },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [m.to], subject: m.subject, html: m.html, text: m.text }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+  } catch {
+    // Timeout or network: the provider may or may not have it. Retrying with the same idempotency key cannot
+    // produce a second email while Resend remembers the key (24 h; retries end within about an hour).
+    throw new EmailError('network', false);
+  }
+  if (res.ok) {
+    const body = (await res.json().catch(() => null)) as { id?: unknown } | null;
+    if (typeof body?.id === 'string') return;
+    throw new Error('accepted without a message id'); // unknown outcome: 'ambiguous', an admin decides
+  }
+  if (res.status === 409) throw new Error('idempotency conflict'); // same key in flight or reused: ambiguous
+  if (res.status === 429 || res.status >= 500) throw new EmailError(`http_${res.status}`, false);
+  throw new EmailError(`http_${res.status}`, true); // 400/401/403/422: configuration or sender problem
+}
+
+/** Mock in local/test; Resend only when every live setting is present (liveEmailProblems). Otherwise nothing. */
+function emailTransport(env: Env): Transport | null {
+  const mode = config(env).emailMode;
+  if (mode === 'mock')
+    return {
+      name: 'mock',
+      okStatus: 'simulated',
+      send: async (m) => {
+        const err = mockEmail.fail?.(m);
+        if (err) throw err;
+        mockEmail.sent.push(m);
+      },
+    };
+  if (mode === 'resend' && liveEmailProblems(env).length === 0) return { name: 'resend', okStatus: 'sent', send: (m) => resendSend(env, m) };
+  return null;
 }
 
 // ---- Generation ----
@@ -193,8 +235,8 @@ interface ReportRow {
 
 /** Delivers due reports. With delivery disabled nothing changes: rows stay queued and visible as pending. */
 export async function deliverDailyReports(env: Env, limit = 10): Promise<{ delivered: number; failed: number }> {
-  const send = emailTransport(env);
-  if (!send) return { delivered: 0, failed: 0 };
+  const transport = emailTransport(env);
+  if (!transport) return { delivered: 0, failed: 0 };
   const db = env.DB;
   const recipient = env.INFLUENCER_1_EMAIL?.trim();
   const due = await db.prepare(`SELECT id, snapshot, attempts, resend_count, period_end FROM influencer_reports WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY period_start LIMIT ?`).bind(nowIso(), limit).all<ReportRow>();
@@ -203,7 +245,7 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
   for (const row of due.results) {
     const lease = await db.prepare(`UPDATE influencer_reports SET next_attempt_at = ? WHERE id = ? AND status = 'pending' AND next_attempt_at <= ?`).bind(new Date(clock.now() + LEASE_MS).toISOString(), row.id, nowIso()).run();
     if (lease.meta.changes !== 1) continue; // another run holds it
-    const finish = (status: string, error: string | null, extra = '') => db.prepare(`UPDATE influencer_reports SET status = ?, last_error = ?, transport = 'mock'${extra} WHERE id = ?`).bind(status, error, row.id);
+    const finish = (status: string, error: string | null) => db.prepare(`UPDATE influencer_reports SET status = ?, last_error = ?, transport = ? WHERE id = ?`).bind(status, error, transport.name, row.id);
     if (!recipient) {
       await finish('skipped', 'no_recipient_configured').run();
       continue;
@@ -214,8 +256,8 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
     }
     const email = renderReportEmail(JSON.parse(row.snapshot) as ReportSnapshot);
     try {
-      await send({ to: recipient, ...email, idempotencyKey: `report:${row.id}:${row.resend_count}` });
-      await db.prepare(`UPDATE influencer_reports SET status = 'simulated', attempts = attempts + 1, last_error = NULL, transport = 'mock', delivered_at = ? WHERE id = ?`).bind(nowIso(), row.id).run();
+      await transport.send({ to: recipient, ...email, idempotencyKey: `report:${row.id}:${row.resend_count}` });
+      await db.prepare(`UPDATE influencer_reports SET status = ?, attempts = attempts + 1, last_error = NULL, transport = ?, delivered_at = ? WHERE id = ?`).bind(transport.okStatus, transport.name, nowIso(), row.id).run();
       delivered++;
     } catch (e) {
       failed++;
@@ -224,7 +266,7 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
       const reason = e instanceof EmailError ? (e.permanent ? 'permanent_failure' : 'temporary_failure') : 'unknown_outcome';
       const status = !(e instanceof EmailError) ? 'ambiguous' : e.permanent || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
       await db.batch([
-        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, transport = 'mock' WHERE id = ?`).bind(status, attempts, new Date(clock.now() + 2 ** attempts * 60_000).toISOString(), reason, row.id),
+        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, transport = ? WHERE id = ?`).bind(status, attempts, new Date(clock.now() + 2 ** attempts * 60_000).toISOString(), reason, transport.name, row.id),
         ...(status === 'pending' ? [] : alertAdmins(db, env, `email-report:${row.id}:${row.resend_count}`, `Daily influencer report ${row.id} is ${status} (${reason}). Check, then /resend_report ${row.id} <reason>.`)),
       ]);
     }

@@ -2,7 +2,7 @@
 // (requireViewer); write actions (corrections, resends) exist only as audited admin bot commands.
 import type { Context, Hono } from 'hono';
 import { CATEGORIES, csvCell, resolveRange, type Category, type RangeKey } from '@mc/domain';
-import { audit, clock, config, getCampaign, missingConfig, type Env } from '../core.ts';
+import { audit, clock, config, getCampaign, liveEmailProblems, missingConfig, type Env } from '../core.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
@@ -90,6 +90,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       pendingJoinRequests: null, // not queued: the bot approves or declines each join request when it arrives
       email: {
         mode: cfg.emailMode,
+        live: cfg.emailMode === 'resend' && liveEmailProblems(c.env).length === 0,
         recipientConfigured: !!c.env.INFLUENCER_1_EMAIL,
         reportingEnabled: cfg.reportEnabled,
         lastCompletedPeriod: await max(`SELECT max(period_start) v FROM influencer_reports`),
