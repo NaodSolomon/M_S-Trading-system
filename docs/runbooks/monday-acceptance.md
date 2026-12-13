@@ -3,9 +3,9 @@
 Nothing in this file has been run. Every row starts as **NOT RUN**. Record each result as LIVE PASS / FAIL / NOT RUN / BLOCKED, with date, tester and evidence location (private store, not Git).
 Mocked, emulator and local results from MC-OVERNIGHT-001, MC-INTEGRATION-003 and MC-INTEGRATION-004 are **not** acceptance evidence.
 
-Updated in MC-INTEGRATION-004 (WO-039) MC-INTEGRATION-005A (WO-063: final attribution rules, Telegram-first enrollment) and MC-INTEGRATION-005B (WO-080: English/Amharic bot, button navigation, native Telegram receipts read by the receipt processor, customer website retired). Related procedures: `samsung-m13-client-acceptance.md` (merchant phone), `physical-device-testing.md`, `telegram-local-testing.md` (live bot scenarios L1–L36), `receipt-processor-local-testing.md`, `client-dashboard.md`, `influencer-email-reporting.md`. `optional-website-demo.md` is kept only for the archived website (off by default since 005B).
+Updated in MC-INTEGRATION-004 (WO-039) MC-INTEGRATION-005A (WO-063: final attribution rules, Telegram-first enrollment) MC-INTEGRATION-005B (WO-080: English/Amharic bot, button navigation, native Telegram receipts read by the receipt processor, customer website retired) and MC-OVERNIGHT-002 (redesigned receiver screen and dashboard, Resend email transport switched off, processor container and production templates, security hardening with migration 0005). Related procedures: `samsung-m13-client-acceptance.md` (merchant phone), `physical-device-testing.md`, `telegram-local-testing.md` (live bot scenarios L1–L36), `receipt-processor-local-testing.md`, `client-dashboard.md`, `influencer-email-reporting.md`. `optional-website-demo.md` is kept only for the archived website (off by default since 005B).
 
-**Already approved by the owner (2026-12-12, on the emulator / local preview, appearance only):** the Android receiver visuals and the influencer email design. They need no repeated visual approval; physical-device appearance and runtime behaviour are still to be checked in section 2.
+**Already approved by the owner (2026-12-12, on the emulator / local preview, appearance only):** the influencer email design (unchanged since). The Android receiver was **redesigned in MC-OVERNIGHT-002** (authorized by WO-081), so the 2026-12-12 approval covers the old screen only: the new screen needs the owner's approval (founder manual test C-03) and the client-phone check M3a. The client dashboard was also restyled (WO-082) and needs the owner's look.
 
 ## 0. Go/no-go gates (must be decided before any live payment)
 | Gate | Decision ref | Required evidence | Status |
@@ -33,10 +33,10 @@ Updated in MC-INTEGRATION-004 (WO-039) MC-INTEGRATION-005A (WO-063: final attrib
 1. Client creates the Cloudflare account (free plan; confirm no paid auto-upgrade), a **test** bot in BotFather, and a private **test** chat with the bot as admin (invite users + approve join requests).
 2. `wrangler login` (client account), `wrangler d1 create masterclass-test`, then put the id in a `wrangler.test.jsonc` copy. Do not commit account ids or tokens.
 3. Secrets: `wrangler secret put TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (random 32+ chars), plus `RECEIPT_PROCESSOR_TOKEN` (random 32+ chars, the same value on the processor host) and vars `ENVIRONMENT=test`, `TELEGRAM_MODE=live`, `MASTERCLASS_CHAT_ID`, `ADMIN_TELEGRAM_IDS`, `RECEIVING_ACCOUNTS` (suffixes only), `TELEGRAM_BOT_USERNAME`. Keep `ALLOW_SYNTHETIC_EVENTS=false`, `AUTO_MATCH_*=false` at first.
-4. `wrangler d1 migrations apply DB --remote` (includes 0004: saved language, bot flows, receipt jobs); insert the real campaign and affiliate rows (Q01/Q02/Q49/Q53) with a reviewed SQL file.
+4. `wrangler d1 migrations apply DB --remote` (includes 0004: saved language, bot flows, receipt jobs; and 0005: receipt lease tokens, rate limits); insert the real campaign and affiliate rows (Q01/Q02/Q49/Q53) with a reviewed SQL file.
 5. Deploy to the test worker **only with owner approval**; set the webhook: `setWebhook` with `secret_token` and `allowed_updates=["message","callback_query","chat_join_request"]` (callback_query is required for the source questionnaire buttons).
 6. BotFather: set the command menu to the ten customer commands, English list plus the Amharic list for language code `am` (`docs/architecture/telegram-first-enrollment.md`, owner-approved wording only). No `/setdomain`: the customer website is retired.
-6a. Start the receipt processor on its host: `npm run receipt:processor -- --worker https://<test-worker-host>` with `RECEIPT_PROCESSOR_TOKEN` in its environment. Check that the bot reads a synthetic receipt before any real one.
+6a. Start the receipt processor on its host: the container in `deploy/receipt-processor/` (see `docs/runbooks/production-deployment.md`), or `npm run receipt:processor -- --worker https://<test-worker-host>`, with `RECEIPT_PROCESSOR_TOKEN` in its environment. Check that the bot reads a synthetic receipt before any real one.
 7. Build `:app:assembleProductionDebug` (after real templates exist) and record the APK SHA-256.
 
 ## 2. Real device and paired evidence (per provider)
@@ -67,6 +67,8 @@ Use `docs/evidence/device-feasibility-checklist.md`. Then write real templates i
 | 22 | First `/start` shows only the bilingual language picker (no prices); Amharic and English both complete registration; `/language` switch keeps fee, attribution and claim; returning user is not asked again | NOT RUN | |
 | 23 | Notifications (approval, rejection, invitation) arrive in the language saved at the time of sending; invitation expiry shown in Addis time | NOT RUN | |
 | 24 | Receipt processor stopped: customer is told to type the reference within about 3 minutes; restart resumes | NOT RUN | |
+| 25 | Receiver phone: Sync now with the server unreachable shows **Disconnected** and does not advance "Last successful sync"; recovers to **Operational** (MC-AND-004) | NOT RUN | |
+| 26 | Dashboard Operations shows the receipt reader's last poll and "Recent contact" only while it polls | NOT RUN | |
 | 19 | Client dashboard: `/dashboard` link, sign-in on the client's phone, figures match a hand count of the test enrollments, CSV export, sign-out, unauthorized account refused | NOT RUN | |
 | 20 | Attribution correction by admin with reason (Influencer 2 / M_S Trading only; Influencer 1 refused); price of an existing enrollment unchanged | NOT RUN | |
 | 21 | Refund vs access revocation: revenue changes only for a recorded refund | NOT RUN | |

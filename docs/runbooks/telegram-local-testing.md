@@ -19,9 +19,9 @@ For the owner. Runs the real bot `@mstrading01bot` against a Worker on your PC, 
 
 `.dev.vars` holds the token and webhook secret and stays untracked. `.dev.vars.live` holds only non-secret overrides and is loaded after `.dev.vars`. Both are git-ignored; check with `git check-ignore -v apps/worker/.dev.vars apps/worker/.dev.vars.live`.
 
-## 0. Status (MC-INTEGRATION-005B, 2026-12-13)
+## 0. Status (updated MC-OVERNIGHT-002, 2026-12-13)
 
-Prepared offline. **No live scenario has been run** (L1–L36 all NOT RUN). MC-INTEGRATION-005B changed the bot again: bilingual welcome and saved language, button-driven navigation, and receipts sent as photos or PDFs inside Telegram (read by the local receipt processor). See `docs/architecture/telegram-language-management.md` and `docs/architecture/native-telegram-receipt-processing.md`. `apps/worker/.dev.vars.live` contains:
+Prepared offline. **No live scenario has been run** (L1–L36 all NOT RUN). MC-OVERNIGHT-002 added migration 0005 (receipt lease tokens, per-visitor rate limits): run `npm run db:migrate:live` before starting the live-test Worker, or receipt scenarios fail with `poll failed: HTTP 500`. It also refined the wording (shorter language-change prompt, localized receipt status words, fee-based amount example, a check prompt for references OCR may have misread). MC-INTEGRATION-005B changed the bot again: bilingual welcome and saved language, button-driven navigation, and receipts sent as photos or PDFs inside Telegram (read by the local receipt processor). See `docs/architecture/telegram-language-management.md` and `docs/architecture/native-telegram-receipt-processing.md`. `apps/worker/.dev.vars.live` contains:
 - Test group: `-1005742914896` ("Test1").
 - Admin: `477462298` (@Nadoom360).
 - Test-user allowlist: `477462298` only.
@@ -81,7 +81,7 @@ node scripts/telegram-check.mjs --config
 
 Run each in its own PowerShell window, from the repository root, in this order.
 
-Terminal 1, the live-test Worker (first time only: `npm run db:migrate:live` and `npm run db:seed:live`; after pulling this batch, run `npm run db:migrate:live` again for migration 0004):
+Terminal 1, the live-test Worker (first time only: `npm run db:migrate:live` and `npm run db:seed:live`; after pulling, run `npm run db:migrate:live` again; migrations 0004 and 0005 are needed):
 ```powershell
 npm run dev:live
 ```
@@ -91,7 +91,7 @@ Terminal 2, the receipt processor (only for receipt scenarios; one instance at a
 ```powershell
 npm run receipt:processor -- --worker http://127.0.0.1:8788
 ```
-Wait for `receipt processor polling http://127.0.0.1:8788`. Health check from any terminal: `Invoke-RestMethod http://127.0.0.1:8790/health`. Stop it with `Ctrl+C` (it finishes the current receipt first). It uses about 120 MB idle and up to about 280 MB while reading.
+Wait for `receipt processor polling http://127.0.0.1:8788`. Health check from any terminal: `Invoke-RestMethod http://127.0.0.1:8790/health`. Stop it with `Ctrl+C` (it finishes the current receipt first). It uses about 70 MB idle plus a reader child of about 220–390 MB per receipt (measured in MC-OVERNIGHT-002; the child is replaced past 450 MB).
 
 Terminal 3, the polling bridge (one instance at a time):
 ```powershell

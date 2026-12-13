@@ -51,7 +51,22 @@ It refuses anything but `http://127.0.0.1:<port>` and a Worker with `TELEGRAM_MO
 
 **Benchmark:** `npm run receipt:bench -- --runs 5 --json $env:TEMP\bench.json`. Results from 005B are in `docs/evidence/mc-integration-005b/receipt-benchmark.json`.
 
-**Automated tests:** `npx vitest run tests/integration/receipt-reader.test.ts tests/integration/receipt-processor.test.ts tests/e2e/telegram-native.test.ts`
+**Load test (WO-087):** `node services/receipt-processor/load.mjs --json $env:TEMP\load.json` runs staged synthetic workloads (10 consecutive, 25 simultaneous, 50 queued, large files, refused inputs, malformed files and decompression bombs) through the same isolated reader. It takes about 2 minutes and peaks around 550 MB; close other heavy programs first. Results from MC-OVERNIGHT-002: `docs/evidence/mc-overnight-002/processor-load.md`.
+
+**Settings (environment, all optional):**
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RECEIPT_HEAP_MB` | 384 | Heap cap of the isolated reader child (`--max-old-space-size`) |
+| `RECEIPT_RECYCLE_MB` | 450 | Replace the reader child after a job if its memory passed this (use 350 on a 1 GB host) |
+| `RECEIPT_JOB_MS` | 60000 | Per-receipt time limit; the child is killed past it |
+| `RECEIPT_MAX_FAILURES` | 20 | Consecutive failed polls before the processor exits |
+| `RECEIPT_HEALTH_PORT` | 8790 | Health endpoint and single-instance lock |
+| `RECEIPT_WORKER_URL` | `http://127.0.0.1:8787` | Worker to poll (same as `--worker`) |
+
+Images above 25 megapixels are refused before decoding (was 40 MP before MC-OVERNIGHT-002; 40 MP files reached about 645 MB).
+
+**Automated tests:** `npx vitest run tests/integration/receipt-reader.test.ts tests/integration/receipt-processor.test.ts tests/integration/receipt-isolation.test.ts tests/e2e/telegram-native.test.ts`
 
 ## 4. What the customer sees when something fails
 
@@ -63,6 +78,8 @@ It refuses anything but `http://127.0.0.1:<port>` and a Worker with `TELEGRAM_MO
 | File too big (>10 MB), wrong type, protected PDF, unreadable | Message with a retry button ("Send Another Receipt" or "Try Again") and "Enter reference manually" |
 | More than 10 receipts per customer per day | Asked to type the reference |
 | OCR and QR references disagree | Treated as unreadable: nothing is pre-filled; customer sends another receipt or types the reference |
+| Reference contains a character OCR often confuses (O/0, I/1, S/5, B/8) | Pre-filled but flagged: the bot asks the customer to check it against the receipt (P29). Matching stays exact, so a misread reference can only send the claim to manual review, never match another payment |
+| Worker restarted or unreachable mid-job | The processor keeps the result and retries the post; the job lease (2 min, per-lease token) stops a stale or duplicate result from overwriting a newer one |
 
 ## 5. Troubleshooting
 
@@ -74,8 +91,10 @@ It refuses anything but `http://127.0.0.1:<port>` and a Worker with `TELEGRAM_MO
 | `poll failed: receipt routes off (404 ...)` | The Worker has no `RECEIPT_PROCESSOR_TOKEN`; add it and restart the Worker |
 | Processor exits after 20 failed polls | Worker not running or wrong `--worker` address |
 | Bot always asks for the reference | Processor not running, Worker has no token (job routes 404), or migration 0004 missing |
+| `poll failed: HTTP 500` on every poll (Worker log: `no such column: lease_token`) | Migration 0005 not applied to that database: stop the Worker, `npm run db:migrate:local` (or `db:migrate:live`), restart |
+| `job <id> no longer leased` | The job's lease expired, was cancelled by the customer or went to another attempt; its result is discarded on purpose. Nothing to fix |
 | `Refusing to send the processor token over plain http` | Use `https://` for any non-local Worker |
 
 ## 6. Limits
 
-Accuracy on **genuine** CBE and telebirr receipts is unknown: only synthetic layouts were tested (MC-REC-003). The scanned synthetic telebirr PDF still reads `TBSYNO00042` instead of `TBSYN00042`, which the customer must correct. The owner's laptop must not be the production host (see the hosting section of the architecture document).
+Accuracy on **genuine** CBE and telebirr receipts is unknown: only synthetic layouts were tested (MC-REC-003). OCR can still confuse O and 0 (for example `TBSYNO00042` for `TBSYN00042`); such references are now flagged for the customer to check (MC-REC-003 mitigated, not solved). Amounts were correct in every synthetic load-test read. The owner's laptop must not be the production host (see the hosting section of the architecture document).

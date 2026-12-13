@@ -32,11 +32,11 @@ As in `physical-device-testing.md` §3. Client-specific:
 
 ## 3. Samsung background settings (One UI 6.1)
 
-1. Settings → Apps → Masterclass Receiver → Battery → **Unrestricted**.
+1. Settings → Apps → M_S Trading Receiver → Battery → **Unrestricted**.
 2. Settings → Battery → Background usage limits:
    - **Put unused apps to sleep**: either off, or the app listed under "Never sleeping apps".
    - Make sure the app is not under "Sleeping apps" or "Deep sleeping apps".
-3. Settings → Apps → Masterclass Receiver → Mobile data → **Allow background data usage** on.
+3. Settings → Apps → M_S Trading Receiver → Mobile data → **Allow background data usage** on.
 4. Settings → Device care → **Auto optimization**: note whether a daily restart is scheduled. If so, P9 (restart recovery) must pass.
 5. Photograph or screenshot each setting for the private evidence store. Crop out notifications and personal information.
 
@@ -46,10 +46,11 @@ As in `physical-device-testing.md` §3. Client-specific:
 |---|---|---|---|
 | M1 | Installation | installs; correct flavor and SHA-256 | NOT RUN |
 | M2 | SMS permission | granted through Android's own prompt | NOT RUN |
-| M3 | Pairing / Keystore | registered; `/devices` lists it | NOT RUN |
+| M3 | Pairing / Keystore | app shows "Paired · device …<last 6>" and, after Sync now, **Operational**; `/devices` lists it | NOT RUN |
+| M3a | Screen on the M13 (redesign cb9e6c6) | header, Overall status card and Details readable at the phone's font size; no text under the status or navigation bar; pairing code field visible above the keyboard | NOT RUN |
 | M4 | Background execution (15–30 min, app closed) | heartbeats continue | NOT RUN |
 | M5 | Screen-off 30+ min, **not charging** | heartbeats continue or recover at wake | NOT RUN (needs a Wi-Fi-reachable backend) |
-| M6 | Network outage 3 min (flight mode) | recovers within about 60 s after reconnect | NOT RUN |
+| M6 | Network outage 3 min (flight mode) | during the outage, Sync now shows **Disconnected** and "Last successful sync" does not advance (MC-AND-004); recovers to **Operational** within about 60 s after reconnect | NOT RUN |
 | M7 | Device restart | resumes without opening the app | NOT RUN |
 | M8 | Genuine telebirr incoming credit, small amount, **only if D01 allows** | sender recorded; fields match the customer's receipt; balance discarded; **no automatic approval** | NOT RUN |
 | M9 | Genuine CBE incoming credit, small amount, **only if D01 allows** | amount and account suffix match; FT reference absent, so the credit is stored under a placeholder and needs `/link_credit` with a reason | NOT RUN |
@@ -62,7 +63,7 @@ M8/M9 also need the real templates (D02/D03, AND-17). Until then, a genuine SMS 
 
 ## 5. Handoff to the merchant
 
-- Show where the app status is: registered, last sync, SMS permission.
+- Show the Overall status card: **Operational** is normal; amber (Sync pending, Disconnected, Status unknown) usually clears by itself or with Sync now; red (Action required, Permission required, Not paired) needs the admin. Show the Details rows (SMS permission, last sync, waiting to upload).
 - Explain what to do when the phone is replaced or lost: tell the admin, who runs `/revoke_device`, then pair the replacement.
 - Explain not to clear the app's data, which would require re-pairing, and not to put the app to sleep.
 - Turn **USB debugging off** before handing the phone back.

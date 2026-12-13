@@ -42,7 +42,7 @@ adb -s <serial> install -r apps/android-receiver/app/build/outputs/apk/synthetic
 adb -s <serial> reverse tcp:8787 tcp:8787        # phone's 127.0.0.1:8787 -> PC's Worker (USB only, nothing exposed)
 ```
 
-1. Open **Masterclass Receiver (synthetic)** and grant the SMS permission when asked.
+1. Open **M_S Trading Receiver** (synthetic build: amber "SYNTHETIC TEST BUILD" chip) and grant the SMS permission when asked.
    - If Android shows "Restricted setting", the phone's owner may allow it under App info → ⋮ → Allow restricted settings. That is Android's own documented flow.
    - Do not use other workarounds, and never root.
 2. Get a pairing code. With a live bot, the admin sends `/paircode`. With a local mock Worker the bot reply goes nowhere, so run `npm run pair:local` instead (8787), or `node scripts/local-pair-code.mjs --persist .wrangler/state-demo` for the demo instance. It is single use and valid 15 minutes.
@@ -69,7 +69,7 @@ Record PASS / FAIL / NOT RUN, the time and the evidence: a screenshot, `adb logc
 | P9 | Restart recovery | `adb reboot`; then `adb reverse tcp:8787 tcp:8787` again | heartbeat resumes without opening the app |
 | P10 | Queue persistence | needs a recognized SMS: **blocked** (see above) | — |
 | P11 | Upgrade preservation | `adb install -r` a rebuilt APK | `firstInstallTime` unchanged (`adb shell dumpsys package et.masterclass.receiver.synthetic \| findstr Time`); permission kept; same device ID; next sync accepted |
-| P12 | Samsung battery optimization | Settings → Apps → Masterclass Receiver → Battery → **Unrestricted**; Settings → Battery → Background usage limits → **Never sleeping apps** → add | setting recorded; P5–P9 repeated with it |
+| P12 | Samsung battery optimization | Settings → Apps → M_S Trading Receiver → Battery → **Unrestricted**; Settings → Battery → Background usage limits → **Never sleeping apps** → add | setting recorded; P5–P9 repeated with it |
 | P13 | Extended Doze | needs a reachable HTTPS test backend or approved LAN access: **blocked** | — |
 | P14 | Privacy | `adb logcat -d -s McSync` and app storage | no SMS text, balance, OTP or full account numbers in logs; queue file encrypted |
 | P15 | Other SMS | send any normal SMS to the phone | ignored; nothing reaches the server |
