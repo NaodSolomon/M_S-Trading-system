@@ -142,13 +142,17 @@ export async function receiptPdf({ provider = 'cbe', mode = 'text', pages = 1, m
   if (mode === 'scanned') {
     const jpeg = await receiptImage({ provider, format: 'jpeg' });
     const { w: W, h: H } = imageSize(jpeg, 'jpeg');
-    return assemble([
-      '<< /Type /Catalog /Pages 2 0 R >>',
-      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W / 2} ${H / 2}] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>`,
-      stream(`/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpeg),
-      stream('', `q ${W / 2} 0 0 ${H / 2} 0 0 cm /Im1 Do Q`),
-    ]);
+    // `pages` copies of the scan (load tests); objects per page: page, image, content.
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages} >>`];
+    for (let i = 0; i < pages; i++) {
+      const o = 3 + i * 3;
+      objs.push(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W / 2} ${H / 2}] /Resources << /XObject << /Im1 ${o + 1} 0 R >> >> /Contents ${o + 2} 0 R >>`,
+        stream(`/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpeg),
+        stream('', `q ${W / 2} 0 0 ${H / 2} 0 0 cm /Im1 Do Q`),
+      );
+    }
+    return assemble(objs);
   }
   const text = spec.lines.map((l, i) => `BT /F1 11 Tf 40 ${760 - i * 20} Td (${esc(l)}) Tj ET`).join('\n');
   const objs = [

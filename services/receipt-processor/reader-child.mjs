@@ -13,7 +13,8 @@ process.on('message', async (m) => {
   // in-process timer can interrupt, like the catastrophic regex SEC-01 described.
   if (process.env.RECEIPT_CHILD_TEST_HANG === '1') for (;;);
   const result = await reader.read(m.bytes);
-  process.send?.({ id: m.id, result });
+  const u = process.resourceUsage(); // for health and load tests: peak memory and CPU of this child so far
+  process.send?.({ id: m.id, result, usage: { maxRssKb: u.maxRSS, rssKb: Math.round(process.memoryUsage().rss / 1024), cpuMs: Math.round((u.userCPUTime + u.systemCPUTime) / 1000) } });
 });
 process.on('disconnect', () => process.exit(0)); // the parent is gone
 process.send?.({ ready: true });

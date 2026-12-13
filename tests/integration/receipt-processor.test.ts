@@ -6,22 +6,32 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
 import { t } from '../../apps/worker/src/telegram/messages.ts';
 import { receiptImage } from '../../services/receipt-processor/fixtures.mjs';
-import { lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
+import { T0, clock, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 let servers: Server[] = [];
 afterEach(() => {
-  servers.forEach((s) => s.close());
+  servers.forEach((s) => {
+    s.closeAllConnections();
+    s.close();
+  });
   servers = [];
 });
 
-/** Loopback HTTP server that hands every request to the Worker app with this env. */
-function forwarder(env: Env): Promise<string> {
+/** What the link to the Worker does with one request: pass it, answer 503, deliver it but lose the answer, or hang. */
+type Fault = 'pass' | '503' | 'drop' | 'hang';
+
+/** Loopback HTTP server that hands every request to the Worker app with this env, optionally with faults. */
+function forwarder(env: Env, fault: (path: string) => Fault = () => 'pass'): Promise<string> {
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    const f = fault(req.url!);
+    if (f === 'hang') return;
+    if (f === '503') return res.writeHead(503).end();
     const r = await app.request(req.url!, { method: req.method, headers: req.headers as Record<string, string>, body: chunks.length ? Buffer.concat(chunks) : undefined }, env);
+    if (f === 'drop') return res.socket?.destroy(); // the Worker acted on it; the processor never hears back
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   });
@@ -29,18 +39,32 @@ function forwarder(env: Env): Promise<string> {
   return new Promise((ok) => s.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${(s.address() as { port: number }).port}`)));
 }
 
-function runProcessor(worker: string, token: string, ...extra: string[]): Promise<{ code: number | null; out: string }> {
-  return new Promise((ok) => {
-    const port = String(20000 + Math.floor(Math.random() * 20000));
-    const p = spawn(process.execPath, ['services/receipt-processor/server.mjs', '--worker', worker, '--vars', 'nonexistent.vars', '--health-port', port, ...extra], {
-      env: { ...process.env, RECEIPT_PROCESSOR_TOKEN: token, RECEIPT_MAX_FAILURES: '2' },
-    });
-    let out = '';
-    p.stdout.on('data', (d) => (out += d));
-    p.stderr.on('data', (d) => (out += d));
-    p.on('exit', (code) => ok({ code, out }));
+function startProcessor(worker: string, token: string, extra: string[] = [], maxFailures = '2') {
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const p = spawn(process.execPath, ['services/receipt-processor/server.mjs', '--worker', worker, '--vars', 'nonexistent.vars', '--health-port', port, ...extra], {
+    env: { ...process.env, RECEIPT_PROCESSOR_TOKEN: token, RECEIPT_MAX_FAILURES: maxFailures },
   });
+  let out = '';
+  p.stdout.on('data', (d) => (out += d));
+  p.stderr.on('data', (d) => (out += d));
+  const done = new Promise<{ code: number | null; out: string }>((ok) => p.on('exit', (code) => ok({ code, out })));
+  return { p, done };
 }
+const runProcessor = (worker: string, token: string, ...extra: string[]) => startProcessor(worker, token, extra).done;
+
+/** A registered customer with one receipt waiting in the queue, the processor already marked as up. */
+async function queuedReceipt(env: Env, U: string) {
+  await startIn(env, U);
+  await tap(env, U, 'M_S Trading');
+  await tap(env, U, 'Register Now');
+  expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
+  await tap(env, U, 'Submit Receipt');
+  await tap(env, U, 'telebirr');
+  mockTelegram.files.set('f1', new Uint8Array(await receiptImage({ provider: 'telebirr', format: 'jpeg' })));
+  await webhook(env, { message: { photo: [{ file_id: 'f1', file_unique_id: 'u1', file_size: 40000, width: 900, height: 600 }], chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
+  expect(lastReply(U)).toBe(t('en', 'receipt_received'));
+}
+const notices = (U: string) => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && /^Please check the details/.test(String(c.params.text ?? ''))).length;
 
 describe('receipt processor service', () => {
   it('leases, downloads, reads and posts one job, then exits with --once; logs carry no token or receipt values', async () => {
@@ -66,6 +90,46 @@ describe('receipt processor service', () => {
     await processOutbox(env);
     expect(lastReply(U)).toMatch(/^Please check the details we found:[\s\S]*TBSYN00042[\s\S]*3,300 ETB/);
   }, 60_000);
+
+  it('WO-088: Worker outage and a lost acknowledgement: bounded retries, the job is read once, one notice', async () => {
+    const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
+    const U = '7900000002';
+    await queuedReceipt(env, U);
+    let leases = 0;
+    let results = 0;
+    const worker = await forwarder(env, (path) => {
+      if (path.endsWith('/lease') && ++leases <= 2) return '503'; // Worker down for two polls
+      if (path.endsWith('/result') && ++results === 1) return 'drop'; // result stored, answer lost
+      return 'pass';
+    });
+    const run = await startProcessor(worker, TOKEN, ['--once'], '5').done;
+    expect(run.code).toBe(0);
+    expect(run.out.match(/poll failed: HTTP 503/g)).toHaveLength(2);
+    expect(run.out).toMatch(/photo -> fields:\d+ .*post 409/); // the retry finds the job already finished
+    expect(db.raw.prepare('SELECT status, attempts, lease_token FROM receipt_jobs').get()).toEqual({ status: 'done', attempts: 1, lease_token: null });
+    await processOutbox(env);
+    await processOutbox(env);
+    expect(notices(U)).toBe(1);
+  }, 90_000);
+
+  it('WO-088: a processor killed mid-job: the lease expires, a restarted processor finishes it once', async () => {
+    const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
+    const U = '7900000003';
+    await queuedReceipt(env, U);
+    let downloading = false;
+    const stuck = await forwarder(env, (path) => (path.endsWith('/file') ? ((downloading = true), 'hang') : 'pass'));
+    const first = startProcessor(stuck, TOKEN);
+    for (let i = 0; i < 100 && !downloading; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(downloading).toBe(true);
+    first.p.kill('SIGKILL');
+    await first.done;
+    expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'processing', attempts: 1 });
+    clock.now = () => T0 + 2 * 60_000 + 1_000; // the first lease has expired
+    expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
+    expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'done', attempts: 2 });
+    await processOutbox(env);
+    expect(notices(U)).toBe(1);
+  }, 90_000);
 
   it('gives up at once on a rejected token, refuses plain http to a remote host, and refuses a short token', async () => {
     const { env } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });

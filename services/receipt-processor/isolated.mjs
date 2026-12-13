@@ -15,22 +15,37 @@ const CHILD = fileURLToPath(new URL('./reader-child.mjs', import.meta.url));
 /** The child's environment: everything except token-, secret-, password- or key-like variables. */
 export const childEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|KEY/i.test(k)));
 
-export function createIsolatedReader({ jobMs = LIMITS.jobMs, graceMs = 5_000, heapMb = Number(process.env.RECEIPT_HEAP_MB) || 384, onEvent = () => {} } = {}) {
+export function createIsolatedReader({
+  jobMs = LIMITS.jobMs,
+  graceMs = 5_000,
+  heapMb = Number(process.env.RECEIPT_HEAP_MB) || 384,
+  // WO-087: one file peaks at about 390 MB, but a long-lived child grew to about 570 MB; replace it past this.
+  recycleMb = Number(process.env.RECEIPT_RECYCLE_MB) || 450,
+  onEvent = () => {},
+} = {}) {
   let child = null;
   let seq = 0;
-  const pending = new Map();
-  const env = { ...childEnv(process.env), RECEIPT_JOB_MS: String(jobMs) };
+  let usage = null; // last report from the current child
+  const pending = new Map(); // job id -> { finish, c }: a child's exit fails only its own jobs
 
   function spawn() {
+    const env = { ...childEnv(process.env), RECEIPT_JOB_MS: String(jobMs) };
     const c = fork(CHILD, [], { execArgv: [`--max-old-space-size=${heapMb}`], env, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     c.on('message', (m) => {
-      const done = pending.get(m?.id);
-      if (done) done(m.result);
+      if (m?.usage) usage = { ...m.usage, pid: c.pid };
+      pending.get(m?.id)?.finish(m.result);
+      if (m?.usage?.rssKb > recycleMb * 1024 && child === c) {
+        onEvent(`reader child replaced: memory ${Math.round(m.usage.rssKb / 1024)} MB over ${recycleMb} MB`);
+        child = null;
+        c.send({ close: true }, () => {});
+        setTimeout(() => c.kill('SIGKILL'), 3_000).unref();
+      }
     });
     c.on('exit', (code, signal) => {
       if (child === c) child = null;
-      if (pending.size) onEvent(`reader child exited (${signal ?? code}) during a job`);
-      for (const done of [...pending.values()]) done({ ok: false, error: 'malformed' });
+      const mine = [...pending.values()].filter((p) => p.c === c);
+      if (mine.length) onEvent(`reader child exited (${signal ?? code}) during a job`);
+      for (const p of mine) p.finish({ ok: false, error: 'malformed' });
     });
     return c;
   }
@@ -57,7 +72,7 @@ export function createIsolatedReader({ jobMs = LIMITS.jobMs, graceMs = 5_000, he
           finish({ ok: false, error: 'timeout' });
           kill(c);
         }, jobMs + graceMs);
-        pending.set(id, finish);
+        pending.set(id, { finish, c });
         c.send({ id, bytes }, (err) => err && finish({ ok: false, error: 'internal' }));
       });
     },
@@ -73,5 +88,7 @@ export function createIsolatedReader({ jobMs = LIMITS.jobMs, graceMs = 5_000, he
     },
     /** For tests and health: the child's pid, or null when none is running. */
     pid: () => child?.pid ?? null,
+    /** Peak and current RSS (KB) and CPU (ms) of the child that finished the last job; null before the first. */
+    usage: () => usage,
   };
 }

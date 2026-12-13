@@ -1,0 +1,302 @@
+{
+  "when": "2026-12-13T18:17:28.247Z",
+  "machine": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalRamMb": 16088,
+    "freeRamMbAtEnd": 2334,
+    "node": "v22.19.0",
+    "platform": "win32"
+  },
+  "heapCapMb": 384,
+  "limits": {
+    "maxBytes": 10485760,
+    "maxSidePx": 10000,
+    "maxPixels": 25000000,
+    "workSidePx": 2400,
+    "minSidePx": 1200,
+    "pdfMaxPages": 10,
+    "pdfReadPages": 3,
+    "jobMs": 60000
+  },
+  "fileSizesKb": {
+    "PNG CBE + QR": 89,
+    "JPEG telebirr": 43,
+    "compressed photo 45%": 15,
+    "PDF text + QR": 21,
+    "PDF scanned 1 page": 44,
+    "rotated photo 90°": 98,
+    "high-res PNG (scale 3)": 508,
+    "max-pixel JPEG (~24.8 MP)": 545,
+    "large noisy PNG (about 3 MB)": 3098,
+    "PDF scanned 3 pages": 132,
+    "PDF scanned 10 pages (3 read)": 439,
+    "JPEG over the pixel limit (~39.6 MP)": 773
+  },
+  "startupMs": 2245,
+  "restart": {
+    "ms": 2378,
+    "ok": true
+  },
+  "readerChildrenUsed": 2,
+  "events": [
+    "reader child exited (134) during a job",
+    "reader child exited (134) during a job",
+    "reader child exited (134) during a job"
+  ],
+  "rows": [
+    {
+      "stage": "10 consecutive",
+      "mode": "consecutive",
+      "jobs": 10,
+      "wallS": 7.9,
+      "medianMs": 790,
+      "p95Ms": null,
+      "maxMs": 1034,
+      "serviceMedianMs": 790,
+      "serviceMaxMs": 1034,
+      "expectedResults": "8/10",
+      "outcomes": {
+        "ok": 6,
+        "ok (reference flagged for checking)": 4
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 258,
+      "parentPeakRssMb": 361,
+      "cpuPercentOfOneCore": 94,
+      "wrong": [
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        }
+      ]
+    },
+    {
+      "stage": "25 simultaneous",
+      "mode": "simultaneous",
+      "jobs": 25,
+      "wallS": 19.4,
+      "medianMs": 9356,
+      "p95Ms": 18541,
+      "maxMs": 19399,
+      "serviceMedianMs": 793,
+      "serviceMaxMs": 1209,
+      "expectedResults": "20/25",
+      "outcomes": {
+        "ok": 15,
+        "ok (reference flagged for checking)": 10
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 266,
+      "parentPeakRssMb": 362,
+      "cpuPercentOfOneCore": 89,
+      "wrong": [
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        }
+      ]
+    },
+    {
+      "stage": "50 queued (with rotated photos)",
+      "mode": "queued",
+      "jobs": 50,
+      "wallS": 36.3,
+      "medianMs": 18291,
+      "p95Ms": 34772,
+      "maxMs": 36340,
+      "serviceMedianMs": 774,
+      "serviceMaxMs": 1046,
+      "expectedResults": "42/50",
+      "outcomes": {
+        "ok": 33,
+        "ok (reference flagged for checking)": 17
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 269,
+      "parentPeakRssMb": 363,
+      "cpuPercentOfOneCore": 93,
+      "wrong": [
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 1 page",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        }
+      ]
+    },
+    {
+      "stage": "large files (last one over the pixel limit)",
+      "mode": "consecutive",
+      "jobs": 6,
+      "wallS": 17.2,
+      "medianMs": 1749,
+      "p95Ms": null,
+      "maxMs": 9486,
+      "serviceMedianMs": 1749,
+      "serviceMaxMs": 9486,
+      "expectedResults": "3/6",
+      "outcomes": {
+        "ok": 2,
+        "ok (reference flagged for checking)": 3,
+        "too_large": 1
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 571,
+      "parentPeakRssMb": 354,
+      "cpuPercentOfOneCore": 93,
+      "wrong": [
+        {
+          "file": "large noisy PNG (about 3 MB)",
+          "got": {
+            "reference": "FT26SYNOOO1A",
+            "amountMinor": 300000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 3 pages",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        },
+        {
+          "file": "PDF scanned 10 pages (3 read)",
+          "got": {
+            "reference": "TBSYNO00042",
+            "amountMinor": 330000,
+            "flagged": true
+          }
+        }
+      ]
+    },
+    {
+      "stage": "refused inputs",
+      "mode": "consecutive",
+      "jobs": 4,
+      "wallS": 0,
+      "medianMs": 0,
+      "p95Ms": null,
+      "maxMs": 2,
+      "serviceMedianMs": 0,
+      "serviceMaxMs": 2,
+      "expectedResults": "4/4",
+      "outcomes": {
+        "unsupported": 1,
+        "too_large": 2,
+        "encrypted": 1
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 571,
+      "parentPeakRssMb": 85,
+      "cpuPercentOfOneCore": 0,
+      "wrong": []
+    },
+    {
+      "stage": "repeated malformed + bombs, then a valid file",
+      "mode": "consecutive",
+      "jobs": 24,
+      "wallS": 69.1,
+      "medianMs": 8,
+      "p95Ms": 21030,
+      "maxMs": 21728,
+      "serviceMedianMs": 8,
+      "serviceMaxMs": 21728,
+      "expectedResults": "24/24",
+      "outcomes": {
+        "malformed": 18,
+        "unreadable": 5,
+        "ok": 1
+      },
+      "overQueueTimeout": 0,
+      "childPeakRssMb": 571,
+      "parentPeakRssMb": 92,
+      "cpuPercentOfOneCore": 12,
+      "wrong": []
+    }
+  ]
+}
