@@ -14,7 +14,9 @@ const MB = 1024 * 1024;
 export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000, perUserPerDay: 10 } as const;
 const LEASE_MS = 2 * 60_000;
 const MAX_ATTEMPTS = 2;
-const QUEUE_TIMEOUT_MS = 3 * 60_000; // queued and never picked up: the processor is not running
+const QUEUE_TIMEOUT_MS = 3 * 60_000; // queued and never picked up while the processor is down
+// MC-REC-004: while the processor is healthy and working through a backlog, a waiting job is kept up to this long.
+const QUEUE_MAX_WAIT_MS = 10 * 60_000;
 export const PROCESSOR_STALE_MS = 2 * 60_000; // no lease poll for this long: treat the processor as down
 const RETENTION_MS = 7 * 86400_000;
 const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'];
@@ -130,10 +132,11 @@ export function outcomeOf(r: ReceiptResult): ReceiptOutcome {
   return r.error === 'unreadable' ? 'unreadable' : 'unavailable';
 }
 
-/** Times out jobs nobody picked up or that exhausted their leases, and deletes old rows (retention). */
+/** Times out jobs nobody picked up (3 min with the processor down, 10 min while it is busy) or that exhausted their leases; deletes old rows. */
 export async function sweepReceiptJobs(env: Env) {
   const db = env.DB;
   const now = nowIso();
+  const queuedBefore = new Date(clock.now() - ((await processorUp(env)) ? QUEUE_MAX_WAIT_MS : QUEUE_TIMEOUT_MS)).toISOString();
   const stuck = await db
     .prepare(
       `SELECT id, telegram_user_id FROM receipt_jobs
@@ -141,14 +144,19 @@ export async function sweepReceiptJobs(env: Env) {
           OR (status = 'processing' AND lease_expires_at < ? AND (attempts >= ? OR lease_expires_at < ?)) LIMIT 50`,
     )
     // SEC-06b: an expired lease nobody re-leased within one more lease period (processor gone) also fails.
-    .bind(new Date(clock.now() - QUEUE_TIMEOUT_MS).toISOString(), now, MAX_ATTEMPTS, new Date(clock.now() - LEASE_MS).toISOString())
+    .bind(queuedBefore, now, MAX_ATTEMPTS, new Date(clock.now() - LEASE_MS).toISOString())
     .all<{ id: string; telegram_user_id: string }>();
+  let failed = 0;
   for (const j of stuck.results) {
     const r = await db.prepare(`UPDATE receipt_jobs SET status = 'failed', error = 'timeout', finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status IN ('queued', 'processing')`).bind(now, j.id).run();
-    if (r.meta.changes === 1) await onReceiptFinished(env, j.telegram_user_id, j.id);
+    if (r.meta.changes === 1) {
+      failed++;
+      await onReceiptFinished(env, j.telegram_user_id, j.id);
+    }
   }
   await db.prepare(`DELETE FROM receipt_jobs WHERE created_at < ? AND status IN ('done', 'failed', 'cancelled')`).bind(new Date(clock.now() - RETENTION_MS).toISOString()).run();
   await db.prepare('DELETE FROM rate_events WHERE at < ?').bind(new Date(clock.now() - 86400_000).toISOString()).run(); // SEC-03/04 limiter rows
+  return failed;
 }
 
 function authorized(env: Env, header: string | undefined) {
@@ -169,7 +177,14 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const db = c.env.DB;
     const seen = await getSetting(db, 'receipt_processor_seen_at');
     if (!seen || clock.now() - Date.parse(seen) > 30_000) await setSetting(db, 'receipt_processor_seen_at', nowIso());
-    await sweepReceiptJobs(c.env);
+    // MC-REC-004: timed-out customers are told within a poll or two, not at the cron's 25 messages per 5 minutes.
+    if (await sweepReceiptJobs(c.env)) {
+      try {
+        c.executionCtx.waitUntil(processOutbox(c.env));
+      } catch {
+        // no ExecutionContext in unit tests; cron drains the outbox
+      }
+    }
     const now = nowIso();
     const job = await db
       .prepare(`SELECT id, kind, provider FROM receipt_jobs WHERE status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?) ORDER BY created_at LIMIT 1`)

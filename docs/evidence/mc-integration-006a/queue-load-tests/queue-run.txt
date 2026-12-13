@@ -1,0 +1,35 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment
+
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":100,"simulatedMsPerJob":800,"done":99,"timedOut":0,"cancelled":1,"simulatedSecondsUntilEveryoneTold":79.2,"idlePollsToNotifyTimedOut":0,"oldThreeMinuteRuleWouldHaveRead":99,"measuredWorkerMsTotal":213,"measuredWorkerMsPerJob":2.16}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 1090ms
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":100,"simulatedMsPerJob":2500,"done":99,"timedOut":0,"cancelled":1,"simulatedSecondsUntilEveryoneTold":247.5,"idlePollsToNotifyTimedOut":0,"oldThreeMinuteRuleWouldHaveRead":73,"measuredWorkerMsTotal":237,"measuredWorkerMsPerJob":2.4}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 984ms
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 250 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":250,"simulatedMsPerJob":800,"done":249,"timedOut":0,"cancelled":1,"simulatedSecondsUntilEveryoneTold":199.2,"idlePollsToNotifyTimedOut":0,"oldThreeMinuteRuleWouldHaveRead":226,"measuredWorkerMsTotal":529,"measuredWorkerMsPerJob":2.12}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 250 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 2178ms
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 250 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":250,"simulatedMsPerJob":2500,"done":241,"timedOut":8,"cancelled":1,"simulatedSecondsUntilEveryoneTold":602.5,"idlePollsToNotifyTimedOut":0,"oldThreeMinuteRuleWouldHaveRead":73,"measuredWorkerMsTotal":552,"measuredWorkerMsPerJob":2.29}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 250 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 2272ms
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 500 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":500,"simulatedMsPerJob":800,"done":499,"timedOut":0,"cancelled":1,"simulatedSecondsUntilEveryoneTold":399.2,"idlePollsToNotifyTimedOut":0,"oldThreeMinuteRuleWouldHaveRead":226,"measuredWorkerMsTotal":1283,"measuredWorkerMsPerJob":2.57}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 500 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 4746ms
+stdout | tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 500 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth
+QUEUE_RESULT {"queued":500,"simulatedMsPerJob":2500,"done":246,"timedOut":253,"cancelled":1,"simulatedSecondsUntilEveryoneTold":625,"idlePollsToNotifyTimedOut":5,"oldThreeMinuteRuleWouldHaveRead":73,"measuredWorkerMsTotal":661,"measuredWorkerMsPerJob":2.69}
+
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > 500 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth 3850ms
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > processor down: waiting jobs fail after 3 minutes with a notice, and new receipts are not queued at all 166ms
+ ✓ tests/e2e/receipt-queue.test.ts > receipt queue orchestration (mock reader, simulated reading time) > processor healthy but busy: a job waiting 5 minutes is kept (the old rule failed it at 3) 34ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  02:06:34
+   Duration  15.93s (tests 98%, import 1%, transform 1%)
+

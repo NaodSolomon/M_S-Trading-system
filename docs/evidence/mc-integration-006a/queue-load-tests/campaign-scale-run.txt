@@ -1,0 +1,17 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment
+
+stdout | tests/e2e/campaign-scale.test.ts > campaign scale (synthetic planning data, node:sqlite) > 25000 participants (plan: 5,000 enrollments): dashboard, report and claim path stay correct and fast enough
+SCALE_RESULT {"participants":25000,"paidEnrollments":5000,"pendingEnrollments":1200,"auditRows":11602,"seedMs":412,"dashboardRowsRead":49500,"loadDatasetMedianMs":168.6,"computeAnalyticsMedianMs":297.5,"analyticsHttpMedianMs":491.7,"analyticsResponseBytes":6055,"dailyReportMs":1072.2,"perRegistrationAndClaimMs":3.73,"plans":{"claimByReference":"SEARCH payment_claims USING INDEX claims_reference (provider=? AND reference_norm=?)","creditByReference":"SEARCH incoming_credits USING INDEX sqlite_autoindex_incoming_credits_3 (provider=? AND reference_norm=?)","participantByTelegram":"SEARCH participants USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?)","receiptDailyLimit":"SEARCH audit_log USING COVERING INDEX audit_actor_action_at (actor=? AND action=? AND at>?)","receiptLease":"MULTI-INDEX OR | INDEX 1 | SEARCH receipt_jobs USING INDEX receipt_jobs_status (status=?) | INDEX 2 | SEARCH receipt_jobs USING INDEX receipt_jobs_status (status=?) | USE TEMP B-TREE FOR ORDER BY"}}
+
+ ✓ tests/e2e/campaign-scale.test.ts > campaign scale (synthetic planning data, node:sqlite) > 25000 participants (plan: 5,000 enrollments): dashboard, report and claim path stay correct and fast enough 7805ms
+stdout | tests/e2e/campaign-scale.test.ts > campaign scale (synthetic planning data, node:sqlite) > 50000 participants (stress: 10,000 enrollments): dashboard, report and claim path stay correct and fast enough
+SCALE_RESULT {"participants":50000,"paidEnrollments":10000,"pendingEnrollments":2200,"auditRows":22602,"seedMs":1119,"dashboardRowsRead":99000,"loadDatasetMedianMs":470.1,"computeAnalyticsMedianMs":653.5,"analyticsHttpMedianMs":1118.8,"analyticsResponseBytes":6083,"dailyReportMs":2247.9,"perRegistrationAndClaimMs":3.03,"plans":{"claimByReference":"SEARCH payment_claims USING INDEX claims_reference (provider=? AND reference_norm=?)","creditByReference":"SEARCH incoming_credits USING INDEX sqlite_autoindex_incoming_credits_3 (provider=? AND reference_norm=?)","participantByTelegram":"SEARCH participants USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?)","receiptDailyLimit":"SEARCH audit_log USING COVERING INDEX audit_actor_action_at (actor=? AND action=? AND at>?)","receiptLease":"MULTI-INDEX OR | INDEX 1 | SEARCH receipt_jobs USING INDEX receipt_jobs_status (status=?) | INDEX 2 | SEARCH receipt_jobs USING INDEX receipt_jobs_status (status=?) | USE TEMP B-TREE FOR ORDER BY"}}
+
+ ✓ tests/e2e/campaign-scale.test.ts > campaign scale (synthetic planning data, node:sqlite) > 50000 participants (stress: 10,000 enrollments): dashboard, report and claim path stay correct and fast enough 16276ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  02:10:42
+   Duration  24.46s (tests 99%, import 1%)
+
