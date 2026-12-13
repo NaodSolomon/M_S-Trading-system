@@ -1,6 +1,7 @@
 # Production hosting cost analysis (M_S Trading enrollment system)
 
 Status: desk research, verified 2026-12-13. Processor sizing updated the same evening from measured load tests. No accounts were created, nothing was bought, no provider was contacted.
+**Update 2026-12-14:** the owner has selected Cloudflare Workers Paid + D1, OVHcloud VPS-1 and Resend Free. The prices and the budget check for that choice are in **§7** (verified 2026-12-14). Sections 1–6 are the earlier comparison and are kept for reference.
 Every figure below comes from an official provider page fetched on 2026-12-13; the source is given next to it. Anything that could not be fetched or was not stated on the page is marked **UNVERIFIED**. Prices are as listed (USD or EUR). No currency conversion was done.
 
 Source key (all fetched 2026-12-13):
@@ -278,3 +279,147 @@ Skip this if M_S Trading already owns a domain: Resend only needs DNS records on
 8. **Domain price.** The live .com price in Cloudflare Registrar.
 9. **Vultr and Brevo.** Not verified (pages could not be fetched). Recheck in a browser if they are of interest.
 10. **Taxes.** None of the USD pages state whether prices include tax. Check the checkout total for an Ethiopian billing address.
+
+---
+
+## 7. Selected architecture: budget check (verified 2026-12-14)
+
+Owner's choice: Cloudflare **Workers Paid** + **D1**, **OVHcloud VPS-1** (Ubuntu, x86-64) for the receipt processor,
+**Resend Free** for email. It is dedicated to this project. Budget: **15 USD/month**, and **45 USD** for the first
+three months. Nothing was bought and no account was created. Runbooks: `docs/runbooks/production-deployment.md` and
+`docs/runbooks/ovhcloud-vps-deployment.md`.
+
+Sources, all fetched 2026-12-14:
+
+| Key | URL |
+|---|---|
+| OVH-CAT | https://ca.api.ovh.com/v1/order/catalog/public/vps?ovhSubsidiary=WE (OVHcloud's public order catalogue, World site, USD; read by script) |
+| OVH-VPS | https://www.ovhcloud.com/en/vps/ and https://www.ovhcloud.com/en/vps/cheap-vps/ |
+| OVH-IE | https://www.ovhcloud.com/en-ie/vps/ and the same catalogue with `ovhSubsidiary=IE` |
+| OVH-BLOG | https://blog.ovhcloud.com/vps-2027/ (17 June 2026, VPS 2027 range launch) |
+| OVH-RES | https://www.ovhcloud.com/residential-countries/residential-countries.json |
+| OVH-PAY | https://www.ovhcloud.com/en/terms-and-conditions/payment/ |
+| OVH-PM | https://docs.ovhcloud.com/en/guides/account-and-service-management/managing-billing-payments-and-services/manage-payment-methods |
+| OVH-ORD | https://docs.ovhcloud.com/en/guides/account-and-service-management/managing-billing-payments-and-services/ovh-orders |
+| OVH-VAL | https://support.us.ovhcloud.com/hc/en-us/articles/29332308749587-OVHcloud-order-validation-FAQ (OVHcloud **US**: a different company, given for reference only) |
+| OVH-START | https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/starting-with-a-vps |
+| CF-PRICE, CF-LIM, D1-PRICE, D1-TT, D1-EXP, CF-TAX | As in the source key at the top, fetched again 2026-12-14 |
+| CF-SPEND | https://developers.cloudflare.com/billing/manage/spend-management/ and https://developers.cloudflare.com/billing/manage/budget-alerts/ |
+| CF-PAY | https://developers.cloudflare.com/billing/understand/billing-policy/ (the older `/billing/pay-invoices-overdue-balances/payment-methods/` URL returned 404) |
+| D1-LOC | https://developers.cloudflare.com/d1/configuration/data-location/ |
+| RESEND-P | https://resend.com/pricing |
+| RESEND-KEY | https://resend.com/docs/api-reference/api-keys/create-api-key and https://resend.com/docs/dashboard/api-keys/introduction |
+| RESEND-403 | https://resend.com/docs/knowledge-base/403-error-resend-dev-domain |
+| DOM-COM | https://www.openprovider.com/blog/com-price-increase-domain-resellers (secondary source for Verisign's .com fee). Cloudflare's own pages state no USD figure, and Verisign's investor PDF returned 403. |
+| DOCKER | https://docs.docker.com/engine/install/ubuntu/ |
+
+**Could not fetch:** the OVHcloud VPS configurator page (it showed "An error occured, please retry later"; the public
+catalogue API gave the same data). Cloudflare Registrar's live .com price (the dashboard needs a login).
+
+### OVHcloud VPS-1 (VPS 2027 range, plan code `vps-2027-model1`)
+
+| Item | Value | Source |
+|---|---|---|
+| vCPU / RAM / disk | 2 vCores / 4 GB / 40 GB NVMe | OVH-VPS |
+| Network | 500 Mbit/s public bandwidth, unlimited traffic ("Excluding our datacentres in Asia-Pacific"), anti-DDoS | OVH-VPS |
+| IP | 1 IPv4, IPv6 /128 included | OVH-CAT (plan features), OVH-BLOG |
+| Price, no commitment (monthly) | **$5.35/month** | OVH-CAT |
+| 6 months, paid upfront | $5.08/month ($30.48 at once) | OVH-CAT |
+| 12 months, paid upfront | $4.54/month ($54.48 at once). This is the "From $4.54/month" shown on the website: the advertised price **requires** a 12-month upfront commitment. | OVH-CAT, OVH-VPS |
+| Same plan on the Ireland site | €4.49/month no commitment, €3.81 on 12 months, ex. VAT (23% VAT in that catalogue) | OVH-IE |
+| Installation fee | $0 | OVH-CAT; "Installation fees: Free" on OVH-VPS |
+| Taxes, World site | Catalogue `taxRate: 0`, USD. Not stated on the web page. | OVH-CAT |
+| Automated backup | The catalogue lists the backup family as **mandatory**. Standard: $0.50/month. Premium (7-day restore, external storage): $1.40/month. The website says a daily backup is "included in every plan". **Assume $0.50 until the checkout shows otherwise.** | OVH-CAT, OVH-VPS |
+| Snapshot | Optional, $0.40/month (not needed) | OVH-CAT |
+| Local Zone variant | VPS-1 LZ $6.54/month (avoid) | OVH-CAT |
+| Datacentres (World site) | BHS, DE, EU-SOUTH-MIL, EU-WEST-RBX, GRA, SBG, SGP, SYD, UK, WAW, YNM | OVH-CAT |
+| Operating systems | Includes Ubuntu 22.04, 24.04 and 26.04, Debian 12/13 | OVH-CAT |
+| Payment (World site) | Visa, Mastercard, Maestro, PayPal, prepaid OVHcloud account. Adding a card takes a small check amount. | OVH-PAY, OVH-PM |
+| Order checks | Orders are checked by hand on working days. They can stop at "Awaiting documents" until supporting documents are sent (OVH-ORD). OVHcloud US asks for a photo ID, a card photo and a selfie, within about 48 h (OVH-VAL). Whether the World site asks the same is **unverified**. | OVH-ORD, OVH-VAL |
+| Ethiopia | **Listed** as a residential country. Billing options: `WE` (World, English, USD), `WS` (World, Spanish, USD), `FR`, `IE` (EUR), `US`. | OVH-RES |
+| First login | User `ubuntu`, temporary password through a secure link in the delivery email, root disabled | OVH-START |
+
+**Does the RAM fit the processor?** Yes, with room to spare. Measured (`docs/evidence/mc-overnight-002/processor-load.md`):
+the parent uses about 70 MB, and the reader child peaks at 260–390 MB, briefly up to about 535 MB. The worst case is
+about 0.6 GB against 4 GB. Run `deploy/receipt-processor/compose.yaml` **unchanged** (`mem_limit: 1g`, `cpus: 1.0`,
+image default `RECEIPT_RECYCLE_MB=450`). The 1 GB settings (768m limit, `RECEIPT_RECYCLE_MB=350`, swap) are **not**
+needed. VPS-1 is x86-64, the same architecture the image was built and smoke-tested on in MC-INTEGRATION-006A.
+
+### Cloudflare Workers Paid and D1 (re-checked 2026-12-14; unchanged from §1)
+
+| Item | Value | Source |
+|---|---|---|
+| Subscription | $5/month minimum per account | CF-PRICE |
+| Requests | 10 million/month included, then $0.30 per million | CF-PRICE |
+| CPU time | 30 million CPU ms/month included, then $0.02 per million CPU ms. Up to 5 min per request (default 30 s). Crons at intervals of 1 hour or more: up to 15 min. | CF-PRICE, CF-LIM |
+| Cron Triggers | 1,000 per account; billed as ordinary requests and CPU, with no separate fee | CF-LIM, CF-PRICE |
+| D1 | 25 billion rows read and 50 million rows written per month included, then $0.001 and $1.00 per million. 5 GB storage included, then $0.75/GB-month. No egress charge. A second database (staging) is free: 100,000 are included. | D1-PRICE |
+| Time Travel | 30 days on Paid, no extra cost. A restore overwrites the database in place. | D1-TT |
+| Export | `wrangler d1 export … --remote` blocks other requests while it runs | D1-EXP |
+| Billing alerts | Budget alerts (account-wide, daily, email only). Workers spend email alerts, or limits that block new invocations; a limit "does not guarantee a maximum invoice amount". | CF-SPEND |
+| Payment | Visa, Mastercard, American Express, Discover, UnionPay, PayPal, Apple Pay, Google Pay, Link. Prepaid and gift cards may be refused. | CF-PAY |
+| Tax | Cloudflare charges tax in US, Russia, Singapore, Taiwan, Japan, Canada, Malaysia, South Africa, India, Kenya. **Ethiopia is not listed.** | CF-TAX |
+
+Expected use, calculated rather than measured: idle polling by the processor every 2 s is about 1.3 M requests/month.
+Crons add about 8,700, and a staging processor, if one runs, adds another 1.3 M. That is well inside the 10 M. CPU at
+1–2 ms per poll would be about 1.3–2.6 M CPU ms, inside the 30 M (an estimate; read the real figure in Workers Logs).
+**Expected overage: $0.**
+
+### Resend Free
+
+| Item | Value | Source |
+|---|---|---|
+| Price | $0 | RESEND-P |
+| Limits | 3,000 emails/month, 100/day, 3 custom domains | RESEND-P |
+| Data retention | 30 days | RESEND-P |
+| Card required for Free | Not stated | RESEND-P |
+| Sender | `onboarding@resend.dev` sends only to the account owner's own address (403 otherwise). Any other recipient needs a verified domain you control. A verified subdomain must be the sender's domain. | RESEND-403 |
+| API keys | `full_access` ("Can create, delete, get, and update any resource") or `sending_access` ("Can only send emails"), which can be restricted to one domain. A key value cannot be viewed again after creation. A sending-only key cannot read delivery status (this matches the 401 seen in MC-INTEGRATION-006A). | RESEND-KEY |
+| Next plan | Pro $20/month (50,000 emails) | RESEND-P |
+
+### Domain for the email sender
+
+A .com through Cloudflare Registrar is sold at cost. Since 1 November 2026 that cost is **about $11.17/year**: the
+Verisign wholesale fee of $10.97 plus the $0.20 ICANN fee (DOM-COM). Cloudflare's live price was **not** visible
+without logging in. It renews yearly at the registry price; Verisign may raise it by up to 7% a year in 2027–2029
+(DOM-COM). If M_S Trading already owns a domain, this cost is $0: Resend only needs DNS records on a subdomain of it.
+
+### Totals against the budget
+
+| Item | Monthly | Notes |
+|---|---|---|
+| Cloudflare Workers Paid (incl. D1, crons, staging) | $5.00 | No overage expected |
+| OVHcloud VPS-1, no commitment | $5.35 | |
+| OVHcloud Standard automated backup | $0.50 | Mandatory per the catalogue; may turn out to be $0 |
+| Resend Free | $0.00 | |
+| UptimeRobot Free, healthchecks.io Hobbyist | $0.00 | |
+| **Recurring total** | **$10.85/month** | **Fits 15 USD**, $4.15 margin |
+| .com domain (yearly, paid in month 1) | about $11.17 | One-off for the first year |
+
+| Period | Total | Budget | Result |
+|---|---|---|---|
+| Month 1 (with the domain) | $22.02 | 15 USD | **Over by $7.02** if the domain is bought in month 1. Without a new domain: $10.85. |
+| Months 2 and 3 | $10.85 each | 15 USD | Fits |
+| **First three months** | **$43.72** (3 × $10.85 + $11.17) | 45 USD | **Fits, $1.28 margin.** Without a new domain: $32.55. If the backup option is in fact free: $42.22. |
+| Alternative: OVH 6 months upfront | $5.08 × 6 + $0.50 × 6 = $33.48 in month 1 (both upfront, assuming the option is billed alongside) | | Cheaper over 6 months, but puts month 1 at about $49.65 with the domain. Not recommended for the first quarter. |
+| Alternative: OVH 12 months upfront | $54.48 + $6.00 | | Exceeds the three-month budget on its own |
+
+The three-month margin is thin. A 3% foreign-transaction fee from the owner's bank on all three months would add about
+$1.31, which takes the total to about $45.03. Ways to keep margin: use a domain the client already owns, or buy the
+domain only when email is approved (email stays off until then, so it is not needed on day one).
+
+### Uncertainties to settle at checkout
+
+1. **OVHcloud backup option:** the catalogue lists it as mandatory at $0.50/month, but the website says the backup is
+   included. The checkout total decides.
+2. **Tax:** the OVHcloud World catalogue shows a 0% tax rate, and Cloudflare does not list Ethiopia for tax. Neither
+   page states the checkout total for an Ethiopian billing address.
+3. **Currency and card:** both bill in USD. The owner's card must allow foreign online USD payments. Cards must be in
+   the account holder's own name, and prepaid cards may be refused (Cloudflare). Bank or foreign-exchange fees are not
+   included above.
+4. **OVHcloud order checks:** a new account may be asked for identity and card documents before the VPS is delivered.
+   The timing is on working days.
+5. **Ethiopia eligibility:** OVHcloud lists Ethiopia as a residential country. Cloudflare and Resend pages name no
+   country restriction for it (not otherwise confirmed).
+6. **Domain price:** about $11.17 is derived from the registry fee. Confirm the live price in Cloudflare Registrar.
+7. **Prices change:** the VPS 2027 range launched in June 2026. Re-check all figures on the day of purchase.

@@ -22,8 +22,8 @@ Receipt processor VM (Docker)                       ├──► Resend HTTPS AP
 
 | Part | Runs on | Cost basis (see `docs/research/production-hosting-cost-analysis.md`) |
 |---|---|---|
-| Worker + D1 | Cloudflare Workers (Paid plan recommended, $5/month) | Free plan possible only if CPU time per request stays under 10 ms |
-| Receipt processor | One Linux VM with Docker: 2 GB recommended, 1 GB with tuning | about €10/month (2 GB) or €5.49 (1 GB) at Hetzner, or $12 / $6 at DigitalOcean |
+| Worker + D1 | Cloudflare **Workers Paid** (selected 2026-12-14), production and staging databases | $5/month |
+| Receipt processor | **OVHcloud VPS-1** (selected 2026-12-14): 2 vCores, 4 GB, Ubuntu 24.04, Docker, default memory settings (`docs/runbooks/ovhcloud-vps-deployment.md`) | $5.35/month without commitment + $0.50 backup option; budget check in §7 of the cost analysis |
 | Email | Resend free plan | $0 at about 30 emails/month |
 | Monitoring | UptimeRobot free + healthchecks.io free + Workers Logs | $0 |
 | Android receiver | Client's Samsung M13 | none |
@@ -67,7 +67,6 @@ Email delivery stays off until the provider, sender and recipient are approved a
 
 ## Not verified
 
-- The container image was not built: Docker's engine was not running on the development laptop, and starting it was
-  not justified with about 1–2 GB of RAM free. The dependency step was checked outside Docker (same `npm ci` command,
-  20 packages, 138 MB, and the reader worked from that tree on Windows).
+- The container image was not built in MC-OVERNIGHT-002. It was later built (linux/amd64) and smoke-tested locally in
+  MC-INTEGRATION-006A (`docs/evidence/mc-integration-006a/container/README.md`), but has not run on a real VPS.
 - No Cloudflare, VM or email account exists for this project, and nothing was deployed.
