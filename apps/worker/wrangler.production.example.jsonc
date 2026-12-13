@@ -1,0 +1,54 @@
+// PRODUCTION TEMPLATE (WO-092). Not used by any npm script. Deploying needs separate owner authorization
+// (docs/runbooks/production-deployment.md).
+//
+//   copy wrangler.production.example.jsonc wrangler.production.jsonc
+//   fill the REPLACE_ values below, then:
+//   npx wrangler deploy --config wrangler.production.jsonc --dry-run --outdir ../../dist/worker-prod   (build check)
+//   npx wrangler deploy --config wrangler.production.jsonc                                             (authorized release only)
+//
+// Safe by default: payment collection, automatic matching and email delivery are OFF; synthetic templates and
+// events are refused because ENVIRONMENT is "production". Secrets are never here: set them with
+// `npx wrangler secret put <NAME> --config wrangler.production.jsonc` (list in the runbook).
+{
+  "name": "ms-trading-enrollment",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The workers.dev address is the simplest HTTPS origin for the webhook, the dashboard and the processor.
+  // With a custom domain, set "workers_dev": false and add "routes".
+  "workers_dev": true,
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    // Create with: npx wrangler d1 create ms-trading-enrollment  (prints the id)
+    { "binding": "DB", "database_name": "ms-trading-enrollment", "database_id": "REPLACE_WITH_D1_DATABASE_ID", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["*/5 * * * *", "5 21 * * *"] },
+  "observability": { "enabled": true },
+  "vars": {
+    "ENVIRONMENT": "production",
+    "TELEGRAM_MODE": "live",
+    // Release gates: stay "false" until the payment-architecture decision and genuine evidence are approved.
+    "PAYMENT_FLOW_ENABLED": "false",
+    "AUTO_MATCH_CBE_ENABLED": "false",
+    "AUTO_MATCH_TELEBIRR_ENABLED": "false",
+    "ALLOWED_TEMPLATES": "",
+    "RECEIVING_ACCOUNTS": "",
+    // Owner/client-supplied (Decision register). Leave empty until supplied: the bot shows neutral wording.
+    "PUBLIC_BASE_URL": "https://REPLACE_WORKER_NAME.REPLACE_ACCOUNT.workers.dev",
+    "MASTERCLASS_CHAT_ID": "",
+    "INFLUENCER_1_NAME": "",
+    "INFLUENCER_2_NAME": "",
+    "SUPPORT_CONTACT": "",
+    "COURSE_DESCRIPTION": "",
+    "COURSE_DESCRIPTION_AM": "",
+    "PAYMENT_INSTRUCTIONS": "",
+    "PAYMENT_INSTRUCTIONS_AM": "",
+    "INFLUENCER_REPORT_ENABLED": "true",
+    // Email: "disabled" until docs/runbooks/email-production-configuration.md is completed.
+    "EMAIL_MODE": "disabled",
+    "EMAIL_LIVE_ENABLED": "false",
+    "EMAIL_FROM": ""
+  }
+  // Secrets (wrangler secret put): TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET (32+ random characters),
+  // RECEIPT_PROCESSOR_TOKEN (32+), ADMIN_TELEGRAM_IDS, DASHBOARD_VIEWER_IDS, INFLUENCER_1_EMAIL, RESEND_API_KEY.
+}

@@ -17,7 +17,7 @@ Real delivery happens only when **all** of these are set; otherwise nothing is s
 
 | Setting | Where | Value |
 |---|---|---|
-| `EMAIL_MODE` | `wrangler.jsonc` vars (production env) | `resend` |
+| `EMAIL_MODE` | `wrangler.production.jsonc` vars | `resend` |
 | `EMAIL_LIVE_ENABLED` | vars | `true` |
 | `EMAIL_FROM` | vars | A sender on a domain verified in Resend, e.g. `M_S Trading <reports@mail.your-domain.com>`. Addresses on `example.*`, `.invalid` or `.test` are refused. |
 | `INFLUENCER_1_EMAIL` | **secret** | The influencer's real address (owner to supply). Placeholders are refused. |
@@ -50,10 +50,10 @@ or the provider's response.
 4. **Set the secrets** (never in files or chat):
    ```powershell
    cd apps/worker
-   npx wrangler secret put RESEND_API_KEY --env production
-   npx wrangler secret put INFLUENCER_1_EMAIL --env production
+   npx wrangler secret put RESEND_API_KEY --config wrangler.production.jsonc
+   npx wrangler secret put INFLUENCER_1_EMAIL --config wrangler.production.jsonc
    ```
-5. **Set the vars** in the production section of `wrangler.jsonc`: `EMAIL_MODE=resend`, `EMAIL_FROM=…`, and only at
+5. **Set the vars** in `apps/worker/wrangler.production.jsonc` (from the template): `EMAIL_MODE=resend`, `EMAIL_FROM=…`, and only at
    the authorized first send, `EMAIL_LIVE_ENABLED=true`. Deploy (separately authorized).
 6. **First-delivery acceptance** (Founder manual, test T-02):
    - First send it to an address the owner controls: set `INFLUENCER_1_EMAIL` to the owner's address.

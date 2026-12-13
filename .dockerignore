@@ -1,0 +1,15 @@
+# Only what the receipt processor image needs is copied explicitly; keep everything else out of the build context.
+**/node_modules
+.git
+.wrangler
+**/.dev.vars
+**/.dev.vars.*
+.env
+.env.*
+private-evidence
+docs
+apps/android-receiver
+tests
+.impeccable
+**/*.zip
+**/*.apk

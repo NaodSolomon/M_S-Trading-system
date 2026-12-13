@@ -1,0 +1,31 @@
+# Receipt processor on one Linux VM (WO-092). Owner-run, after separate authorization:
+#   docker compose -f deploy/receipt-processor/compose.yaml up -d --build
+# Secrets come from processor.env next to this file (chmod 600, never committed; see processor.env.example).
+services:
+  receipt-processor:
+    build:
+      context: ../..
+      dockerfile: services/receipt-processor/Dockerfile
+    image: ms-trading/receipt-processor:local
+    restart: unless-stopped
+    env_file: processor.env
+    # Polls the Worker over HTTPS; nothing listens on the VM's public interface.
+    command: ["node", "services/receipt-processor/server.mjs", "--worker", "${RECEIPT_WORKER_URL:?set RECEIPT_WORKER_URL in .env}"]
+    # Measured in MC-OVERNIGHT-002: about 70 MB parent + up to about 540 MB reader child.
+    # 2 GB VM: 1g limit. 1 GB VM: 768m limit with RECEIPT_RECYCLE_MB=350 in processor.env and 1 GB swap on the host.
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 64
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 75s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
