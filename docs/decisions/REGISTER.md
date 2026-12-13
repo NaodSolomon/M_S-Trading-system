@@ -1,6 +1,6 @@
 # Decision register
 
-Updated 2026-12-13 (MC-OVERNIGHT-002; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
+Updated 2026-12-14 (MC-INTEGRATION-006A; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
 Overall go/no-go for collecting real payments: **NO-GO** (D01, D04, D05 blocked). Local synthetic development: GO (owner authorization MC-OVERNIGHT-001).
 
 ## Consolidated outstanding decisions (MC-OVERNIGHT-002, 2026-12-13)
@@ -17,19 +17,19 @@ One list of everything still waiting on the owner or client. **Recommendations a
 | D-06 | Support contact | OPEN | Placeholder in the bot's Support message | A Telegram username monitored daily. |
 | D-07 | Approved payment wording | OPEN | Payment flow off (`PAYMENT_FLOW_ENABLED=false`) | Decide together with D-24. |
 | D-08 | Licensed logo | BLOCKED (MC-BRAND-001) | Watermarked preview, local use only | Buy the licence or supply the original artwork. |
-| D-09 | Production email provider | OPEN | Mock transport; Resend adapter switched off | Resend Free (3,000/month, 100/day) covers one email a day. |
-| D-10 | Email sender identity | OPEN | `EMAIL_FROM` unset | A subdomain such as `mail.<client domain>` verified with SPF and DKIM; needs a domain. |
-| D-11 | Production receipt-processor hosting | OPEN | Runs locally only | Scenario 2 in `docs/research/production-hosting-cost-analysis.md`: Hetzner CPX12 2 GB (€9.99/month excl. VAT) or DigitalOcean 2 GiB ($12) plus Workers Paid ($5). |
+| D-09 | Production email provider | **CONFIRMED (owner, 006A): Resend Free** | Resend adapter built; real sending off in every environment; one authorized test email sent 2026-12-14 | Production sending still needs D-10 and owner authorization. |
+| D-10 | Email sender identity | OPEN (test used Resend's shared `onboarding@resend.dev`, which can only reach the account owner) | `EMAIL_FROM` unset | A subdomain such as `mail.<client domain>` verified with SPF and DKIM; needs a domain. |
+| D-11 | Production receipt-processor hosting | **CONFIRMED (owner, 006A): OVHcloud VPS-1, Ubuntu x86-64**; nothing purchased | Container built and tested locally | Procedure: `docs/runbooks/ovhcloud-vps-deployment.md`. Checkout total, backup fee and account checks still unverified (§7 of the cost analysis). |
 | D-12 | Genuine matched CBE evidence | BLOCKED | CBE auto-match off; no real template active | At least 3 matched pairs (customer receipt + merchant SMS) into `private-evidence/`. |
 | D-13 | Genuine matched telebirr evidence | BLOCKED | telebirr auto-match off | Same as D-12. |
 | D-14 | telebirr incoming sender verification | BLOCKED | Candidate `127` not active | Confirm from a real incoming-credit SMS on the merchant phone. |
 | D-15 | Merchant receiving-account configuration | OPEN | No account suffix configured | Supply the last digits of the receiving CBE account and telebirr number. |
-| D-16 | Payer ownership verification | BLOCKED | Every match goes to manual review | Keep manual review until a payer check exists (SEC-07). |
+| D-16 | Payer ownership verification | BLOCKED | Every match goes to manual review | Keep manual review until a payer check exists (SEC-07). 006A options R1–R5 in `docs/evidence/mc-integration-006a/financial-integrity/README.md` (R1 recommended for launch: automatic matching off, reviewer checks payer name). Not adopted. |
 | D-17 | CBE reference resolution or manual fallback | OPEN | Opaque CBE SMS credits stored unresolved and reviewed manually (MC-PAY-001) | Approve manual fallback for launch. |
 | D-18 | Underpayment and overpayment handling | PROVISIONAL | Receipt amount must equal the fee before a claim is sent | Keep exact match; handle differences by support. |
 | D-19 | Receipt-result retention | PROVISIONAL | 7 days, then deleted; claims and audit kept | Approve 7 days. |
 | D-20 | Privacy disclosure | PROVISIONAL | Bot says receipts are read by the system to extract payment details | Client to approve wording (MC-PRIV-002). |
-| D-21 | Second Telegram test participant | OPEN | Only 477462298 allowed | Needed for invite-forwarding and second-user live tests. |
+| D-21 | Second Telegram test participant | **CONFIRMED (owner, 006A): 1418141322, ordinary customer** | Allowlisted in the git-ignored `.dev.vars.live` only; no admin or dashboard rights | Live two-account tests still need a session with the owner. |
 | D-22 | Client dashboard administrator | OPEN | Only the owner's admin ID | Supply the client's Telegram user ID. |
 | D-23 | Removing already-admitted members after revocation | OPEN (MC-ACCESS-001) | Manual removal by chat owner | Decide policy; automatic removal is optional. |
 | D-24 | Payment architecture under Telegram's rules | BLOCKED (D01) | Payment flow off | Get advice before any live payment. |
@@ -38,6 +38,18 @@ One list of everything still waiting on the owner or client. **Recommendations a
 | D-27 | Approval of the redesigned Android receiver screen (WO-081) | OPEN | New design installed on the emulator | Review with founder manual C-03. |
 | D-28 | Approval of the redesigned dashboard (WO-082) | OPEN | New design | Review with founder manual sections D and E. |
 | D-29 | Proposed EN/AM texts P01–P29 (35 entries) | OPEN (MC-L10N-001) | Shown to customers in local tests | Review `docs/handoff/MS_Trading_Localization_Approval.docx`. |
+
+## MC-INTEGRATION-006A decisions (2026-12-14)
+
+| ID | Decision | Status | Evidence |
+|---|---|---|---|
+| D-30 | Customer enrollment website permanently retired from every environment (supersedes D28's "kept inactive"): code removed from the active Worker, kept only in Git history | CONFIRMED (owner) | `f1f0ae5`; ISSUES MC-WEB-001 |
+| D-31 | Production infrastructure: Cloudflare Workers Paid + D1, OVHcloud VPS-1 (receipt processor), Resend Free; budget $15/month, $45 for the first 3 months; nothing purchased or deployed | CONFIRMED (owner); prices PROVISIONAL until checkout | `docs/runbooks/production-deployment.md`, `ovhcloud-vps-deployment.md`; cost analysis §7 (≈ $10.85/month estimated) |
+| D-32 | WO-109 (new receipt screenshot/PDF fixtures) and WO-110 (expanded OCR/PDF/QR acceptance) | **DEFERRED BY OWNER** (not failed, not completed) | `docs/runbooks/receipt-acceptance-testing.md` |
+| D-33 | Classic stays the default dashboard theme; Midnight is an alternative saved per browser | CONFIRMED (owner asked to keep Classic) / Midnight look PROVISIONAL (owner review) | `docs/design/analytics-midnight-theme.md` |
+| D-34 | Midnight palette (near-black surfaces, warm gold accent #d6ac55, chart series #c0923a) is developer-chosen (the supplied logo is monochrome and brand-info names no colours); deliberately unlike the reference image's cyan/violet | PROVISIONAL (not the client's final brand colours) | same |
+| D-35 | Midnight uses a temporary "M_S" text mark until a licensed dark-mode logo is supplied | PROVISIONAL (MC-BRAND-002) | same |
+| D-36 | Receipt queue: jobs wait up to 10 min while the processor is polling; 3 min while it is down | PROVISIONAL (developer; confirm the customer wait) | MC-REC-004 |
 
 ## Implementation decisions (developer, MC-OVERNIGHT-002)
 | ID | Decision | Rationale |

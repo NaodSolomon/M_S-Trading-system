@@ -8,7 +8,7 @@ Open PowerShell in `C:\Users\naods\Documents\Projects\Masterclass-enrollment`.
 
 | # | Do | Expect | Closes / records |
 |---|---|---|---|
-| A1 | **Restart your two Workers.** In the window running `npm run dev` (8787) press Ctrl+C. Do the same for `npm run dev:demo` (8789). Since about 01:32 they accept connections but no longer answer (MC-ENV-003). Then: `npm run db:migrate:local` and `npm run dev` | `Ready on http://127.0.0.1:8787` | MC-ENV-003 |
+| A1 | **Restart your normal Worker.** In the window running `npm run dev` (8787) press Ctrl+C. Since about 01:32 it accepts connections but no longer answers (MC-ENV-003). Then: `npm run db:migrate:local` and `npm run dev`. (The demo Worker on 8789 had the same symptom but was answering again at 02:37 with the new code; restart it too with Ctrl+C and `npm run dev:demo` if it stops responding.) | `Ready on http://127.0.0.1:8787` | MC-ENV-003 |
 | A2 | Second window: `npm run smoke:local` | every line `PASS` (the customer-website check now expects a redirect to `/dashboard`) | **MC-REPORT-001** closes only if this passes on 8787 |
 | A3 | Third window: `npm run receipt:processor`, then `Invoke-WebRequest http://127.0.0.1:8790/health` | `receipt processor polling http://127.0.0.1:8787`; health `200` | — |
 | A4 | Android emulator: open the M_S Trading receiver | Approved design unchanged (not modified in 006A) | — |

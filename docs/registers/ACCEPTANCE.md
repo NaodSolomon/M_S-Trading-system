@@ -57,7 +57,7 @@ Synthetic data only, unless a row says otherwise.
 | TG-05 | Access: identity-bound invite, forwarded-link decline, consumed/expired/revoked links, revocation, retries | PASS (existing and new tests) | `enrollment-access.test.ts`, `telegram-bot.test.ts` |
 | TG-06 | Polling bridge: allowlist, single instance, offset persistence, graceful stop, bounded retries, redaction | PASS (fake Telegram API + real Worker app) | `tests/integration/telegram-bridge.test.ts` |
 | TG-L1…L32 | Controlled live scenarios (L19–L22 added in MC-INTEGRATION-004; L1, L19, L20, L22 revised and L23–L32 added in MC-INTEGRATION-005A) | DEFERRED (live testing not authorized in 004 or 005A). Group and admin configured; second participant missing | `docs/runbooks/telegram-local-testing.md` |
-| TG-07 | Offline live-test configuration check | PASS except "second test participant configured" (MISSING) | `node scripts/telegram-check.mjs --config`, 2026-12-12 |
+| TG-07 | Offline live-test configuration check | PASS except "second test participant configured" (MISSING) on 2026-12-12; **all PASS on 2026-12-14** (6A-TG-02) | `node scripts/telegram-check.mjs --config` |
 | TG-08 | Questionnaire callbacks: replayed, manipulated, expired, foreign, group, bot-sent | PASS | `tests/e2e/attribution.test.ts` |
 | TG-09 | Bot lacking invite rights: 5 bounded attempts, then failed + admin alert, no access | PASS | `tests/e2e/enrollment-access.test.ts` |
 
@@ -98,6 +98,33 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-006A (2026-12-14; synthetic; mock Telegram; one real email)
+
+Levels: **auto** = automated test; **local** = real `wrangler dev` + local D1; **sim** = simulated clock or mock reader; **real** = a real external service. Nothing here is live-Telegram, physical-device or genuine-provider acceptance. WO-109/110 (new receipt fixtures, expanded OCR/PDF/QR acceptance) are **DEFERRED BY OWNER**, neither passed nor failed: `docs/runbooks/receipt-acceptance-testing.md`.
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| 6A-WEB-01 | Customer website gone from every environment: `/` → `/dashboard`, old `/api/*` and page routes 404, no flag can turn it back on | PASS (auto + local) | `f1f0ae5`; smoke "customer website removed" |
+| 6A-AUTH-01 | Demo sign-in internal_error reproduced on a copy, root cause found (missing migrations 0004/0005), fixed; verified on the owner's own 8789 | PASS (local) | `authentication/demo-signin-root-cause.md`, `demo-database.md` |
+| 6A-AUTH-02 | Login scripts (`dashboard:login`, `dashboard:login:demo`): Worker down, missing migrations, unknown admin, wrong environment give actionable errors | PASS (local) | `authentication/login-script-checks.txt` |
+| 6A-AUTH-03 | Branded sign-in states (ready, invalid, expired, already used, access denied, required, 503) with single use, CSRF, expiry, role checks kept | PASS (auto + local screenshots) | `dashboard-auth.test.ts`; `authentication/*.png` |
+| 6A-DSH-01 | Classic theme unchanged apart from the theme switch; Midnight theme with persisted choice | PASS (auto + local); owner approval of Midnight NOT RUN | `dashboard-auth.test.ts`; `dashboard-classic/`, `dashboard-midnight/` |
+| 6A-DSH-02 | Both themes at 360/375/390/412/768/1024/1440/1920 px: no sideways scroll, no console errors; all six pages at 1440 and 390 | PASS (local, Edge emulation; 48 checks per theme) | `overflow-report.json` in each folder |
+| 6A-DSH-03 | Dashboard on real phones | NOT RUN | — |
+| 6A-EML-01 | One real synthetic report email via Resend to the owner-authorized address | PASS (real): HTTP 200, message id recorded, sent once, no retry | `email-delivery/README.md`, `send-result.json` |
+| 6A-EML-02 | Gmail inbox receipt, spam check, desktop/phone appearance | NOT RUN (owner to confirm) | morning checklist part B |
+| 6A-EML-03 | No environment sends real email automatically after the test | PASS (config review) | `email-delivery/README.md` |
+| 6A-TG-01 | Second test account 1418141322 allowlisted as an ordinary customer; refused 17 admin/dashboard commands with no side effects; primary 477462298 keeps admin rights | PASS (auto, mock) | `test-accounts.test.ts`; `telegram/config-check.txt` |
+| 6A-TG-02 | Offline live-test configuration check | PASS (all items incl. second participant) | `node scripts/telegram-check.mjs --config` |
+| 6A-FIN-01 | 16 financial-integrity / duplicate-claim scenarios (11 new tests + existing coverage) | PASS (auto; payment suites 98/98) | `financial-integrity/README.md`, `test-run.txt` |
+| 6A-Q-01 | Receipt queue at 100/250/500 jobs, 0.8 s and 2.5 s per job, processor down, busy processor (MC-REC-004) | PASS 8/8 (sim; not real OCR throughput) | `queue-load-tests/queue-run.txt` |
+| 6A-SCALE-01 | 25k participants / 5k paid and 50k / 10k: analytics totals exact; endpoint 492 ms / 1119 ms; report 1.07 s / 2.25 s; claim path ≈ 3–4 ms | PASS (local, in-process node:sqlite; not Cloudflare D1) | `queue-load-tests/campaign-scale-run.txt` |
+| 6A-CTR-01 | Processor container: linux/amd64 build, non-root, read-only root, 1 GiB / 64 pids, healthy; EN screenshot and AM PDF read through it; restart and wrong-token behaviour | PASS (local Docker) | `container/README.md` |
+| 6A-VER-01 | `npm run verify` (secrets 481 files, catalogue, lint, typecheck, 246 passed + 2 opt-in skipped in 24 files, Worker build) | PASS, first run | `regression/verify-full.txt` |
+| 6A-SMOKE-01 | Smoke on an isolated copy of the demo database (8798) | PASS 31/31 | `regression/smoke-isolated-8798.txt` |
+| SMOKE-02 | Smoke on the owner's 8787 | NOT RUN (8787 not answering, MC-ENV-003; MC-REPORT-001 open) | — |
+| LIVE-* | Live Telegram (0/36), physical phones (AND-16A/16B), genuine providers (AND-17), deployment | NOT RUN (not authorized in this batch) | — |
+
 ## MC-OVERNIGHT-002 (2026-12-13; synthetic; mock Telegram and email; emulator, no physical phone)
 
 Level of each result: **auto** = automated test; **mock** = simulated Telegram/email; **emu** = Android emulator; **local** = real `wrangler dev` + local D1. Nothing here is physical-device, live-Telegram or genuine-provider acceptance.
@@ -124,7 +151,7 @@ Level of each result: **auto** = automated test; **mock** = simulated Telegram/e
 | ON2-EML-01 | Resend transport with mocked HTTP: success, temporary and permanent failure, unknown outcome not resent, fails closed unless fully configured | PASS (auto, mock HTTP) | `ae34991`; email tests |
 | ON2-EML-02 | Real email delivery | NOT RUN (not authorized; no provider account) | — |
 | ON2-RPT-01 | Populated campaign: one new daily report generated and inspected; duplicate scheduler runs add nothing; analytics 267 + report 15 checks | PASS 282/282 (local) | `reporting-verification.md`, `analytics-and-report-check.json` |
-| ON2-DEP-01 | Processor container image builds | NOT RUN (Docker engine not running) | MC-DEPLOY-001 |
+| ON2-DEP-01 | Processor container image builds | NOT RUN then (Docker engine not running); PASS in 006A (6A-CTR-01) | MC-DEPLOY-001 |
 | ON2-TEST-01 | Five consecutive full test runs after the MC-TEST-001 fix | PASS 5/5 (208/208 each) | `mc-test-001-run1..5.txt` |
 | VER-02 | Final `npm run verify` (secrets 394 files, catalogue check, lint, typecheck, 229 tests in 20 files, Worker build) | PASS, first run, no reruns | `verify-final.txt` |
 | SMOKE-06 | Smoke on the isolated 8796 Worker (fresh DB, `--test-scheduled`) | PASS 31/31 | `smoke-isolated-8796-final.txt` |
