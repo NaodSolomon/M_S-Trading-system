@@ -111,9 +111,12 @@ describe('telegram bridge', () => {
     expect(existsSync(join(s.dir, 'state', 'bridge.lock'))).toBe(false);
 
     // Restart resumes from the saved offset: nothing is re-processed.
+    // MC-TEST-001: wait for polls made by the restarted bridge itself. The old condition (two polls at 14) was
+    // already true from the first bridge, so --stop could run before the restart held its lock and never reach it.
+    const before = s.offsets.length;
     const again = s.run();
-    await until(() => s.offsets.filter((o) => o === 14).length >= 2);
-    expect(s.offsets[s.offsets.length - 1]).toBe(14);
+    await until(() => again.out().includes('bridge up') && s.offsets.length > before);
+    expect(s.offsets.slice(before).every((o) => o === 14)).toBe(true);
     expect(mockTelegram.calls.filter((c) => c.method === 'sendMessage')).toHaveLength(2);
     await s.run('--stop').exit;
     expect(await again.exit).toBe(0);

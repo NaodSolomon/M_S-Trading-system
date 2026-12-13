@@ -69,8 +69,10 @@ async function main() {
     if (alive) throw new Error(`Another bridge is running (pid ${pid}). Stop it first with --stop.`);
     rmSync(LOCK);
   }
-  writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+  // No live bridge: any stop file is stale. Clear it before taking the lock, so a --stop issued once the lock
+  // exists is never wiped (MC-TEST-001); a refused second instance (above) leaves a real stop request alone.
   rmSync(STOP, { force: true });
+  writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
 
   const ctl = { stopping: false, abort: new AbortController() };
   const stop = () => {
