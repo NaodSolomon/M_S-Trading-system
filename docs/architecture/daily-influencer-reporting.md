@@ -1,6 +1,6 @@
 # Daily Influencer 1 email report (WO-047..049; revised in WO-055, WO-061)
 
-Implementation: `apps/worker/src/reports/daily.ts`, run by `apps/worker/src/jobs/scheduled.ts`. Status: implemented with a **mock email transport only**. No email has ever been sent. A real provider, sender and recipient are pending (owner checklist items 2, 18 and 19).
+Implementation: `apps/worker/src/reports/daily.ts`, run by `apps/worker/src/jobs/scheduled.ts`. Status: implemented with a **mock email transport** in use and a **Resend transport that is switched off** (WO-090, fails closed unless every live setting is present). No email has ever been sent. A real provider, sender and recipient are pending (owner checklist items 2, 18 and 19).
 
 ## Who gets what
 
@@ -50,7 +50,8 @@ The block shows:
 3. **Delivery queue.** Rows with `status='pending'` and `next_attempt_at <= now`. Each row is leased for 5 minutes, so overlapping cron runs cannot both send it.
 4. **Transport.** `emailTransport(env)`:
    - `EMAIL_MODE=mock` records the message in memory and marks the row **`simulated`** (transport `mock`). This is **never** `sent`.
-   - Any other mode, including `live`, has no transport and delivers nothing (fail closed). A live provider would need new code and approval.
+   - `EMAIL_MODE=resend` sends through the Resend HTTPS API only when `EMAIL_LIVE_ENABLED=true`, `RESEND_API_KEY`, a real `EMAIL_FROM` and a non-placeholder `INFLUENCER_1_EMAIL` are set (`liveEmailProblems`); otherwise nothing is sent. A delivered row is `sent`, transport `resend`.
+   - Any other mode delivers nothing (fail closed).
 5. **Acknowledgement.** On success, `delivered_at` and `attempts` are stored.
 6. **Retry management.**
 
@@ -76,9 +77,9 @@ Failure text is reduced to a class (`temporary_failure`, `permanent_failure`, `u
 - Dashboard → Influencer reports lists each report's date, period, generation and delivery status, attempts, last attempt, delivered time and redacted error. Mock deliveries are labelled "SIMULATED (mock)". A preview renders the stored snapshot in a sandboxed page.
 - Dashboard → Operations shows the delivery mode, whether a recipient is configured, the last completed period, the last simulated delivery, "Last real delivery: never", reports needing attention and queued reports.
 
-## Production provider (not configured; requirements only)
+## Production provider (Resend transport implemented; nothing configured)
 
-Choose a provider with a free tier that fits one email a day, for example Cloudflare Email Routing/Workers send, Resend or Mailgun. **Nothing has been purchased or configured.** It needs:
+The Resend transport is implemented and tested against mocked HTTP responses; provider research is in `docs/research/production-hosting-cost-analysis.md` and the switch-on procedure in `docs/runbooks/email-production-configuration.md`. **Nothing has been purchased or configured.** Going live needs:
 - a verified sender domain (SPF, DKIM, DMARC) owned by the client;
 - an API key stored with `wrangler secret put`, never in files;
 - an idempotency-key header (or a provider message ID stored before the send);
@@ -86,4 +87,4 @@ Choose a provider with a free tier that fits one email a day, for example Cloudf
 - a recipient address approved in writing by Influencer 1;
 - an authorized test send to an owner-controlled address before the first real delivery.
 
-Until then `EMAIL_MODE` must stay `mock` or unset.
+Until then `EMAIL_MODE` must stay `mock` or unset (or `resend` with `EMAIL_LIVE_ENABLED` unset, which sends nothing).

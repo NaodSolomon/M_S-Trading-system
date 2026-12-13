@@ -2,9 +2,9 @@
 
 Design: `docs/architecture/daily-influencer-reporting.md`.
 
-**Current state: mock only.** Design approved by the owner on 2026-12-12; since MC-INTEGRATION-005A the email contains only validated affiliate-link performance (no self-reported section).
+**Current state: mock delivery only; a Resend transport exists but is switched off (MC-OVERNIGHT-002, WO-090).** Design approved by the owner on 2026-12-12; since MC-INTEGRATION-005A the email contains only validated affiliate-link performance (no self-reported section).
 - No email has ever been sent.
-- No provider is configured, and no recipient is approved.
+- No provider account exists, no sender is verified and no recipient is approved. Live delivery fails closed: see `docs/runbooks/email-production-configuration.md`.
 - Influencer 2 never receives a report.
 
 ## Settings (apps/worker `.dev.vars` locally; `wrangler secret`/vars in a deployment)
@@ -12,7 +12,7 @@ Design: `docs/architecture/daily-influencer-reporting.md`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `INFLUENCER_REPORT_ENABLED` | on | `false` stops generating new reports |
-| `EMAIL_MODE` | unset (disabled) | `mock`: simulated delivery, recorded as SIMULATED. Unset or anything else: nothing is delivered (fail closed) |
+| `EMAIL_MODE` | unset (disabled) | `mock`: simulated delivery, recorded as SIMULATED. `resend`: real delivery, but only when `EMAIL_LIVE_ENABLED=true`, `RESEND_API_KEY`, a real `EMAIL_FROM` and a non-placeholder `INFLUENCER_1_EMAIL` are all set; otherwise nothing is sent. Unset or anything else: nothing is delivered (fail closed) |
 | `INFLUENCER_1_EMAIL` | unset | the recipient. Unset: reports are generated and then marked skipped (`no_recipient_configured`) |
 | `INFLUENCER_1_NAME` | "Influencer 1" | name in the email and on the dashboard |
 | `REPORT_DELAY_MINUTES` | 5 | minutes after Addis midnight before a day is reportable (00:05 EAT) |
@@ -57,9 +57,8 @@ A 404 means it was started without `--test-scheduled`; restart it with `npm run 
 
 All of the following must be done and approved first:
 - Written approval of the recipient address by Influencer 1 and the client.
-- A provider chosen with the client and a sender domain verified (SPF/DKIM/DMARC).
-- A transport implemented for that provider, honouring the idempotency key `report:<id>:<resendCount>` and mapping errors to temporary, permanent or unknown.
+- A provider account (Resend is implemented; another provider needs a new transport) and a sender domain verified (SPF/DKIM/DMARC).
 - The API key stored with `wrangler secret put`.
 - A test send to an owner-controlled address.
 
-Only then set `EMAIL_MODE` to the new provider mode. Until that code exists, any value other than `mock` delivers nothing.
+The exact switch-on and first-delivery acceptance steps are in `docs/runbooks/email-production-configuration.md`. The transport keeps the idempotency key `report:<id>:<resendCount>` across retries and maps errors to temporary, permanent or unknown (ambiguous).

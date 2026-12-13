@@ -1,4 +1,4 @@
-# Localization coverage report (MC-INTEGRATION-005B, WO-064 / WO-068)
+# Localization coverage report (MC-INTEGRATION-005B, WO-064 / WO-068; counts refreshed in MC-OVERNIGHT-002)
 
 Source of truth at runtime: `apps/worker/src/telegram/messages.ts`. The two catalogues (`telegram-message-catalog-en.md`, `telegram-message-catalog-am.md`) are generated from it. The owner's documents in this folder are unchanged copies (commit `47c217a`):
 
@@ -25,7 +25,7 @@ The 005B package added W00 (bilingual welcome, exact package copy) and W01 (lang
 
 | | Total | Owner-approved wording (spec or package) | Developer-proposed (P-series) |
 |---|---|---|---|
-| Messages | 63 | 37 | 26 (P01–P26) |
+| Messages | 72 | 38 | 34 (P01–P26, P28 ×7 receipt-status words, P29) |
 | Buttons | 25 | 24 | 1 (P27) |
 
 Every message and button exists in both English and Amharic. The automated test `tests/e2e/telegram-native.test.ts` checks, for every key in both languages:
@@ -66,23 +66,31 @@ These states exist in the code but are not covered by either document. The wordi
 | P15 | `forwarded` | Forwarded messages are not processed. Please type your message or use the buttons. | የተላለፉ (Forwarded) መልዕክቶች አይስተናገዱም። እባክዎ መልዕክትዎን ይጻፉ ወይም አዝራሮቹን ይጠቀሙ። |
 | P16 | `not_understood` | Sorry, I did not understand that. Please use the buttons below. | ይቅርታ፣ መልዕክትዎን አልተረዳሁም። እባክዎ ከታች ያሉትን አዝራሮች ይጠቀሙ። |
 | P17 | `amount_mismatch` | The amount on this receipt ({principal_amount} ETB) is different from your enrollment fee ({fee} ETB). Please check that you sent the correct receipt, or contact support. | በዚህ ደረሰኝ ላይ ያለው የገንዘብ መጠን ({principal_amount} ETB) ከመመዝገቢያ ክፍያዎ ({fee} ETB) የተለየ ነው። እባክዎ ትክክለኛውን ደረሰኝ መላክዎን ያረጋግጡ፣ ወይም የድጋፍ ክፍላችንን ያግኙ። |
-| P18 | `enter_amount` | Enter the amount shown on your receipt, in ETB (for example 3,000). | በደረሰኝዎ ላይ ያለውን የገንዘብ መጠን በብር (ETB) ያስገቡ (ለምሳሌ 3,000)። |
-| P19 | `invalid_amount` | Please enter the amount as a number, for example 3,000. | እባክዎ መጠኑን በቁጥር ያስገቡ፤ ለምሳሌ 3,000። |
+| P18 | `enter_amount` | Enter the amount shown on your receipt, in ETB (for example {fee}). | በደረሰኝዎ ላይ ያለውን የገንዘብ መጠን በብር (ETB) ያስገቡ (ለምሳሌ {fee})። |
+| P19 | `invalid_amount` | Please enter the amount as a number, for example {fee}. | እባክዎ መጠኑን በቁጥር ያስገቡ፤ ለምሳሌ {fee}። |
 | P20 | `receipt_not_expected` | To send a receipt, tap Submit Receipt first. | ደረሰኝ ለመላክ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ። |
 | P21 | `still_reading` | We are still reading your previous receipt. Please wait a moment. | የቀድሞ ደረሰኝዎን አሁንም እያነበብን ነው። እባክዎ ጥቂት ይጠብቁ። |
 | P22 | `too_many_receipts` | Too many receipts were sent. Please enter the transaction reference manually. | በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት መለያ ቁጥሩን በጽሁፍ ያስገቡ። |
 | P23 | `field_paid_from` | Paid from: <code>****{suffix}</code> | የተከፈለበት ሂሳብ፦ <code>****{suffix}</code> |
 | P24 | `field_date` | Date on receipt: {date} | በደረሰኙ ላይ ያለው ቀን፦ {date} |
 | P25 | `field_status` | Receipt status: {status} | የደረሰኙ ሁኔታ፦ {status} |
+| P28 | `status_completed` | Completed | ተጠናቋል |
+| P28 | `status_successful` | Successful | ተሳክቷል |
+| P28 | `status_pending` | Pending | በሂደት ላይ |
+| P28 | `status_failed` | Failed | አልተሳካም |
+| P28 | `status_reversed` | Reversed | ተመልሷል |
+| P28 | `status_cancelled` | Cancelled | ተሰርዟል |
+| P28 | `status_declined` | Declined | ውድቅ ተደርጓል |
+| P29 | `reference_check` | ⚠️ Please compare the transaction reference with your receipt. If it is different, tap Edit Details. | ⚠️ እባክዎ የግብይት መለያ ቁጥሩን ከደረሰኝዎ ጋር ያመሳክሩ። የተለየ ከሆነ «መረጃ አስተካክል» የሚለውን ይንኩ። |
 | P26 | `test_notice` | 🧪 TEST BOT: synthetic testing only. Do not send real money. | 🧪 የሙከራ ቦት፦ ለሙከራ ብቻ። እውነተኛ ገንዘብ አይላኩ። |
 | P27 | `language` | Change Language | ቋንቋ ቀይር |
 
 Also proposed and awaiting approval: the Amharic descriptions for the ten-command BotFather menu (`docs/architecture/telegram-first-enrollment.md`, section "Final command list"). The BotFather menu has not been changed.
 
-To approve: edit the text in `messages.ts` if needed, change `approved: false` to `approved: true` (or remove the flag), then regenerate the catalogues.
+To approve: edit the text in `messages.ts` if needed, change `approved: false` to `approved: true` (or remove the flag), then regenerate the catalogues with `node scripts/l10n-catalog.mjs` (`--check` fails if they are out of date). The founder review copy of all 35 entries is `docs/handoff/MS_Trading_Localization_Approval.docx`.
 
 ## 4. Known gaps
 
-- The Amharic wording has been checked by the developer for consistency with the owner's terminology, not by a native-speaker reviewer. A native review of P01–P27 is part of MC-L10N-001.
+- The Amharic wording has been checked by the developer for consistency with the owner's terminology, not by a native-speaker reviewer. A native review of P01–P29 is part of MC-L10N-001.
 - Telegram renders Ethiopic script with the phone's system font. Rendering on the client's Samsung and on iPhone has not been checked (live scenario L4).
 - Numbers are shown as `3,000 ETB` in both languages (owner documents use that form).
