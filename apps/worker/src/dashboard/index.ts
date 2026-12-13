@@ -7,7 +7,7 @@ import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
-import { DASHBOARD_JS, DASHBOARD_PAGE } from './page.ts';
+import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
 
 const png = (b64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
@@ -61,6 +61,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
   mountDashboardAuth(app);
 
   app.get('/dashboard/app.js', (c) => c.body(DASHBOARD_JS, 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }));
+  app.get('/dashboard/theme.js', (c) => c.body(DASHBOARD_THEME_JS, 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }));
 
   app.get('/dashboard', requireViewer, (c) => {
     c.header('content-security-policy', DASHBOARD_CSP);

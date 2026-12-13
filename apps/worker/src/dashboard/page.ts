@@ -2,10 +2,14 @@
 // Charts: one series per chart in one accessible hue (emerald #0f7b5a, ~5.4:1 on white), labels in text ink,
 // native hover titles, and a table view under every chart. Provisional palette (navy/charcoal/emerald/amber/red):
 // not the client's final brand. The logo is the supplied (watermarked) asset: private local development only.
+// Themes (WO-104): Classic (owner-approved, the default) and Midnight (html[data-theme=midnight]); same markup, script
+// and data, only colours differ. Midnight tokens: docs/design/analytics-midnight-theme.md. No dark logo was supplied,
+// so Midnight shows a temporary "M_S" text mark instead of the black logo.
 
 export const DASHBOARD_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>M_S Trading · Masterclass analytics</title><link rel="icon" href="/favicon.png">
+<script src="/dashboard/theme.js"></script>
 <style>
 :root{--ink:#111827;--ink2:#374151;--muted:#5b6474;--line:#e3e6eb;--bg:#f4f5f7;--card:#fff;--navy:#0f1b2d;--navy2:#1b2a41;--accent:#0f7b5a;--track:#eef1f4;
 --ok:#0f7b5a;--okbg:#e7f5ef;--warn:#9a5b00;--warnbg:#fff4e0;--bad:#b42318;--badbg:#fdecea;--focus:#2563eb;--r:10px}
@@ -80,6 +84,31 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 .empty{padding:2rem 1rem;text-align:center;color:var(--muted);font-size:.9rem}
 .skeleton{height:96px;border-radius:var(--r);background:linear-gradient(90deg,#eceef1,#f6f7f9,#eceef1);background-size:200% 100%}
 .note{color:var(--muted);font-size:.85rem;margin:.75rem 0 0}
+.theme{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--card)}
+.theme button{border:0;background:transparent;min-height:2.25rem;padding:0 .8rem;border-radius:7px;cursor:pointer;font-size:.82rem;font-weight:600;color:var(--muted)}
+.theme button[aria-pressed=true]{background:var(--navy);color:#fff}
+.brand .mark{display:none}
+html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted:#8f97a3;--line:#262b33;--line2:#343a44;--bg:#0b0d10;--card:#14171c;--raise:#1b1f26;
+--navy:#0f1216;--navy2:#1b1f26;--accent:#c0923a;--gold:#d6ac55;--track:#1f242c;--ok:#4cc38a;--okbg:#17261f;--warn:#e3a948;--warnbg:#2a2214;--bad:#f2817a;--badbg:#2d1b1a;--focus:#d6ac55}
+[data-theme=midnight] a,[data-theme=midnight] summary{color:var(--gold)}
+[data-theme=midnight] .btn{background:var(--gold);border-color:var(--gold);color:#15120a}
+[data-theme=midnight] .btn.ghost,[data-theme=midnight] .side-foot .btn{background:transparent;color:var(--ink);border-color:var(--line2)}
+[data-theme=midnight] .side{border-right:1px solid var(--line)}[data-theme=midnight] .brand{border-bottom-color:var(--line)}
+[data-theme=midnight] .brand img{display:none}
+[data-theme=midnight] .brand .mark{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:8px;border:1px solid var(--gold);color:var(--gold);font-weight:800;font-size:.78rem;letter-spacing:.02em}
+[data-theme=midnight] .brand span,[data-theme=midnight] .side-foot{color:var(--muted)}
+[data-theme=midnight] .nav a{color:#aab2bd}[data-theme=midnight] .nav a:hover{background:var(--navy2);color:var(--ink)}
+[data-theme=midnight] .nav a[aria-current=page]{background:var(--raise);color:var(--gold);box-shadow:inset 3px 0 0 var(--gold)}
+[data-theme=midnight] .top{background:rgba(11,13,16,.92)}
+[data-theme=midnight] .filters select,[data-theme=midnight] .filters input{background:var(--card);border-color:var(--line2)}
+[data-theme=midnight] .banner{color:var(--warn);border-color:#4a3a1c}[data-theme=midnight] .banner.error{color:var(--bad);border-color:#5a2a27}
+[data-theme=midnight] .kpi.hero{background:linear-gradient(160deg,#1f1b12,var(--card) 70%);border-color:#4a3d22;color:var(--ink)}
+[data-theme=midnight] .kpi.hero .kpi-label,[data-theme=midnight] .kpi.hero .kpi-hint,[data-theme=midnight] .kpi.hero small{color:#b8ab8c}
+[data-theme=midnight] .kpi.hero .kpi-value{color:var(--gold)}
+[data-theme=midnight] thead th{background:var(--raise)}
+[data-theme=midnight] .chart text{fill:var(--muted)}[data-theme=midnight] .chart rect{fill:var(--accent)}[data-theme=midnight] .chart line{stroke:var(--line2)}
+[data-theme=midnight] .skeleton{background:linear-gradient(90deg,#16191e,#1e2228,#16191e);background-size:200% 100%}
+[data-theme=midnight] .theme button[aria-pressed=true]{background:var(--gold);color:#15120a}
 @media (prefers-reduced-motion:no-preference){.skeleton{animation:sh 1.4s linear infinite}}@keyframes sh{to{background-position:-200% 0}}
 @media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}}
 @media (max-width:900px){
@@ -99,7 +128,7 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 <body>
 <div class="shell">
 <aside class="side">
-<div class="brand"><img src="/brand/logo.png" alt="M_S Trading logo"><div><b>M_S Trading</b><span>Masterclass analytics</span></div></div>
+<div class="brand"><img src="/brand/logo.png" alt="M_S Trading logo"><span class="mark" aria-hidden="true">M_S</span><div><b>M_S Trading</b><span>Masterclass analytics</span></div></div>
 <nav class="nav" aria-label="Dashboard pages">
 <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</a>
 <a href="#marketing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11v2a2 2 0 0 0 2 2h2l5 4V5L7 9H5a2 2 0 0 0-2 2z"/><path d="M16 8.5a5 5 0 0 1 0 7"/></svg>Marketing</a>
@@ -113,7 +142,8 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 </aside>
 <div>
 <div class="top">
-<div class="top-row"><h1 id="title">Overview</h1><span id="loading" role="status" aria-live="polite">Loading…</span></div>
+<div class="top-row"><h1 id="title">Overview</h1><span id="loading" role="status" aria-live="polite">Loading…</span>
+<div class="theme" role="group" aria-label="Dashboard theme"><button type="button" data-theme-choice="classic" aria-pressed="true">Classic</button><button type="button" data-theme-choice="midnight" aria-pressed="false">Midnight</button></div></div>
 <div class="filters" role="group" aria-label="Filters">
 <label>Period<select id="range"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="campaign" selected>Entire campaign</option><option value="custom">Custom range</option></select></label>
 <label id="fromL" hidden>From<input type="date" id="from"></label><label id="toL" hidden>To<input type="date" id="to"></label>
@@ -136,6 +166,15 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 export const DASHBOARD_JS = String.raw`(() => {
 'use strict';
 const $ = (id) => document.getElementById(id);
+// Theme switch (WO-104): only the html attribute changes; the choice is kept in this browser.
+const setTheme = (t) => {
+  const midnight = t === 'midnight';
+  if (midnight) document.documentElement.dataset.theme = 'midnight'; else delete document.documentElement.dataset.theme;
+  for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', String((b.dataset.themeChoice === 'midnight') === midnight));
+  try { localStorage.setItem('ms-dashboard-theme', midnight ? 'midnight' : 'classic'); } catch (e) { /* storage blocked: theme lasts for this page only */ }
+};
+for (const b of document.querySelectorAll('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice));
+setTheme(document.documentElement.dataset.theme);
 const el = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') n.className = v; else n.setAttribute(k, v); } for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k))); return n; };
 const etb = (m) => { const s = m < 0 ? '-' : ''; m = Math.abs(m); return s + Math.trunc(m / 100).toLocaleString('en-US') + '.' + String(m % 100).padStart(2, '0') + ' ETB'; };
 const money = (m) => { const t = etb(m); return el('span', {}, t.slice(0, -4), el('small', {}, 'ETB')); };
@@ -323,3 +362,6 @@ addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
 let rw, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; load(); } }, 300); });
 show(); load();
 })();`;
+
+/** Runs in <head> before first paint so a saved Midnight choice does not flash the Classic colours. */
+export const DASHBOARD_THEME_JS = "try{if(localStorage.getItem('ms-dashboard-theme')==='midnight')document.documentElement.dataset.theme='midnight'}catch(e){}";

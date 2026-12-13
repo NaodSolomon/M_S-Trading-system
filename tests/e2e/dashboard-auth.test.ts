@@ -88,4 +88,15 @@ describe('sign-in states', () => {
     expect(html).toContain('Sign in required');
     expect(html).not.toContain('SYNTHETIC');
   });
+
+  it('WO-104: one dashboard, two themes: Classic is the default, Midnight is a saved choice; the theme script is public and tiny', async () => {
+    const res = await post(await createLoginCode(env.DB, ADMIN));
+    const page = await (await app.request('/dashboard', { headers: { cookie: res.headers.get('set-cookie')!.split(';')[0]! } }, env)).text();
+    expect(page).toContain('<script src="/dashboard/theme.js"></script>');
+    expect(page).toMatch(/data-theme-choice="classic" aria-pressed="true">Classic<\/button><button type="button" data-theme-choice="midnight" aria-pressed="false">Midnight/);
+    expect(page.match(/<section id=/g)).toHaveLength(6); // the same six pages under both themes
+    const js = await app.request('/dashboard/theme.js', {}, env);
+    expect(js.headers.get('content-type')).toMatch(/javascript/);
+    expect(await js.text()).toBe("try{if(localStorage.getItem('ms-dashboard-theme')==='midnight')document.documentElement.dataset.theme='midnight'}catch(e){}");
+  });
 });
