@@ -2,6 +2,7 @@ import { clock, type Env } from '../core.ts';
 import { processOutbox } from './outbox.ts';
 import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
 import { tryMatchClaim } from '../payments/index.ts';
+import { sweepReceiptJobs } from '../receipts/index.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
   // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next 5-minute tick.
@@ -19,6 +20,7 @@ export async function runScheduled(env: Env, _cron: string) {
      WHERE p.status = 'pending' AND c.status = 'available' LIMIT 50`,
   ).all<{ id: string }>();
   for (const s of stuck.results) await tryMatchClaim(env, s.id);
+  await sweepReceiptJobs(env); // receipt jobs nobody picked up -> N12; rows older than 7 days deleted
   await processOutbox(env);
   await deliverDailyReports(env);
 }

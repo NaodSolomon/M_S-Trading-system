@@ -1,256 +1,606 @@
-// Customer-facing bot (private chat only): the primary enrollment channel (WO-056). Registration and payment-claim
-// submission happen here; the website is an optional extra. The bot never takes payment, never asks for card
-// details or codes, and only shows the sender their own records. The price is fixed server-side from the
-// first-touch source (Influencer 1 link, or the two-option questionnaire); the customer never types an amount.
-// Brand: M_S Trading (assets/branding/brand-info.md). Course text comes from configuration, never invented.
-import { maskId, normalizePayerHint, normalizeReference, isUnresolvedReference, type Provider } from '@mc/domain';
-import { clock, getCampaign, nowIso, type Campaign, type Env } from '../core.ts';
+// Customer-facing bot (private chat only): the whole enrollment journey, in English or Amharic (WO-065..077).
+// Button-driven; every slash command is a shortcut to the same handler. The price is fixed server-side from the
+// first-touch source and shown only after it is known (never both prices, never a hint that an answer changes the
+// fee). Receipts are read by the separate processor as suggestions the customer confirms; nothing here approves a
+// payment. All wording lives in messages.ts. Brand: M_S Trading; course text comes only from configuration.
+import { isUnresolvedReference, maskId, normalizePayerHint, normalizeReference, parseEtbToMinor, type Provider } from '@mc/domain';
+import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { reissueInvite } from '../access/index.ts';
-import { categoryOfRow, ensureParticipant, hasOpenPrompt, openPrompt, priceOf, QUESTION, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
+import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash } from '../enrollment/service.ts';
+import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptOutcome, type ReceiptResult } from '../receipts/index.ts';
+import { birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
+import { telegram } from './client.ts';
 
 export const BRAND = 'M_S Trading';
-const birr = (minor: number) => `${(minor / 100).toLocaleString('en-US')} ETB`;
 const REF_PAYLOAD = /^ref_([A-Za-z0-9_-]{2,32})$/;
-const CONVERSATION_TTL_MS = 30 * 60_000;
+const FLOW_TTL_MS = 30 * 60_000;
+const NAV_BUTTON_MAX_AGE_S = 7 * 86400; // menu and language buttons on older messages are refused (M37)
 
-export type BotReply = string | { text: string; reply_markup?: unknown };
-type Who = { id: string; name: string | null };
-
-export function supportText(env: Env) {
-  return env.SUPPORT_CONTACT
-    ? `Support: ${env.SUPPORT_CONTACT}. Never share card numbers, PINs or one-time codes with anyone.`
-    : `Support: contact ${BRAND} through the official channel where you found this masterclass. Never share card numbers, PINs or one-time codes with anyone.`;
+type Button = { text: string; callback_data: string } | { text: string; url: string };
+export type BotReply = string | { text: string; reply_markup?: unknown; parse_mode?: 'HTML' };
+export type Who = { id: string; name: string | null };
+interface Ctx {
+  env: Env;
+  who: Who;
+  lang: Lang;
 }
 
+/** English command list for the admin /help. Customers get the button menu (M48) instead. */
 export const CUSTOMER_HELP = [
-  '/start: welcome, your fee and your next step',
+  '/start: welcome, fee and next step',
   '/masterclass: about the masterclass',
-  '/register: register for the masterclass',
-  '/pay: submit your payment reference after paying',
-  '/status: your enrollment and payment status',
-  '/access: a new personal join link if yours expired',
+  '/register: register',
+  '/pay: submit a receipt or payment reference',
+  '/status: enrollment and payment status',
+  '/access: a new personal invitation if the old one expired',
   '/cancel: stop the current step',
   '/support: how to get help',
+  '/help: main menu',
+  '/language: change language (English / Amharic)',
 ].join('\n');
 
-const NEVER_PAY = 'I never ask for card details, PINs or one-time codes.';
-const REMOVE_KEYBOARD = { remove_keyboard: true };
+// ---- Rendering ----
+const nav = (lang: Lang, key: ButtonKey, action: string): Button => ({ text: label(lang, key), callback_data: `n:${action}` });
+const flowBtn = (lang: Lang, key: ButtonKey, nonce: string, action: string): Button => ({ text: label(lang, key), callback_data: `f:${nonce}:${action}` });
 
-function courseText(env: Env, camp: Campaign) {
-  return [camp.name, env.COURSE_DESCRIPTION?.trim() || `Course details are shared by ${BRAND}.`];
+function view(ctx: Ctx, parts: string | string[], rows: Button[][] = []): BotReply {
+  const body = (Array.isArray(parts) ? parts : [parts]).filter(Boolean);
+  if (config(ctx.env).liveTest) body.unshift(t(ctx.lang, 'test_notice'));
+  return { text: body.join('\n\n'), parse_mode: 'HTML', ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) };
+}
+const msg = (ctx: Ctx, key: MessageKey, vars?: Vars) => t(ctx.lang, key, vars);
+const menuRow = (ctx: Ctx) => [nav(ctx.lang, 'menu', 'menu')];
+const supportRow = (ctx: Ctx) => [nav(ctx.lang, 'support', 'support')];
+const cancelRow = (ctx: Ctx) => [nav(ctx.lang, 'cancel', 'cancel')];
+const providerName = (p: string) => (p === 'cbe' ? 'CBE' : 'telebirr');
+
+async function ctxOf(env: Env, who: Who, p?: ParticipantRow | null): Promise<Ctx> {
+  const row = p ?? (await participantByTelegram(env.DB, who.id));
+  return { env, who, lang: isLang(row?.language) ? row.language : 'en' };
 }
 
-const feeLine = (camp: Campaign) => `Fee: ${birr(camp.direct_price_minor)}, or ${birr(camp.referral_price_minor)} with a partner discount.`;
-
-function enrollmentOf(env: Env, participantId: string) {
-  return env.DB.prepare('SELECT e.id, e.status, e.price_minor FROM enrollments e WHERE e.participant_id = ?').bind(participantId).first<{ id: string; status: string; price_minor: number }>();
+function enrollmentOf(env: Env, tgId: string) {
+  return env.DB.prepare(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`)
+    .bind(tgId)
+    .first<{ id: string; status: string; price_minor: number }>();
 }
 
-function payInstructions(env: Env, price: number) {
-  return env.PAYMENT_INSTRUCTIONS?.trim() ? `Pay ${birr(price)}: ${env.PAYMENT_INSTRUCTIONS.trim()}` : `Pay ${birr(price)} using the payment details ${BRAND} gives you.`;
-}
-
-/** The participant's fee and the single next action, before registration. */
-function feeAndNext(env: Env, camp: Campaign, p: ParticipantRow) {
-  const price = priceOf(env, camp, categoryOfRow(p));
-  const discounted = price < camp.direct_price_minor;
-  const lines = [`Your enrollment fee: ${birr(price)}${discounted ? ` (includes the ${birr(camp.direct_price_minor - price)} partner discount)` : ''}.`];
-  if (!enrollmentOpen(env, camp)) return [...lines, 'Enrollment is not open yet. I will be here when it opens.'];
-  return [...lines, '', 'Next: send /register to register.'];
-}
-
-async function askSource(env: Env, from: string, camp: Campaign, intro: string[]): Promise<BotReply> {
-  const reply_markup = await openPrompt(env, from, camp.id);
-  return { text: [...intro, QUESTION, '(Tap one answer. It decides your fee and cannot be changed later.)'].join('\n'), reply_markup };
+// ---- Entry, language, attribution ----
+function languagePicker(env: Env, resume: 's' | 'b' | 'm'): BotReply {
+  const ctx: Ctx = { env, who: { id: '', name: null }, lang: 'en' };
+  // Equal prominence: one row, same style. Telegram's own language hint is deliberately not used to pre-select.
+  return view(ctx, t('en', 'welcome_language'), [[{ text: label('en', 'lang_am'), callback_data: `l:am:${resume}` }, { text: label('en', 'lang_en'), callback_data: `l:en:${resume}` }]]);
 }
 
 async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   const db = env.DB;
   const camp = await getCampaign(db);
-  const intro = [`Welcome to ${BRAND}.`, ''];
-  if (!camp) return [...intro, 'No masterclass is open for registration right now.', '', CUSTOMER_HELP].join('\n');
   let p = await ensureParticipant(db, who.id);
-  intro.push(...courseText(env, camp), '');
-  // Flow A: a valid Influencer 1 link fixes the source on first touch; no question is asked.
-  const m = REF_PAYLOAD.exec(args[0] ?? '');
-  if (m) {
-    const aff = await db.prepare('SELECT id, code FROM affiliates WHERE campaign_id = ? AND code = ? AND active = 1').bind(camp.id, m[1]!.toUpperCase()).first<{ id: string; code: string }>();
-    if (!aff) intro.push('That referral link is not valid, so no referral was recorded.', '');
-    else if (await recordFirstTouch(db, p.id, 'influencer1', 'affiliate_link', aff.id)) {
-      p = await ensureParticipant(db, who.id);
-      intro.push(`Referral code ${aff.code} recognised.`, '');
-    } else if (p.attribution_affiliate_id !== aff.id) intro.push('Your first recorded source is kept; a later link does not change it.', '');
+  let badLink = false;
+  if (camp && args[0]) {
+    // A valid Influencer 1 link is recorded on first touch, before the language step, so it can never be lost.
+    const m = REF_PAYLOAD.exec(args[0]);
+    const aff = m ? await db.prepare('SELECT id FROM affiliates WHERE campaign_id = ? AND code = ? AND active = 1').bind(camp.id, m[1]!.toUpperCase()).first<{ id: string }>() : null;
+    if (aff) {
+      if (await recordFirstTouch(db, p.id, 'influencer1', 'affiliate_link', aff.id)) p = await ensureParticipant(db, who.id);
+    } else badLink = !p.acquisition_source;
   }
-  // Repeated /start resumes where the customer is.
-  if (await enrollmentOf(env, p.id)) return [`Welcome back to ${BRAND}.`, '', await status(env, who), '', 'Send /help for all commands.'].join('\n');
-  // Flow B: no source yet -> the two-option question, once.
-  if (!p.acquisition_source) return askSource(env, who.id, camp, [...intro, feeLine(camp), '']);
-  return [...intro, ...feeAndNext(env, camp, p), '', NEVER_PAY].join('\n');
+  if (!isLang(p.language)) return languagePicker(env, badLink ? 'b' : 's');
+  return home(await ctxOf(env, who, p), { badLink });
 }
 
-async function masterclass(env: Env): Promise<BotReply> {
-  const camp = await getCampaign(env.DB);
-  if (!camp) return 'No masterclass is open for registration right now.';
-  return [...courseText(env, camp), '', feeLine(camp), `Enrollment is ${enrollmentOpen(env, camp) ? 'open' : 'not open yet'}. Send /register to begin.`, '', NEVER_PAY].join('\n');
-}
-
-async function register(env: Env, who: Who): Promise<BotReply> {
-  const db = env.DB;
+/** Where the customer is now: question, fee, or enrollment status. Shared by /start, language change and Continue. */
+async function home(ctx: Ctx, opts: { badLink?: boolean } = {}): Promise<BotReply> {
+  const db = ctx.env.DB;
   const camp = await getCampaign(db);
-  if (!camp) return 'No masterclass is open for registration right now.';
-  const p = await ensureParticipant(db, who.id);
-  await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), who.name, p.id).run();
-  if (await enrollmentOf(env, p.id)) return `You are already registered.\n\n${await status(env, who)}`;
-  if (!p.acquisition_source) return askSource(env, who.id, camp, ['One question before you register:']);
-  if (!enrollmentOpen(env, camp)) return [...feeAndNext(env, camp, p), '', NEVER_PAY].join('\n');
-  const made = await createEnrollment(env, camp, p, await unusedKeyHash(), `tg:${who.id}`);
-  if ('error' in made) return askSource(env, who.id, camp, ['One question before you register:']);
-  const e = (await enrollmentOf(env, p.id))!;
-  return [`You are registered. Enrollment ${maskId(e.id)}, fee ${birr(e.price_minor)}.`, '', `Next: ${payInstructions(env, e.price_minor)}`, 'Then send /pay to give me your payment reference.', '', NEVER_PAY].join('\n');
+  if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
+  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
+  const p = await ensureParticipant(db, ctx.who.id);
+  if (!p.acquisition_source) return askSource(ctx, camp, opts.badLink ? 'invalid_link' : 'direct_welcome');
+  return feeView(ctx, camp, p);
 }
 
-async function status(env: Env, who: Who): Promise<string> {
-  const db = env.DB;
+/** The two-option questionnaire: no price, no discount, no warning (owner decision, both specifications). */
+async function askSource(ctx: Ctx, camp: Campaign, key: MessageKey): Promise<BotReply> {
+  const r = view(ctx, msg(ctx, key)) as { text: string; parse_mode: 'HTML' };
+  return { ...r, reply_markup: await openPrompt(ctx.env, ctx.who.id, camp.id) };
+}
+
+function feeView(ctx: Ctx, camp: Campaign, p: ParticipantRow): BotReply {
+  const fee = birr(priceOf(ctx.env, camp, categoryOfRow(p)));
+  const affiliate = p.attribution_method === 'affiliate_link';
+  const parts = [msg(ctx, affiliate ? 'affiliate_welcome' : 'fee', { fee })];
+  if (!enrollmentOpen(ctx.env, camp)) parts.push(msg(ctx, 'registration_closed'));
+  const rows = [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')]];
+  if (affiliate) rows.push(supportRow(ctx));
+  return view(ctx, parts, rows);
+}
+
+/** After a questionnaire answer (callback): the fee for that source and the next step. */
+export async function sourceRecorded(env: Env, who: Who): Promise<{ toast: string; reply: BotReply }> {
+  const ctx = await ctxOf(env, who);
+  const camp = await getCampaign(env.DB);
+  return { toast: msg(ctx, 'source_thanks'), reply: camp ? feeView(ctx, camp, await ensureParticipant(env.DB, who.id)) : view(ctx, msg(ctx, 'no_campaign')) };
+}
+
+/** Refused questionnaire presses (M37/M38/M42). */
+export async function sourceRefused(env: Env, who: Who, reason: string): Promise<BotReply> {
+  const ctx = await ctxOf(env, who);
+  if (reason === 'invalid') return view(ctx, msg(ctx, 'inactive_button'), [menuRow(ctx)]);
+  if (reason === 'expired_or_used') return view(ctx, msg(ctx, 'question_inactive'), [menuRow(ctx)]);
+  if (reason === 'no_campaign') return view(ctx, msg(ctx, 'no_campaign'));
+  return view(ctx, msg(ctx, 'answer_recorded'), [[nav(ctx.lang, 'continue', 'continue'), nav(ctx.lang, 'support', 'support')]]);
+}
+
+// ---- Menu, information ----
+async function menuRows(ctx: Ctx): Promise<Button[][]> {
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  const L = ctx.lang;
+  const rows: Button[][] = !e
+    ? [[nav(L, 'register', 'register'), nav(L, 'about', 'about')]]
+    : e.status === 'pending_payment'
+      ? [[nav(L, 'receipt', 'receipt'), nav(L, 'status', 'status')], [nav(L, 'payinfo', 'payinfo')]]
+      : [[nav(L, 'status', 'status'), nav(L, 'community', 'access')]];
+  rows.push([nav(L, 'support', 'support'), nav(L, 'language', 'language')]);
+  return rows;
+}
+const menu = async (ctx: Ctx) => view(ctx, msg(ctx, 'help'), await menuRows(ctx));
+
+async function about(ctx: Ctx): Promise<BotReply> {
+  const camp = await getCampaign(ctx.env.DB);
+  if (!camp) return view(ctx, msg(ctx, 'no_campaign'));
+  const desc = (ctx.lang === 'am' ? ctx.env.COURSE_DESCRIPTION_AM?.trim() : '') || ctx.env.COURSE_DESCRIPTION?.trim() || msg(ctx, 'course_fallback');
+  return view(ctx, msg(ctx, 'about', { masterclass_title: camp.name, course_description: desc }), [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'menu', 'menu')]]);
+}
+
+function support(ctx: Ctx): BotReply {
+  const contact = ctx.env.SUPPORT_CONTACT?.trim();
+  return view(ctx, contact ? msg(ctx, 'support', { support_contact: contact }) : msg(ctx, 'support_fallback'), [menuRow(ctx)]);
+}
+
+async function paymentInfo(ctx: Ctx): Promise<BotReply> {
+  if (!(await enrollmentOf(ctx.env, ctx.who.id))) return notRegistered(ctx);
+  const text = (ctx.lang === 'am' ? ctx.env.PAYMENT_INSTRUCTIONS_AM?.trim() : '') || ctx.env.PAYMENT_INSTRUCTIONS?.trim() || msg(ctx, 'payment_info_fallback');
+  return view(ctx, msg(ctx, 'payment_info', { payment_information: text }), [[nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
+}
+
+const notRegistered = (ctx: Ctx) => view(ctx, msg(ctx, 'not_registered'), [[nav(ctx.lang, 'register', 'register')], menuRow(ctx)]);
+
+// ---- Registration and status ----
+async function register(ctx: Ctx): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const camp = await getCampaign(db);
+  if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
+  const p = await ensureParticipant(db, ctx.who.id);
+  await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), ctx.who.name, p.id).run();
+  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
+  if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
+  if (!enrollmentOpen(ctx.env, camp)) return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
+  const made = await createEnrollment(ctx.env, camp, p, await unusedKeyHash(), `tg:${ctx.who.id}`);
+  if ('error' in made) return askSource(ctx, camp, 'register_needs_source');
+  return registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!);
+}
+
+const registeredView = (ctx: Ctx, e: { id: string; price_minor: number }) =>
+  view(ctx, msg(ctx, 'registered', { masked_enrollment_id: maskId(e.id), fee: birr(e.price_minor) }), [[nav(ctx.lang, 'payinfo', 'payinfo'), nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
+
+async function status(ctx: Ctx): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const L = ctx.lang;
   const e = await db
     .prepare(
-      `SELECT e.id, e.status, e.price_minor, t.status AS entitlement, c.direct_price_minor,
-              EXISTS (SELECT 1 FROM invites i WHERE i.entitlement_id = t.id AND i.invite_link IS NOT NULL) AS invited,
-              EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined
-       FROM enrollments e JOIN participants p ON p.id = e.participant_id JOIN campaigns c ON c.id = e.campaign_id LEFT JOIN entitlements t ON t.enrollment_id = e.id
+      `SELECT e.id, e.status, e.price_minor, t.status AS entitlement,
+              EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined,
+              (SELECT invite_link FROM invites i WHERE i.entitlement_id = t.id AND i.status = 'active' AND i.expires_at > ? AND i.invite_link IS NOT NULL ORDER BY created_at DESC LIMIT 1) AS link,
+              EXISTS (SELECT 1 FROM invites i WHERE i.entitlement_id = t.id AND i.invite_link IS NOT NULL) AS invited
+       FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN entitlements t ON t.enrollment_id = e.id
        WHERE p.telegram_user_id = ? ORDER BY e.created_at DESC LIMIT 1`,
     )
-    .bind(who.id)
-    .first<{ id: string; status: string; price_minor: number; direct_price_minor: number; entitlement: string | null; invited: number; joined: number }>();
-  if (!e) return 'You are not registered yet. Send /register to register.';
-  const claim = await db
-    .prepare('SELECT provider, reference_norm, status FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1')
-    .bind(e.id)
-    .first<{ provider: string; reference_norm: string; status: string }>();
-  const lines = [`Enrollment ${maskId(e.id)}: fee ${birr(e.price_minor)} (${e.price_minor < e.direct_price_minor ? 'partner discount' : 'regular'}).`];
+    .bind(nowIso(), ctx.who.id)
+    .first<{ id: string; status: string; price_minor: number; entitlement: string | null; joined: number; link: string | null; invited: number }>();
+  if (!e) return notRegistered(ctx);
   if (e.status === 'pending_payment') {
-    if (!claim) lines.push(`Registered, payment not submitted yet. ${payInstructions(env, e.price_minor)} Then send /pay.`);
-    else if (claim.status === 'rejected') lines.push(`Payment reference ${maskId(claim.reference_norm)} (${claim.provider.toUpperCase()}) was not accepted. Check it and send /pay to submit it again, or use /support.`);
-    else if (claim.status === 'review') lines.push(`Payment reference ${maskId(claim.reference_norm)} (${claim.provider.toUpperCase()}) is with a reviewer. I will message you when it is confirmed.`);
-    else lines.push(`Payment reference ${maskId(claim.reference_norm)} (${claim.provider.toUpperCase()}) received and being verified. I will message you when it is confirmed.`);
-  } else if (e.status === 'paid') {
-    lines.push('Payment confirmed.');
-    if (e.entitlement !== 'active') lines.push('Course access is not active. Use /support.');
-    else if (e.joined) lines.push('You have been admitted to the course chat.');
-    else if (e.invited) lines.push('Your personal join link was sent in this chat. If it expired, send /access.');
-    else lines.push('Your personal join link is being prepared and will arrive here.');
-  } else {
-    lines.push(`Status: ${e.status}. Use /support if this is unexpected.`);
+    const claim = await db.prepare('SELECT status FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string }>();
+    if (!claim) return registeredView(ctx, e);
+    if (claim.status === 'rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt')], supportRow(ctx)]);
+    // Receipt received / recognised is never "verified": pending claims wait for an independent credit or review.
+    return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
   }
-  return lines.join('\n');
+  if (e.status !== 'paid' || e.entitlement !== 'active') return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
+  if (e.joined) return view(ctx, msg(ctx, 'admitted'), [[nav(L, 'my_enrollment', 'status'), nav(L, 'help', 'menu')], supportRow(ctx)]);
+  if (e.link) return view(ctx, msg(ctx, 'invite_sent'), [[{ text: label(L, 'join'), url: e.link }], supportRow(ctx)]);
+  if (e.invited) return view(ctx, msg(ctx, 'invite_expired'), [[nav(L, 'new_invite', 'access')], supportRow(ctx)]);
+  return view(ctx, msg(ctx, 'invite_preparing'), [[nav(L, 'status', 'status')], supportRow(ctx)]);
 }
 
-/** Shown right after a questionnaire answer is recorded. */
-export async function sourceRecorded(env: Env, from: string): Promise<BotReply> {
-  const camp = await getCampaign(env.DB);
-  const p = await ensureParticipant(env.DB, from);
-  if (!camp) return 'Thank you.';
-  return ['Thank you, your answer is recorded.', '', ...feeAndNext(env, camp, p), '', NEVER_PAY].join('\n');
+async function access(ctx: Ctx): Promise<BotReply> {
+  const r = await reissueInvite(ctx.env, ctx.who.id);
+  if (r === 'queued') return view(ctx, msg(ctx, 'invite_on_way'), [[nav(ctx.lang, 'status', 'status')]]);
+  if (r === 'recent') return view(ctx, msg(ctx, 'invite_recent'), [supportRow(ctx)]);
+  return status(ctx); // joined, not paid or not active: the status explains which
 }
 
-// ---- Payment claim conversation: /pay -> provider -> reference -> payer digits (typed, never an attachment) ----
-type Conversation = { step: 'claim_provider' | 'claim_reference' | 'claim_payer'; enrollment_id: string; provider: Provider | null; reference: string | null };
-
-function conversation(db: D1Database, from: string) {
-  return db.prepare('SELECT step, enrollment_id, provider, reference FROM bot_conversations WHERE telegram_user_id = ? AND expires_at > ?').bind(from, nowIso()).first<Conversation>();
+// ---- Payment claim flow: provider -> receipt (or typed reference) -> confirm -> payer digits -> claim ----
+interface Flow {
+  step: 'claim_provider' | 'claim_receipt' | 'claim_processing' | 'claim_confirm' | 'claim_reference' | 'claim_payer' | 'claim_edit_reference' | 'claim_edit_amount';
+  nonce: string;
+  enrollment_id: string;
+  provider: Provider | null;
+  reference: string | null;
+  amount_minor: number | null;
+  payer_hint: string | null;
+  job_id: string | null;
+  origin: 'manual' | 'receipt';
 }
-function saveConversation(db: D1Database, from: string, c: Conversation) {
-  return db
+
+const getFlow = (db: D1Database, tgId: string) =>
+  db.prepare('SELECT step, nonce, enrollment_id, provider, reference, amount_minor, payer_hint, job_id, origin FROM bot_flows WHERE telegram_user_id = ? AND expires_at > ?').bind(tgId, nowIso()).first<Flow>();
+
+/** Saves the step with a fresh nonce: buttons of any earlier step stop working. */
+async function saveFlow(db: D1Database, tgId: string, f: Omit<Flow, 'nonce'> & { nonce?: string }): Promise<Flow> {
+  const nonce = randomId('', 10);
+  await db
     .prepare(
-      `INSERT INTO bot_conversations (telegram_user_id, step, enrollment_id, provider, reference, expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (telegram_user_id) DO UPDATE SET step = excluded.step, enrollment_id = excluded.enrollment_id, provider = excluded.provider, reference = excluded.reference, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+      `INSERT INTO bot_flows (telegram_user_id, step, nonce, enrollment_id, provider, reference, amount_minor, payer_hint, job_id, origin, expires_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (telegram_user_id) DO UPDATE SET step = excluded.step, nonce = excluded.nonce, enrollment_id = excluded.enrollment_id, provider = excluded.provider,
+         reference = excluded.reference, amount_minor = excluded.amount_minor, payer_hint = excluded.payer_hint, job_id = excluded.job_id, origin = excluded.origin,
+         expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
     )
-    .bind(from, c.step, c.enrollment_id, c.provider, c.reference, new Date(clock.now() + CONVERSATION_TTL_MS).toISOString(), nowIso())
+    .bind(tgId, f.step, nonce, f.enrollment_id, f.provider, f.reference, f.amount_minor, f.payer_hint, f.job_id, f.origin, new Date(clock.now() + FLOW_TTL_MS).toISOString(), nowIso())
     .run();
+  return { ...f, nonce };
 }
-const endConversation = (db: D1Database, from: string) => db.prepare('DELETE FROM bot_conversations WHERE telegram_user_id = ?').bind(from).run();
+const endFlow = (db: D1Database, tgId: string) => db.prepare('DELETE FROM bot_flows WHERE telegram_user_id = ?').bind(tgId).run();
 
-const PROVIDER_KEYBOARD = { keyboard: [[{ text: 'CBE' }, { text: 'telebirr' }], [{ text: '/cancel' }]], one_time_keyboard: true, resize_keyboard: true };
-const REFERENCE_HELP: Record<Provider, string> = {
-  cbe: 'Type the CBE transaction reference from your receipt (it starts with FT).',
-  telebirr: 'Type the telebirr transaction number from your SMS or receipt.',
+const providerRows = (ctx: Ctx, f: Flow): Button[][] => [
+  [
+    { text: 'CBE', callback_data: `f:${f.nonce}:cbe` },
+    { text: 'telebirr', callback_data: `f:${f.nonce}:tb` },
+  ],
+  cancelRow(ctx),
+];
+
+async function pay(ctx: Ctx): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  if (!e) return notRegistered(ctx);
+  if (e.status !== 'pending_payment') return status(ctx);
+  if (!enrollmentOpen(ctx.env, await getCampaign(db))) return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
+  if (await db.prepare(`SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review')`).bind(e.id).first())
+    return view(ctx, msg(ctx, 'claim_open'), [[nav(ctx.lang, 'status', 'status')]]);
+  if ((await getFlow(db, ctx.who.id))?.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+  const f = await saveFlow(db, ctx.who.id, { step: 'claim_provider', enrollment_id: e.id, provider: null, reference: null, amount_minor: null, payer_hint: null, job_id: null, origin: 'manual' });
+  return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, f));
+}
+
+const receiptPrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, 'send_receipt'), [[flowBtn(ctx.lang, 'manual', f.nonce, 'man')], cancelRow(ctx)]);
+const referencePrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, f.provider === 'cbe' ? 'enter_reference_cbe' : 'enter_reference_telebirr'), [cancelRow(ctx)]);
+const payerPrompt = (ctx: Ctx) => view(ctx, msg(ctx, 'enter_payer'), [cancelRow(ctx)]);
+const receiptRetry = (ctx: Ctx, f: Flow, key: MessageKey, retry: ButtonKey) =>
+  view(ctx, msg(ctx, key), [[flowBtn(ctx.lang, retry, f.nonce, 'again'), flowBtn(ctx.lang, 'manual', f.nonce, 'man')]]);
+
+async function confirmView(ctx: Ctx, f: Flow): Promise<BotReply> {
+  const extra = await jobFields(ctx.env.DB, f.job_id);
+  const lines = [
+    f.payer_hint ? msg(ctx, 'field_paid_from', { suffix: f.payer_hint }) : '',
+    extra?.occurredAt ? msg(ctx, 'field_date', { date: extra.occurredAt }) : '',
+    extra?.status ? msg(ctx, 'field_status', { status: extra.status }) : '',
+  ].filter(Boolean);
+  const text = msg(ctx, 'receipt_found', { provider: providerName(f.provider!), reference: f.reference!, principal_amount: birr(f.amount_minor!), other_fields: { raw: lines.join('\n') } });
+  return view(ctx, text, [[flowBtn(ctx.lang, 'confirm', f.nonce, 'ok'), flowBtn(ctx.lang, 'edit', f.nonce, 'edit')], [flowBtn(ctx.lang, 'another', f.nonce, 'again')]]);
+}
+
+/** The prompt for the step the customer is on (after a language change or "Continue"), with fresh buttons. */
+async function flowPrompt(ctx: Ctx, f: Flow): Promise<BotReply> {
+  const fresh = await saveFlow(ctx.env.DB, ctx.who.id, f);
+  switch (f.step) {
+    case 'claim_provider':
+      return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, fresh));
+    case 'claim_receipt':
+      return receiptPrompt(ctx, fresh);
+    case 'claim_processing':
+      return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+    case 'claim_confirm':
+      return confirmView(ctx, fresh);
+    case 'claim_payer':
+      return payerPrompt(ctx);
+    case 'claim_edit_amount':
+      return view(ctx, msg(ctx, 'enter_amount'), [cancelRow(ctx)]);
+    default:
+      return referencePrompt(ctx, fresh);
+  }
+}
+
+const FLOW_ACTIONS: Record<Flow['step'], string[]> = {
+  claim_provider: ['cbe', 'tb'],
+  claim_receipt: ['man', 'again'],
+  claim_processing: [],
+  claim_confirm: ['ok', 'edit', 'eref', 'eamt', 'again'],
+  claim_reference: ['man'],
+  claim_edit_reference: ['man'],
+  claim_edit_amount: [],
+  claim_payer: ['pay4'],
 };
-export const ATTACHMENT_REPLY = 'I cannot read screenshots or PDFs sent here, and I do not download them. Please type the reference instead (send /pay to start). The reference is on your receipt or payment SMS.';
 
-async function pay(env: Env, who: Who): Promise<BotReply> {
-  const db = env.DB;
-  const camp = await getCampaign(db);
-  const p = await ensureParticipant(db, who.id);
-  const e = await enrollmentOf(env, p.id);
-  if (!e) return 'You are not registered yet. Send /register first.';
-  if (e.status !== 'pending_payment') return status(env, who);
-  if (!enrollmentOpen(env, camp)) return 'Payment submission is not open right now. Send /status later or use /support.';
-  const open = await db.prepare(`SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review')`).bind(e.id).first();
-  if (open) return `Your payment reference is already being verified.\n\n${await status(env, who)}`;
-  await saveConversation(db, who.id, { step: 'claim_provider', enrollment_id: e.id, provider: null, reference: null });
-  return { text: `Which service did you pay ${birr(e.price_minor)} with?`, reply_markup: PROVIDER_KEYBOARD };
+/** A flow button press: valid only with the current step's nonce, for an action that step allows. */
+async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const f = await getFlow(db, ctx.who.id);
+  if (!f || f.nonce !== nonce || !FLOW_ACTIONS[f.step].includes(action)) return view(ctx, msg(ctx, 'question_inactive'), [menuRow(ctx)]);
+  const L = ctx.lang;
+  switch (action) {
+    case 'cbe':
+    case 'tb':
+      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider: action === 'cbe' ? 'cbe' : 'telebirr' }));
+    case 'again':
+      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', reference: null, amount_minor: null, payer_hint: null, job_id: null, origin: 'manual' }));
+    case 'man':
+      return referencePrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: f.step === 'claim_edit_reference' ? f.step : 'claim_reference' }));
+    case 'pay4':
+      await saveFlow(db, ctx.who.id, f);
+      return payerPrompt(ctx);
+    case 'edit': {
+      const n = await saveFlow(db, ctx.who.id, f);
+      return view(ctx, msg(ctx, 'edit_which'), [
+        [flowBtn(L, 'field_reference', n.nonce, 'eref'), flowBtn(L, 'field_amount', n.nonce, 'eamt')],
+        [flowBtn(L, 'another', n.nonce, 'again'), nav(L, 'cancel', 'cancel')],
+      ]);
+    }
+    case 'eref':
+      return referencePrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_reference' }));
+    case 'eamt':
+      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_amount' });
+      return view(ctx, msg(ctx, 'enter_amount'), [cancelRow(ctx)]);
+    default:
+      return confirm(ctx, f);
+  }
 }
 
-async function cancel(env: Env, who: Who): Promise<BotReply> {
-  await endConversation(env.DB, who.id);
-  return { text: 'Stopped. Nothing was submitted. Send /status to see where you are.', reply_markup: REMOVE_KEYBOARD };
+/** Customer confirmed the receipt details. The receipt amount must equal the fee; the claim amount is always the fee. */
+async function confirm(ctx: Ctx, f: Flow): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const e = await db.prepare('SELECT price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ price_minor: number }>();
+  if (!e) return status(ctx);
+  if (f.amount_minor !== e.price_minor) {
+    const n = await saveFlow(db, ctx.who.id, f);
+    return view(ctx, msg(ctx, 'amount_mismatch', { principal_amount: birr(f.amount_minor ?? 0), fee: birr(e.price_minor) }), [
+      [flowBtn(ctx.lang, 'edit', n.nonce, 'edit'), flowBtn(ctx.lang, 'another', n.nonce, 'again')],
+      supportRow(ctx),
+    ]);
+  }
+  if (!f.payer_hint) {
+    await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer' });
+    return payerPrompt(ctx);
+  }
+  return submit(ctx, f, f.payer_hint);
 }
 
-/** One typed answer in the claim conversation. The amount is always the enrollment's own fixed price. */
-async function claimStep(env: Env, who: Who, c: Conversation, text: string): Promise<BotReply> {
-  const db = env.DB;
-  if (c.step === 'claim_provider') {
-    const provider = ({ cbe: 'cbe', telebirr: 'telebirr' } as Record<string, Provider>)[text.trim().toLowerCase()];
-    if (!provider) return { text: 'Please tap CBE or telebirr, or send /cancel.', reply_markup: PROVIDER_KEYBOARD };
-    await saveConversation(db, who.id, { ...c, step: 'claim_reference', provider });
-    return { text: REFERENCE_HELP[provider], reply_markup: REMOVE_KEYBOARD };
-  }
-  if (c.step === 'claim_reference') {
-    const ref = normalizeReference(text);
-    if (!ref || isUnresolvedReference(ref)) return `That does not look like a transaction reference. ${REFERENCE_HELP[c.provider!]} Or send /cancel.`;
-    await saveConversation(db, who.id, { ...c, step: 'claim_payer', reference: ref });
-    return 'Now type the last 4 digits of the account or phone number you paid from.';
-  }
-  const hint = normalizePayerHint(text);
-  if (!hint || !/^\d{4}$/.test(text.trim())) return 'Please type exactly 4 digits: the end of the account or phone number you paid from. Or send /cancel.';
-  const e = await db.prepare('SELECT id, status, price_minor FROM enrollments WHERE id = ?').bind(c.enrollment_id).first<{ id: string; status: string; price_minor: number }>();
-  await endConversation(db, who.id);
-  if (!e) return 'Your enrollment was not found. Send /status.';
-  const r = await submitClaim(env, e, c.provider!, c.reference!, hint, `tg:${who.id}`);
+/** The canonical claim (same service as before). The flow ends first, so a repeated Confirm finds no flow (M38). */
+async function submit(ctx: Ctx, f: Flow, payerHint: string): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const e = await db.prepare('SELECT id, status, price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ id: string; status: string; price_minor: number }>();
+  await endFlow(db, ctx.who.id);
+  if (!e) return status(ctx);
+  const r = await submitClaim(ctx.env, e, f.provider!, f.reference!, payerHint, `tg:${ctx.who.id}`);
   if ('error' in r) {
-    const why: Record<string, string> = {
-      claim_already_open: 'A payment reference is already being verified for you.',
-      too_many_claims: 'Too many payment references were submitted for this enrollment. Please use /support.',
-      invalid_reference: 'That reference is not valid. Send /pay to try again.',
-      enrollment_paused: 'Enrollment is paused right now. Please try again later.',
-    };
-    return `${why[r.error] ?? 'Your payment could not be submitted.'}\n\n${await status(env, who)}`;
+    if (r.error === 'claim_already_open') return view(ctx, msg(ctx, 'claim_open'), [[nav(ctx.lang, 'status', 'status')]]);
+    if (r.error === 'too_many_claims') return view(ctx, msg(ctx, 'too_many_claims'), [supportRow(ctx)]);
+    if (r.error === 'invalid_reference') return view(ctx, msg(ctx, 'invalid_reference'), [[nav(ctx.lang, 'try_again', 'receipt')], supportRow(ctx)]);
+    if (r.error === 'enrollment_paused') return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
+    return view(ctx, msg(ctx, 'claim_failed'), [supportRow(ctx)]);
   }
-  return [`Received: ${c.provider!.toUpperCase()} reference ${maskId(c.reference!)} for ${birr(e.price_minor)}.`, '', await status(env, who)].join('\n');
+  return view(ctx, msg(ctx, 'claim_received', { claim_amount: birr(e.price_minor), masked_reference: maskId(f.reference!) }), [[nav(ctx.lang, 'status', 'status'), nav(ctx.lang, 'support', 'support')]]);
 }
 
-/** Free text: continue an open claim step, steer back to an open question, or point to the commands. */
+/** Typed text inside a flow step. */
+async function flowText(ctx: Ctx, f: Flow, text: string): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const raw = text.trim();
+  switch (f.step) {
+    case 'claim_provider': {
+      const provider = ({ cbe: 'cbe', telebirr: 'telebirr' } as Record<string, Provider>)[raw.toLowerCase()];
+      if (!provider) return flowPrompt(ctx, f);
+      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider }));
+    }
+    case 'claim_receipt':
+    case 'claim_reference':
+    case 'claim_edit_reference': {
+      const ref = normalizeReference(raw);
+      if (!ref || isUnresolvedReference(ref)) {
+        const n = await saveFlow(db, ctx.who.id, { ...f, step: f.step === 'claim_edit_reference' ? f.step : 'claim_reference' });
+        return view(ctx, msg(ctx, 'invalid_reference'), [[flowBtn(ctx.lang, 'try_again', n.nonce, 'man')], supportRow(ctx)]);
+      }
+      if (f.step === 'claim_edit_reference') return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', reference: ref }));
+      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer', reference: ref, origin: 'manual', amount_minor: null, payer_hint: null, job_id: null });
+      return payerPrompt(ctx);
+    }
+    case 'claim_edit_amount': {
+      const minor = parseEtbToMinor(raw.replace(/\s*(?:ETB|birr|ብር)\s*$/i, ''));
+      if (!minor) return view(ctx, msg(ctx, 'invalid_amount'), [cancelRow(ctx)]);
+      return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', amount_minor: minor }));
+    }
+    case 'claim_payer': {
+      const hint = /^\d{4}$/.test(raw) ? normalizePayerHint(raw) : null;
+      if (hint) return submit(ctx, f, hint);
+      const n = await saveFlow(db, ctx.who.id, f);
+      return view(ctx, msg(ctx, 'invalid_payer'), [[flowBtn(ctx.lang, 'try_again', n.nonce, 'pay4'), nav(ctx.lang, 'cancel', 'cancel')]]);
+    }
+    default:
+      return flowPrompt(ctx, f);
+  }
+}
+
+async function cancel(ctx: Ctx): Promise<BotReply> {
+  const f = await getFlow(ctx.env.DB, ctx.who.id);
+  if (f?.job_id) await cancelReceiptJob(ctx.env.DB, f.job_id);
+  await endFlow(ctx.env.DB, ctx.who.id);
+  return view(ctx, msg(ctx, 'cancelled'), [[nav(ctx.lang, 'status', 'status'), nav(ctx.lang, 'menu', 'menu')]]);
+}
+
+// ---- Native receipts ----
+/** A photo or document from the customer. Only accepted inside the claim flow, after the provider is chosen. */
+export async function attachment(env: Env, who: Who, m: Parameters<typeof attachmentOf>[0]): Promise<BotReply> {
+  const ctx = await ctxOf(env, who);
+  const db = env.DB;
+  const f = await getFlow(db, who.id);
+  if (!f) {
+    const e = await enrollmentOf(env, who.id);
+    if (e?.status === 'pending_payment') return view(ctx, msg(ctx, 'receipt_not_expected'), [[nav(ctx.lang, 'receipt', 'receipt')]]);
+    return view(ctx, msg(ctx, 'not_understood'), await menuRows(ctx));
+  }
+  if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+  if (f.step === 'claim_provider') return flowPrompt(ctx, f);
+  const q = await queueReceipt(env, who.id, f.enrollment_id, f.provider!, attachmentOf(m)!);
+  const base = { ...f, reference: null, amount_minor: null, payer_hint: null, origin: 'manual' as const };
+  if (q.status === 'queued') {
+    await saveFlow(db, who.id, { ...base, step: 'claim_processing', job_id: q.jobId });
+    return view(ctx, msg(ctx, 'receipt_received'), [cancelRow(ctx)]);
+  }
+  if (q.status === 'busy') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+  if (q.status === 'duplicate') {
+    const fields = await jobFields(db, q.jobId);
+    return applyOutcome(ctx, { ...base, job_id: q.jobId }, fields ? outcomeOf({ ok: true, fields }) : 'unreadable', fields);
+  }
+  const n = await saveFlow(db, who.id, { ...base, step: 'claim_receipt', job_id: null });
+  if (q.status === 'rate_limited') return view(ctx, msg(ctx, 'too_many_receipts'), [[flowBtn(ctx.lang, 'manual', n.nonce, 'man')]]);
+  return q.status === 'unsupported' ? receiptRetry(ctx, n, 'file_unsupported', 'another') : receiptRetry(ctx, n, 'processing_unavailable', 'try_again');
+}
+
+/** Moves the flow to the step a finished receipt leads to and returns that step's message. */
+async function applyOutcome(ctx: Ctx, f: Flow, outcome: ReceiptOutcome, fields: { provider?: Provider; reference?: string; amountMinor?: number; payerSuffix?: string } | null): Promise<BotReply> {
+  const db = ctx.env.DB;
+  if (outcome === 'found' && fields) {
+    // The provider printed on the receipt wins over the tapped one (a mis-tap would otherwise never match).
+    const n = await saveFlow(db, ctx.who.id, {
+      ...f,
+      step: 'claim_confirm',
+      provider: fields.provider ?? f.provider,
+      reference: fields.reference!,
+      amount_minor: fields.amountMinor!,
+      payer_hint: fields.payerSuffix ?? null,
+      origin: 'receipt',
+    });
+    return confirmView(ctx, n);
+  }
+  const n = await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', reference: null, amount_minor: null, payer_hint: null });
+  if (outcome === 'unsupported') return receiptRetry(ctx, n, 'file_unsupported', 'another');
+  if (outcome === 'unavailable') return receiptRetry(ctx, n, 'processing_unavailable', 'try_again');
+  return receiptRetry(ctx, n, 'receipt_unreadable', 'another');
+}
+
+/** Called by the receipts module when a job finishes: queues the next-step message (rendered at delivery). */
+export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
+  const f = await getFlow(env.DB, tgId);
+  if (!f || f.job_id !== jobId || f.step !== 'claim_processing') return; // cancelled, expired or superseded: stay silent
+  await queueFlowNotice(env.DB, tgId, jobId).run();
+}
+
+/** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
+export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string }): Promise<BotReply | null> {
+  const ctx = await ctxOf(env, { id: chatId, name: null });
+  if (p.view === 'claim_rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(ctx.lang, 'receipt_again', 'receipt')], supportRow(ctx)]);
+  if (!p.jobId) return null;
+  const f = await getFlow(env.DB, chatId);
+  if (!f || f.job_id !== p.jobId || f.step !== 'claim_processing') return null;
+  const job = await env.DB.prepare('SELECT status, result, error FROM receipt_jobs WHERE id = ?').bind(p.jobId).first<{ status: string; result: string | null; error: string | null }>();
+  if (!job || !['done', 'failed'].includes(job.status)) return null;
+  const r = (job.status === 'done' ? { ok: true, fields: JSON.parse(job.result ?? '{}') } : { ok: false, error: job.error ?? 'internal' }) as ReceiptResult;
+  return applyOutcome(ctx, f, outcomeOf(r), r.ok ? r.fields : null);
+}
+
+/** Sends one reply; the caller decides whether a failure matters. */
+export async function sendReply(env: Env, chatId: string, r: BotReply) {
+  const { text, reply_markup, parse_mode } = typeof r === 'string' ? { text: r, reply_markup: undefined, parse_mode: undefined } : r;
+  await telegram(env)('sendMessage', { chat_id: chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(reply_markup ? { reply_markup } : {}) });
+}
+
+/** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
+export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string) => outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view: 'claim_rejected' });
+
+// ---- Free text, buttons, commands ----
 export async function plainText(env: Env, who: Who, text: string): Promise<BotReply> {
-  const c = await conversation(env.DB, who.id);
-  if (c) return claimStep(env, who, c, text);
-  if (await hasOpenPrompt(env.DB, who.id)) return 'Please tap one of the answers above, or send /start to see the question again.';
-  return 'I only understand commands. Send /help to see them.';
+  const ctx = await ctxOf(env, who);
+  const f = await getFlow(env.DB, who.id);
+  if (f) return flowText(ctx, f, text);
+  // Interrupted before answering the question: ask it again (fresh buttons) instead of a dead end.
+  const p = await participantByTelegram(env.DB, who.id);
+  const camp = await getCampaign(env.DB);
+  if (camp && p && !p.acquisition_source && !(await enrollmentOf(env, who.id))) {
+    const { reply_markup } = (await askSource(ctx, camp, 'direct_welcome')) as { reply_markup: unknown };
+    const question = msg(ctx, 'direct_welcome').split('\n\n').at(-1)!; // M07's question line, without the welcome header
+    return { ...(view(ctx, [msg(ctx, 'not_understood'), question]) as { text: string; parse_mode: 'HTML' }), reply_markup };
+  }
+  return view(ctx, msg(ctx, 'not_understood'), await menuRows(ctx));
+}
+
+export async function forwarded(env: Env, who: Who): Promise<BotReply> {
+  const ctx = await ctxOf(env, who);
+  return view(ctx, msg(ctx, 'forwarded'), [menuRow(ctx)]);
+}
+
+export async function unknownCommand(env: Env, who: Who): Promise<BotReply> {
+  const ctx = await ctxOf(env, who);
+  return view(ctx, msg(ctx, 'not_understood'), await menuRows(ctx));
+}
+
+type Handler = (ctx: Ctx) => Promise<BotReply> | BotReply;
+const NAV: Record<string, Handler> = {
+  register,
+  about,
+  support,
+  payinfo: paymentInfo,
+  receipt: pay,
+  status,
+  access,
+  menu,
+  cancel,
+  continue: (ctx) => home(ctx),
+  language: (ctx) => languagePicker(ctx.env, 'm'),
+};
+
+/**
+ * Inline button presses (customer side). Callback data is untrusted: only these exact shapes are accepted, menu and
+ * language buttons expire with their message, and flow buttons need the current step's nonce. The caller has already
+ * checked the press comes from the chat owner in a private chat.
+ */
+export async function customerCallback(env: Env, who: Who, data: string, messageDate: number | undefined): Promise<BotReply> {
+  const fresh = !!messageDate && clock.now() / 1000 - messageDate <= NAV_BUTTON_MAX_AGE_S;
+  const lang = /^l:(en|am):([sbm])$/.exec(data);
+  if (lang && fresh) {
+    const p = await ensureParticipant(env.DB, who.id);
+    const firstTime = !isLang(p.language);
+    await env.DB.prepare('UPDATE participants SET language = ? WHERE id = ?').bind(lang[1], p.id).run();
+    const ctx: Ctx = { env, who, lang: lang[1] as Lang };
+    const f = await getFlow(env.DB, who.id);
+    const next = (f ? await flowPrompt(ctx, f) : await home(ctx, { badLink: lang[2] === 'b' && firstTime })) as { text: string };
+    return firstTime && lang[2] !== 'm' ? next : { ...next, text: `${msg(ctx, 'language_updated')}\n\n${next.text}` };
+  }
+  const ctx = await ctxOf(env, who);
+  const n = /^n:([a-z]{2,12})$/.exec(data);
+  if (n && fresh && Object.hasOwn(NAV, n[1]!)) return NAV[n[1]!]!(ctx);
+  const f = /^f:([a-z0-9]{10}):([a-z0-9]{2,6})$/.exec(data);
+  if (f) return flowAction(ctx, f[1]!, f[2]!);
+  return view(ctx, msg(ctx, 'inactive_button'), [menuRow(ctx)]);
 }
 
 type CustomerCommand = (env: Env, who: Who, args: string[]) => Promise<BotReply>;
-
-const access: CustomerCommand = (env, who) => reissueInvite(env, who.id);
-const statusCmd: CustomerCommand = (env, who) => status(env, who);
+const viaCtx =
+  (h: Handler): CustomerCommand =>
+  async (env, who) =>
+    h(await ctxOf(env, who));
 export const customerCommands: Record<string, CustomerCommand> = {
   start,
-  masterclass: (env) => masterclass(env),
-  register: (env, who) => register(env, who),
-  pay: (env, who) => pay(env, who),
-  status: statusCmd,
-  payment: statusCmd,
-  access,
-  link: access,
-  cancel: (env, who) => cancel(env, who),
-  support: async (env) => supportText(env),
-  help: async (env) => `${BRAND} masterclass bot.\n${CUSTOMER_HELP}\n\n${supportText(env)}`,
+  masterclass: viaCtx(about),
+  register: viaCtx(register),
+  pay: viaCtx(pay),
+  status: viaCtx(status),
+  payment: viaCtx(status),
+  access: viaCtx(access),
+  link: viaCtx(access),
+  cancel: viaCtx(cancel),
+  support: viaCtx(support),
+  help: viaCtx(menu),
+  language: async (env) => languagePicker(env, 'm'),
 };

@@ -31,6 +31,9 @@ export function makeEnv(overrides: Partial<Env> = {}) {
     PAYMENT_FLOW_ENABLED: 'true',
     AUTO_MATCH_CBE_ENABLED: 'false',
     AUTO_MATCH_TELEBIRR_ENABLED: 'false',
+    // The retired website API is kept (WO-070) and many payment tests reach the shared claim service through it.
+    // Production default is off; tests/e2e/telegram-native.test.ts checks that.
+    ENROLLMENT_WEBSITE_ENABLED: 'true',
     ...overrides,
   };
   return { env, db: DB };
@@ -73,16 +76,29 @@ export async function enroll(env: Env, tgId: string, ref?: string, source: strin
   return call(env, 'POST', '/api/enroll', { telegram: telegramLogin(tgId, undefined, tgId), ...(ref ? { ref } : {}), ...(source ? { source } : {}) });
 }
 
-/** Presses an inline button in the user's private chat. */
-export function press(env: Env, from: string, data: string, chat: { id: number; type: string } = { id: Number(from), type: 'private' }) {
-  return webhook(env, { callback_query: { id: `cb${updateId}`, from: { id: Number(from) }, data, message: { chat } } });
+/** Presses an inline button in the user's private chat. `date` is the button message's send time (Telegram sets it). */
+export function press(env: Env, from: string, data: string, chat: { id: number; type: string } = { id: Number(from), type: 'private' }, date = Math.floor(clock.now() / 1000)) {
+  return webhook(env, { callback_query: { id: `cb${updateId}`, from: { id: Number(from), first_name: 'Synthetic' }, data, message: { chat, date } } });
 }
 
-/** The inline keyboard of the last message sent to a user, as [label, callback_data] pairs. */
+/** The inline keyboard of the last message sent to a user (empty if it had none), as [label, callback_data or url]. */
 export function lastButtons(to: string): [string, string][] {
-  const m = [...mockTelegram.calls].reverse().find((c) => c.method === 'sendMessage' && String(c.params.chat_id) === to && c.params.reply_markup);
-  const kb = (m?.params.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] } | undefined)?.inline_keyboard ?? [];
-  return kb.map(([b]) => [b!.text, b!.callback_data]);
+  const m = [...mockTelegram.calls].reverse().find((c) => c.method === 'sendMessage' && String(c.params.chat_id) === to);
+  const kb = (m?.params.reply_markup as { inline_keyboard?: { text: string; callback_data?: string; url?: string }[][] } | undefined)?.inline_keyboard ?? [];
+  return kb.flat().map((b) => [b.text, b.callback_data ?? b.url ?? '']);
+}
+
+/** Presses the button with this label on the last message to the user. */
+export async function tap(env: Env, from: string, labelText: string) {
+  const b = lastButtons(from).find(([l]) => l === labelText);
+  if (!b) throw new Error(`no button "${labelText}" in: ${JSON.stringify(lastButtons(from).map(([l]) => l))}`);
+  return press(env, from, b[1]);
+}
+
+/** /start (optionally with a payload) and pick the language on the bilingual welcome. */
+export async function startIn(env: Env, from: string, lang: 'en' | 'am' = 'en', payload?: string) {
+  await command(env, from, payload ? `/start ${payload}` : '/start');
+  return tap(env, from, lang === 'en' ? 'English' : '🇪🇹 አማርኛ');
 }
 
 export function lastReply(to: string) {
@@ -90,8 +106,14 @@ export function lastReply(to: string) {
   return String(m?.params.text ?? '');
 }
 
+/** The newest personal invite link sent to a user (M30 carries it as a URL button). */
 export function inviteLinkFor(to: string) {
-  return /https:\/\/t\.me\/\+mock\w+/.exec(lastReply(to))?.[0];
+  for (const c of [...mockTelegram.calls].reverse()) {
+    if (c.method !== 'sendMessage' || String(c.params.chat_id) !== to) continue;
+    const url = JSON.stringify(c.params.reply_markup ?? '').match(/https:\/\/t\.me\/\+mock\w+/)?.[0];
+    if (url) return url;
+  }
+  return undefined;
 }
 
 export { processOutbox, mockTelegram, clock };

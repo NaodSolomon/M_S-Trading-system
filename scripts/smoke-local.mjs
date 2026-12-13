@@ -3,7 +3,7 @@
 // Requires apps/worker/.dev.vars copied from .dev.vars.example (fake values only).
 // Another instance: SMOKE_URL=http://127.0.0.1:8789 SMOKE_PERSIST=.wrangler/state-smoke (relative to apps/worker),
 // SMOKE_VARS=<path to that instance's vars file> (default apps/worker/.dev.vars).
-import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,20 +40,23 @@ async function req(method, path, body, headers = {}) {
   return { status: res.status, json, cookie: res.headers.get('set-cookie')?.split(';')[0] };
 }
 
-function login(id) {
-  const f = { id, first_name: 'Smoke', auth_date: Math.floor(Date.now() / 1000) };
-  const check = Object.keys(f).sort().map((k) => `${k}=${f[k]}`).join('\n');
-  return { ...f, hash: createHmac('sha256', createHash('sha256').update(vars.TELEGRAM_BOT_TOKEN).digest()).update(check).digest('hex') };
-}
-
 let updateId = Date.now();
 const tg = (update) => req('POST', '/telegram/webhook', { update_id: updateId++, ...update }, { 'x-telegram-bot-api-secret-token': vars.TELEGRAM_WEBHOOK_SECRET });
 const admin = (text) => tg({ message: { text, chat: { id: Number(ADMIN), type: 'private' }, from: { id: Number(ADMIN) } } });
 
+const press = (id, data) => tg({ callback_query: { id: `cb${updateId}`, from: { id, first_name: 'Smoke' }, data, message: { chat: { id, type: 'private' }, date: Math.floor(Date.now() / 1000) } } });
+const sayAs = (id, text) => tg({ message: { text, chat: { id, type: 'private' }, from: { id, first_name: 'Smoke' } } });
+const promptNonce = (id) => d1(`SELECT nonce FROM bot_prompts WHERE telegram_user_id = '${id}'`)[0]?.nonce;
+
+/** Bot-only enrollment (the customer website is retired, WO-070): start, English, source (unless a link), register, typed CBE claim. */
 async function enrollAndClaim(id, reference, ref) {
-  const e = await req('POST', '/api/enroll', { telegram: login(id), ...(ref ? { ref } : { source: 'client_ads' }) });
-  const c = await req('POST', '/api/claims', { provider: 'cbe', reference, amountMinor: e.json?.priceMinor, payerHint: '9876' }, { cookie: e.cookie });
-  return { e, c };
+  await sayAs(id, ref ? `/start ref_${ref}` : '/start');
+  await press(id, 'l:en:s');
+  if (!ref) await press(id, `src:${promptNonce(id)}:ad`);
+  await press(id, 'n:register');
+  for (const t of ['/pay', 'CBE', reference, '9876']) await sayAs(id, t);
+  const row = d1(`SELECT e.price_minor, c.id AS claim_id, c.status FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN payment_claims c ON c.enrollment_id = e.id WHERE p.telegram_user_id = '${id}'`)[0] ?? {};
+  return { e: { json: { priceMinor: row.price_minor } }, c: { json: { claimId: row.claim_id, status: row.status } } };
 }
 
 const device = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -70,13 +73,13 @@ const run = Date.now().toString(36).toUpperCase();
 const startedAt = new Date().toISOString();
 
 check('health', (await req('GET', '/health')).json?.ok === true);
-check('config: enrollment open (local flag)', (await req('GET', '/api/config')).json?.enrollmentOpen === true);
-const page = await fetch(BASE + '/');
-check('enrollment page served with CSP', page.status === 200 && !!page.headers.get('content-security-policy'));
+// The customer website is retired (WO-070): off unless ENROLLMENT_WEBSITE_ENABLED (or the demo flag) is set.
+if (process.argv.includes('--demo')) check('demo website still served', (await fetch(BASE + '/')).status === 200);
+else check('customer website off by default', (await fetch(BASE + '/')).status === 404 && (await req('GET', '/api/config')).status === 404);
 
 const A = await enrollAndClaim(7300000000 + (Date.now() % 1000000), `FTA${run}`, 'CREATOR');
 check('referral enrollment priced 300000', A.e.json?.priceMinor === 300000);
-check('claim awaiting credit', A.c.json?.outcome === 'awaiting_credit', JSON.stringify(A.c.json));
+check('bot claim awaiting credit', A.c.json?.status === 'pending', JSON.stringify(A.c.json));
 
 // Pairing code inserted directly (bot replies go to the mock transport, which this script cannot read).
 const code = randomBytes(6).toString('base64').replace(/[^A-Z0-9]/gi, '').toUpperCase().padEnd(8, 'X').slice(0, 8);
@@ -142,13 +145,24 @@ check('credit without reference accepted under placeholder', unres.res.json?.ack
 const T = 7600000000 + (Date.now() % 1000000);
 const say = (text) => tg({ message: { text, chat: { id: T, type: 'private' }, from: { id: T, first_name: 'Smoke' } } });
 await say('/start');
-const nonce = d1(`SELECT nonce FROM bot_prompts WHERE telegram_user_id = '${T}'`)[0]?.nonce;
-await tg({ callback_query: { id: `cb${run}`, from: { id: T }, data: `src:${nonce}:i2`, message: { chat: { id: T, type: 'private' } } } });
+check('bilingual language picker first', d1(`SELECT language FROM participants WHERE telegram_user_id = '${T}'`)[0]?.language === null);
+await press(T, 'l:am:s');
+check('language saved (am)', d1(`SELECT language FROM participants WHERE telegram_user_id = '${T}'`)[0]?.language === 'am');
+const nonce = promptNonce(T);
+await press(T, `src:${nonce}:other`); // a removed / tampered answer: refused
+check('removed questionnaire answers rejected', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === null);
+await press(T, `src:${nonce}:i2`);
 check('questionnaire answer recorded (Influencer 2)', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === 'influencer2');
-for (const t of ['/register', '/pay', 'telebirr', `TB${run}`.slice(0, 12), '4821']) await say(t);
+await press(T, 'n:register');
+for (const t of ['/pay', 'telebirr', `TB${run}`.slice(0, 12), '4821']) await say(t);
 const tgClaim = d1(`SELECT e.price_minor, e.pricing_basis, c.amount_minor, c.provider, c.status FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN payment_claims c ON c.enrollment_id = e.id WHERE p.telegram_user_id = '${T}'`)[0];
 check('bot-only registration and claim at 300000', tgClaim?.price_minor === 300000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 300000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
-check('removed questionnaire answers rejected', (await req('POST', '/api/enroll', { telegram: login(T + 1), source: 'other' })).status === 400);
+
+// Receipt processor routes (WO-072): closed without the token; with it, a lease answers (204 when idle).
+if (vars.RECEIPT_PROCESSOR_TOKEN) {
+  check('receipt routes refuse a wrong token', (await req('POST', '/receipts/jobs/lease', undefined, { authorization: 'Bearer wrong' })).status === 401);
+  check('receipt processor lease answers', [200, 204].includes((await req('POST', '/receipts/jobs/lease', undefined, { authorization: `Bearer ${vars.RECEIPT_PROCESSOR_TOKEN}` })).status));
+} else console.log('SKIP  receipt processor routes (RECEIPT_PROCESSOR_TOKEN not set in the vars file)');
 
 // Dashboard: closed without a session; a single-use code (inserted like the bot would) opens it.
 check('dashboard API refuses without session', (await req('GET', '/dashboard/api/analytics')).status === 401);

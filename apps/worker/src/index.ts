@@ -4,6 +4,7 @@ import { mountEnrollment } from './enrollment/index.ts';
 import { mountWebhook } from './telegram/webhook.ts';
 import { mountDevice } from './device/index.ts';
 import { mountDashboard } from './dashboard/index.ts';
+import { mountReceipts } from './receipts/index.ts';
 import { runScheduled } from './jobs/scheduled.ts';
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -12,6 +13,7 @@ mountEnrollment(app);
 mountWebhook(app);
 mountDevice(app);
 mountDashboard(app);
+mountReceipts(app);
 app.onError((err, c) => {
   console.error('unhandled', err.message); // message only: never log bodies, tokens or keys
   return c.json({ error: 'internal_error' }, 500);

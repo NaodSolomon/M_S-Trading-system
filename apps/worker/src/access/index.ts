@@ -2,6 +2,8 @@
 // Telegram user it was issued to, revoked after use. Payment, invitation and actual join are separate states.
 import { auditStmt, clock, config, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 import { telegram, TelegramApiError } from '../telegram/client.ts';
+import { customerLanguage } from '../attribution/index.ts';
+import { addisDateTime, label, t } from '../telegram/messages.ts';
 
 const INVITE_TTL_MS = 24 * 3600_000;
 const REISSUE_COOLDOWN_MS = 10 * 60_000;
@@ -63,10 +65,14 @@ export async function issueInvite(env: Env, entitlementId: string): Promise<'sen
     ]);
     inv.invite_link = link.invite_link;
   }
+  // M30, in the customer's language at send time; the link is a button and works only for this Telegram account.
+  const lang = await customerLanguage(db, ent.telegram_user_id);
   await tg('sendMessage', {
     chat_id: ent.telegram_user_id,
-    text: `M_S Trading: your enrollment is confirmed. Tap the link and press "Request to join"; it works only for this Telegram account and expires ${inv.expires_at.slice(0, 16).replace('T', ' ')} UTC:\n${inv.invite_link}`,
+    text: t(lang, 'access_granted', { expiry_date_time_EAT: addisDateTime(inv.expires_at) }),
+    parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
+    reply_markup: { inline_keyboard: [[{ text: label(lang, 'join'), url: inv.invite_link }], [{ text: label(lang, 'support'), callback_data: 'n:support' }]] },
   });
   return 'sent';
 }
@@ -136,7 +142,7 @@ export async function handleJoinRequest(env: Env, req: JoinRequest): Promise<'ap
 }
 
 /** /link from the rightful participant: replace an unused/expired invite. Never for other accounts. */
-export async function reissueInvite(env: Env, telegramUserId: string): Promise<string> {
+export async function reissueInvite(env: Env, telegramUserId: string): Promise<'no_entitlement' | 'joined' | 'recent' | 'queued'> {
   const db = env.DB;
   const ent = await db
     .prepare(
@@ -146,9 +152,9 @@ export async function reissueInvite(env: Env, telegramUserId: string): Promise<s
     )
     .bind(telegramUserId)
     .first<{ id: string; status: string; joined: number; last_invite: string | null }>();
-  if (!ent || ent.status !== 'active') return 'No active enrollment is linked to this Telegram account.';
-  if (ent.joined) return 'You have already been admitted. If you left the chat, contact support.';
-  if (ent.last_invite && clock.now() - Date.parse(ent.last_invite) < REISSUE_COOLDOWN_MS) return 'A link was issued recently. Please use it or try again in 10 minutes.';
+  if (!ent || ent.status !== 'active') return 'no_entitlement';
+  if (ent.joined) return 'joined';
+  if (ent.last_invite && clock.now() - Date.parse(ent.last_invite) < REISSUE_COOLDOWN_MS) return 'recent';
   const open = await db
     .prepare(`SELECT id, invite_link FROM invites WHERE entitlement_id = ? AND status = 'active'`)
     .bind(ent.id)
@@ -159,5 +165,5 @@ export async function reissueInvite(env: Env, telegramUserId: string): Promise<s
     outboxStmt(db, 'issue_invite', `invite:${ent.id}:${clock.now()}`, { entitlementId: ent.id }),
     auditStmt(db, `tg:${telegramUserId}`, 'invite_reissue_requested', ent.id),
   ]);
-  return 'A new personal link is on its way.';
+  return 'queued';
 }

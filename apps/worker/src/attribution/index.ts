@@ -10,6 +10,7 @@ export interface ParticipantRow {
   acquisition_source: string | null;
   attribution_method: string | null;
   attribution_affiliate_id: string | null;
+  language: string | null;
 }
 
 const PROMPT_TTL_MS = 2 * 3600_000;
@@ -17,10 +18,10 @@ const PROMPT_TTL_MS = 2 * 3600_000;
 const CHOICE_CODES: Record<string, SelfReportSource> = { i2: 'influencer2', ad: 'client_ads' };
 const CODE_OF = Object.fromEntries(Object.entries(CHOICE_CODES).map(([k, v]) => [v, k])) as Record<SelfReportSource, string>;
 export const CALLBACK_RE = /^src:([a-z0-9]{12}):(i2|ad)$/;
-export const QUESTION = 'How did you hear about our Trading Masterclass?';
+export const QUESTION = 'How did you hear about our Trading Masterclass?'; // website copy; the bot uses messages.ts
 
 export function participantByTelegram(db: D1Database, tgId: string) {
-  return db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id FROM participants WHERE telegram_user_id = ?').bind(tgId).first<ParticipantRow>();
+  return db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id, language FROM participants WHERE telegram_user_id = ?').bind(tgId).first<ParticipantRow>();
 }
 
 /** A unique bot user: one participant row per Telegram account, created on first contact (idempotent). */
@@ -115,7 +116,7 @@ export async function correctAttribution(env: Env, actor: string, key: string, n
   if (!(SELF_REPORT_SOURCES as readonly string[]).includes(newSource)) return `Source must be one of: ${SELF_REPORT_SOURCES.join(', ')}. Influencer 1 attribution needs their affiliate link and cannot be set by a correction.`;
   if (reason.length < 8) return 'A reason (8+ characters) is required.';
   const db = env.DB;
-  const p = await db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id FROM participants WHERE telegram_user_id = ? OR id = ?').bind(key, key).first<ParticipantRow>();
+  const p = await db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id, language FROM participants WHERE telegram_user_id = ? OR id = ?').bind(key, key).first<ParticipantRow>();
   if (!p) return 'No participant found.';
   if (p.acquisition_source === newSource) return 'That is already the recorded source; nothing changed.';
   const camp = await getCampaign(db);
@@ -138,4 +139,10 @@ export async function correctAttribution(env: Env, actor: string, key: string, n
         ? ' No enrollment yet: the corrected source sets the price when they register.'
         : '';
   return `Source for ${p.id} corrected: ${p.acquisition_source ?? 'none'} → ${newSource}.${note}`;
+}
+
+/** The customer's saved language, read when a message is prepared (so a later change applies to queued messages). */
+export async function customerLanguage(db: D1Database, tgId: string): Promise<'en' | 'am'> {
+  const row = await db.prepare('SELECT language FROM participants WHERE telegram_user_id = ?').bind(tgId).first<{ language: string | null }>();
+  return row?.language === 'am' ? 'am' : 'en';
 }

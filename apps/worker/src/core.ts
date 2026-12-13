@@ -17,10 +17,17 @@ export interface Env {
   AUTO_MATCH_CBE_ENABLED?: string;
   AUTO_MATCH_TELEBIRR_ENABLED?: string;
   PAYMENT_WINDOW_HOURS?: string;
-  PUBLIC_BASE_URL?: string; // enrollment page origin shown by the bot (https in production)
+  PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links (and the inactive website)
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
-  COURSE_DESCRIPTION?: string; // owner-approved course text; unset -> no description is shown (never invented)
-  PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text shown by the bot; unset -> generic wording
+  COURSE_DESCRIPTION?: string; // owner-approved course text (English); unset -> generic line (never invented)
+  COURSE_DESCRIPTION_AM?: string; // Amharic version; unset -> the English text is shown to Amharic users
+  PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text (English); unset -> generic wording
+  PAYMENT_INSTRUCTIONS_AM?: string; // Amharic version; unset -> the English text
+  // Optional customer website (WO-070): inactive unless 'true' (or the local demo below). The dashboard is separate.
+  ENROLLMENT_WEBSITE_ENABLED?: string;
+  // Native Telegram receipts (WO-071/072): shared secret of the local receipt processor (32+ chars). Unset ->
+  // attachments get the "temporarily unavailable" reply and manual reference entry.
+  RECEIPT_PROCESSOR_TOKEN?: string;
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
   INFLUENCER_2_NAME?: string;
@@ -59,6 +66,10 @@ export function config(env: Env) {
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : ('disabled' as const),
     websiteDemo: env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local',
+    websiteEnabled: env.ENROLLMENT_WEBSITE_ENABLED === 'true' || (env.WEBSITE_DEMO === 'true' && env.ENVIRONMENT === 'local'),
+    receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
+    // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
+    liveTest: env.TELEGRAM_MODE === 'live' && !production,
   };
 }
 
@@ -118,9 +129,12 @@ export function missingConfig(env: Env): string[] {
   if (!cfg.admins.length) out.push('ADMIN_TELEGRAM_IDS');
   if (!cfg.chatId) out.push('MASTERCLASS_CHAT_ID');
   if (!env.SUPPORT_CONTACT) out.push('SUPPORT_CONTACT');
-  if (!env.PUBLIC_BASE_URL) out.push('PUBLIC_BASE_URL');
+  if (!env.PUBLIC_BASE_URL) out.push('PUBLIC_BASE_URL (dashboard address)');
   if (!env.COURSE_DESCRIPTION) out.push('COURSE_DESCRIPTION');
+  if (!env.COURSE_DESCRIPTION_AM) out.push('COURSE_DESCRIPTION_AM');
   if (!env.PAYMENT_INSTRUCTIONS) out.push('PAYMENT_INSTRUCTIONS');
+  if (!env.PAYMENT_INSTRUCTIONS_AM) out.push('PAYMENT_INSTRUCTIONS_AM');
+  if (!cfg.receiptToken) out.push('RECEIPT_PROCESSOR_TOKEN (32+ characters)');
   if (!env.INFLUENCER_1_NAME) out.push('INFLUENCER_1_NAME');
   if (!env.INFLUENCER_2_NAME) out.push('INFLUENCER_2_NAME');
   if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');

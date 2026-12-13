@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "apps/worker",
-    "packages/*"
+    "packages/*",
+    "services/*"
   ],
   "engines": {
     "node": ">=22.13 <23",
@@ -35,7 +36,11 @@
     "smoke:demo": "node scripts/smoke-local.mjs --demo",
     "demo:data": "node scripts/demo-data.mjs",
     "demo:approve": "node scripts/demo-approve.mjs",
-    "pair:local": "node scripts/local-pair-code.mjs"
+    "pair:local": "node scripts/local-pair-code.mjs",
+    "receipt:processor": "node services/receipt-processor/server.mjs",
+    "receipt:read": "node services/receipt-processor/cli.mjs",
+    "receipt:bench": "node services/receipt-processor/bench.mjs",
+    "receipt:demo": "node scripts/receipt-demo.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",
@@ -43,6 +48,7 @@
     "@types/node": "22.20.8",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
+    "qrcode": "1.5.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vitest": "5.1.2",

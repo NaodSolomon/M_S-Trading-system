@@ -3,23 +3,30 @@ import type { Hono } from 'hono';
 import { audit, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
-import { telegram } from './client.ts';
-import { ATTACHMENT_REPLY, CUSTOMER_HELP, customerCommands, plainText, sourceRecorded, type BotReply } from './customer.ts';
+import { mockTelegram, telegram } from './client.ts';
+import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, sendReply, sourceRecorded, sourceRefused, unknownCommand, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 
 interface Update {
   update_id: number;
-  message?: { text?: string; chat: { id: number; type: string }; from?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string }; forward_origin?: unknown; forward_date?: number; photo?: unknown; document?: unknown };
-  callback_query?: { id: string; from: { id: number; is_bot?: boolean }; data?: string; message?: { chat: { id: number; type: string } } };
+  message?: {
+    text?: string;
+    chat: { id: number; type: string };
+    from?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string };
+    forward_origin?: unknown;
+    forward_date?: number;
+    photo?: { file_id: string; file_unique_id: string; width: number; height: number; file_size?: number }[];
+    document?: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
+  };
+  callback_query?: { id: string; from: { id: number; is_bot?: boolean; first_name?: string; last_name?: string }; data?: string; message?: { chat: { id: number; type: string }; date?: number } };
   chat_join_request?: JoinRequest;
 }
 
 async function reply(env: Env, chatId: string, r: BotReply) {
-  const { text, reply_markup } = typeof r === 'string' ? { text: r, reply_markup: undefined } : r;
   try {
-    await telegram(env)('sendMessage', { chat_id: chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(reply_markup ? { reply_markup } : {}) });
+    await sendReply(env, chatId, r);
   } catch {
     // Replies are best-effort; state changes were already committed and audited.
   }
@@ -32,16 +39,17 @@ export async function handleUpdate(env: Env, u: Update) {
   // Groups and channels are ignored entirely: no replies, so nothing is disclosed outside private chats.
   if (!m || m.chat.type !== 'private' || !m.from || m.from.is_bot) return;
   const from = String(m.from.id);
-  // A forwarded command was written by someone else: never execute it, even for an admin.
-  if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, 'Forwarded messages are not processed. Type the command yourself. Send /help for the list.');
-  // Receipts sent as photos or files are never downloaded (no getFile call): the reference is typed (WO-057).
-  if (m.photo !== undefined || m.document !== undefined) return reply(env, from, ATTACHMENT_REPLY);
-  const who = { id: from, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(' ').slice(0, 128) || null };
+  const who = { id: from, name: nameOf(m.from) };
+  // A forwarded command (or receipt) was written by someone else: never act on it, even for an admin.
+  if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, await forwarded(env, who));
+  // Receipts: accepted only inside the claim flow; the file is fetched later, by the leased processor job (WO-071).
+  if (m.photo !== undefined || m.document !== undefined) return reply(env, from, await attachment(env, who, m));
   if (!m.text?.startsWith('/')) return reply(env, from, await plainText(env, who, m.text ?? ''));
   const [rawCmd = '', ...args] = m.text.trim().split(/\s+/);
   const cmd = rawCmd.slice(1).split('@')[0]!.toLowerCase();
   const admin = isAdmin(env, from);
 
+  // Admin messages stay English (M24-M29 and the admin command set).
   if (cmd === 'help' && admin) return reply(env, from, `${await commands.help!(env, `admin:${from}`, [])}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
   if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from));
   const customer = Object.hasOwn(customerCommands, cmd) ? customerCommands[cmd] : undefined;
@@ -50,39 +58,49 @@ export async function handleUpdate(env: Env, u: Update) {
   const handler = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!handler || !admin) {
     if (handler) await audit(env.DB, `tg:${from}`, 'admin_denied', cmd);
-    return reply(env, from, `Unknown command.\n${CUSTOMER_HELP}`);
+    return reply(env, from, await unknownCommand(env, who));
   }
   await reply(env, from, await handler(env, `admin:${from}`, args));
 }
 
-const NOT_ACTIVE = 'This button is not active. Send /start.';
-const ANSWERS: Record<string, string> = {
-  invalid: NOT_ACTIVE,
-  expired_or_used: 'This question expired or was already answered. Send /start to see it again.',
-  already_recorded: 'Your answer was already recorded and cannot be changed here. Use /support if it is wrong.',
-  enrolled: 'You are already registered; your source cannot be changed here. Use /support if it is wrong.',
-  no_campaign: 'No masterclass is open for registration right now.',
-};
+const nameOf = (u: { first_name?: string; last_name?: string }) => [u.first_name, u.last_name].filter(Boolean).join(' ').slice(0, 128) || null;
 
 /**
- * Only questionnaire buttons are actionable, and only in the presser's own private chat. Callback data is
- * untrusted: it is matched against a strict pattern and a single-use nonce bound to the presser.
+ * Button presses. Callback data is untrusted and only ever acted on in the presser's own private chat: the two
+ * questionnaire answers (single-use nonce bound to the presser), menu/language buttons, and flow buttons bound to the
+ * current step (telegram/customer.ts). Anything else is refused with M37; nothing in the data is executed.
  */
 async function handleCallback(env: Env, cb: NonNullable<Update['callback_query']>) {
   const from = String(cb.from.id);
+  const who = { id: from, name: nameOf(cb.from) };
   const privateOwn = cb.message?.chat.type === 'private' && String(cb.message.chat.id) === from && !cb.from.is_bot;
-  const result = privateOwn && cb.data ? await answerPrompt(env, from, cb.data) : ({ ok: false, reason: 'invalid' } as const);
+  const data = cb.data ?? '';
+  let toast: string | undefined;
+  let out: BotReply | null = null;
+  if (privateOwn && data.startsWith('src:')) {
+    const result = await answerPrompt(env, from, data);
+    if (result.ok) ({ toast, reply: out } = await sourceRecorded(env, who));
+    else out = await sourceRefused(env, who, result.reason);
+  } else if (privateOwn) {
+    out = await customerCallback(env, who, data, cb.message?.date);
+  }
   try {
-    await telegram(env)('answerCallbackQuery', { callback_query_id: cb.id, text: result.ok ? 'Thank you, recorded.' : ANSWERS[result.reason] });
+    await telegram(env)('answerCallbackQuery', { callback_query_id: cb.id, ...(toast ? { text: toast } : {}) });
   } catch {
     // best-effort
   }
-  if (!privateOwn) return;
-  if (!result.ok) {
-    if (result.reason !== 'invalid') await reply(env, from, ANSWERS[result.reason]!);
-    return;
-  }
-  await reply(env, from, await sourceRecorded(env, from));
+  if (out) await reply(env, from, out);
+}
+
+/**
+ * Local mock-transport helpers for demonstrations without the real Telegram (scripts/receipt-demo.mjs): register a
+ * synthetic attachment and read the bot's replies. Exist only with TELEGRAM_MODE=mock, ENVIRONMENT=local, a loopback
+ * host and the webhook secret; everywhere else the routes answer 404.
+ */
+function mockAllowed(env: Env, url: string, secretHeader: string | undefined) {
+  const host = new URL(url).hostname;
+  const secret = env.TELEGRAM_WEBHOOK_SECRET;
+  return env.TELEGRAM_MODE === 'mock' && env.ENVIRONMENT === 'local' && (host === '127.0.0.1' || host === 'localhost') && !!secret && timingSafeEqual(secretHeader ?? '', secret);
 }
 
 export function mountWebhook(app: Hono<{ Bindings: Env }>) {
@@ -101,5 +119,18 @@ export function mountWebhook(app: Hono<{ Bindings: Env }>) {
       // no ExecutionContext in unit tests; cron drains the outbox
     }
     return c.json({ ok: true });
+  });
+
+  app.put('/telegram/mock/files/:fileId', async (c) => {
+    if (!mockAllowed(c.env, c.req.url, c.req.header('x-telegram-bot-api-secret-token'))) return c.json({ error: 'not_found' }, 404);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (!bytes.byteLength || bytes.byteLength > 12 * 1024 * 1024) return c.json({ error: 'bad_size' }, 400);
+    mockTelegram.files.set(c.req.param('fileId'), bytes);
+    return c.json({ ok: true, bytes: bytes.byteLength });
+  });
+  app.get('/telegram/mock/calls', (c) => {
+    if (!mockAllowed(c.env, c.req.url, c.req.header('x-telegram-bot-api-secret-token'))) return c.json({ error: 'not_found' }, 404);
+    const since = Number(c.req.query('since') ?? 0) || 0;
+    return c.json({ total: mockTelegram.calls.length, calls: mockTelegram.calls.slice(since) });
   });
 }

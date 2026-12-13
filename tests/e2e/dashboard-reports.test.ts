@@ -1,7 +1,7 @@
 // WO-045/047/048/049/050: dashboard authentication and the daily Influencer 1 email report.
 // Mock Telegram and mock email transports only; synthetic data.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, press, lastButtons, processOutbox } from '../helpers/env.ts';
+import { ADMIN, call, clock, command, enroll, lastReply, makeEnv, processOutbox, startIn, tap } from '../helpers/env.ts';
 import { app } from '../../apps/worker/src/index.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { EmailError, mockEmail, generateDailyReports, deliverDailyReports } from '../../apps/worker/src/reports/daily.ts';
@@ -52,7 +52,7 @@ describe('dashboard authentication', () => {
     expect((await login(VIEWER)).status).toBe(303);
     const stranger = await login('7500000001');
     expect(stranger.code).toBeUndefined();
-    expect(lastReply('7500000001')).toMatch(/^Unknown command/);
+    expect(lastReply('7500000001')).toMatch(/^Sorry, I did not understand that/);
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'dashboard_denied'`)).toEqual({ n: 1 });
   });
 
@@ -97,8 +97,8 @@ async function campaignDay() {
   const a = await enroll(env, '7500000010', 'CREATOR');
   const ca = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00001', amountMinor: 300000 }, a.cookie);
   await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} statement line checked, synthetic`);
-  await command(env, '7500000011', '/start');
-  await press(env, '7500000011', lastButtons('7500000011')[1]![1]); // M_S Trading
+  await startIn(env, '7500000011');
+  await tap(env, '7500000011', 'M_S Trading');
   const b = await enroll(env, '7500000011', undefined, null);
   const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 330000 }, b.cookie);
   await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} statement line checked, synthetic`);
@@ -225,7 +225,7 @@ describe('daily Influencer 1 report', () => {
     expect(mockEmail.sent).toHaveLength(0); // never re-sent automatically
     // Manual resend: admin only, reason required, audited, new idempotency key.
     await command(env, VIEWER, `/resend_report ${row.id} please resend this one`);
-    expect(lastReply(VIEWER)).toMatch(/^Unknown command/);
+    expect(lastReply(VIEWER)).toMatch(/^Sorry, I did not understand that/);
     await command(env, ADMIN, `/resend_report ${row.id} short`);
     expect(lastReply(ADMIN)).toMatch(/^Usage/);
     await command(env, ADMIN, `/resend_report ${row.id} provider confirmed it was not delivered`);

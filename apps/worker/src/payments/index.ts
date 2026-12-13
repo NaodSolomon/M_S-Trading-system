@@ -1,6 +1,7 @@
 // Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
 // trigger) is the final authority; this module only decides which allocations to attempt.
 import { evaluateMatch, isUnresolvedReference, type Provider } from '@mc/domain';
+import { queueRejectionNotice } from '../telegram/customer.ts';
 import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 
 interface ClaimRow {
@@ -213,10 +214,7 @@ export async function rejectClaim(env: Env, actor: string, claimId: string, reas
       .prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status IN ('pending', 'review')`)
       .bind(reason, nowIso(), actor, claimId),
     auditStmt(db, actor, 'claim_rejected', claimId, { reason }),
-    outboxStmt(db, 'notify', `rejected:${claimId}`, {
-      chatId: claim.telegram_user_id,
-      text: `Your enrollment payment reference could not be verified (${reason}). Please check the reference on the enrollment page or contact support.`,
-    }),
+    queueRejectionNotice(db, claim.telegram_user_id, claimId),
   ]);
   return r[0]!.meta.changes === 1 ? `Rejected ${claimId}.` : 'Claim was not open; nothing changed.';
 }

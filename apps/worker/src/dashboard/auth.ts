@@ -5,7 +5,7 @@
 import type { Context, Hono, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { audit, clock, config, nowIso, sha256Hex, type Env } from '../core.ts';
-import { CUSTOMER_HELP } from '../telegram/customer.ts';
+import { unknownCommand, type BotReply } from '../telegram/customer.ts';
 
 const LOGIN_TTL_MS = 10 * 60_000;
 const SESSION_TTL_MS = 8 * 3600_000;
@@ -30,10 +30,10 @@ export async function createLoginCode(db: D1Database, tgId: string) {
 }
 
 /** /dashboard bot command. Unauthorized senders get the generic unknown-command answer (no enumeration). */
-export async function dashboardLoginCommand(env: Env, from: string): Promise<string> {
+export async function dashboardLoginCommand(env: Env, from: string): Promise<BotReply> {
   if (!canViewDashboard(env, from)) {
     await audit(env.DB, `tg:${from}`, 'dashboard_denied', null);
-    return `Unknown command.\n${CUSTOMER_HELP}`;
+    return unknownCommand(env, { id: from, name: null }); // same answer as any unknown command: the route is not revealed
   }
   const base = env.PUBLIC_BASE_URL?.replace(/\/+$/, '');
   if (!base) return 'Dashboard address is not configured (PUBLIC_BASE_URL).';

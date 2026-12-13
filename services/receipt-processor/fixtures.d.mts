@@ -1,0 +1,3 @@
+export const SYNTHETIC: Record<'cbe' | 'telebirr', { lines: string[]; reference: string; amountMinor: number; qr: string | null }>;
+export function receiptImage(o?: { provider?: 'cbe' | 'telebirr'; format?: 'png' | 'jpeg' | 'webp'; scale?: number; rotate?: number; qr?: string | null; lines?: string[] }): Promise<Uint8Array>;
+export function receiptPdf(o?: { provider?: 'cbe' | 'telebirr'; mode?: 'text' | 'scanned' | 'encrypted' | 'pages'; pages?: number }): Promise<Uint8Array>;

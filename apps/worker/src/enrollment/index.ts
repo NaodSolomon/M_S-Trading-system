@@ -1,4 +1,6 @@
-// External web enrollment (gated by PAYMENT_FLOW_ENABLED, policy decision D01).
+// Optional web enrollment: RETIRED from the active product (WO-070, owner decision 005B). Kept for possible reuse;
+// every page and /api route answers 404 unless ENROLLMENT_WEBSITE_ENABLED=true (or the local demo). The brand
+// images stay served because the private dashboard uses them. Also gated by PAYMENT_FLOW_ENABLED (policy D01).
 // Identity: Telegram Login Widget payload verified server-side; browser-supplied IDs are never trusted.
 import type { Context, Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -92,7 +94,12 @@ async function statusBody(db: D1Database, e: EnrollmentRow) {
 }
 
 export function mountEnrollment(app: Hono<{ Bindings: Env }>) {
+  app.use('/api/*', async (c, next) => {
+    if (!config(c.env).websiteEnabled) return c.json({ error: 'not_found' }, 404);
+    await next();
+  });
   app.get('/', (c) => {
+    if (!config(c.env).websiteEnabled) return c.text('Not found', 404);
     c.header('content-security-policy', PAGE_CSP);
     c.header('x-frame-options', 'DENY');
     return c.html(PAGE);

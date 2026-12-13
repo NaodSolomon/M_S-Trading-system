@@ -1,6 +1,6 @@
 // Customer and admin bot behaviour on the mock transport (MC-INTEGRATION-003: WO-023/024/025).
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, call, command, enroll, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, webhook } from '../helpers/env.ts';
+import { ADMIN, call, command, enroll, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
 
 let env: Env;
@@ -21,84 +21,98 @@ async function paidEnrollment(tgId = USER) {
 }
 
 describe('customer commands', () => {
-  it('/start: brand welcome, one unique bot user, and the source question when no source is known', async () => {
+  it('/start: bilingual welcome first, then the question in the chosen language; one unique bot user; no price before the source', async () => {
     await command(env, USER, '/start');
+    expect(lastReply(USER)).toBe('Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።');
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['🇪🇹 አማርኛ', 'English']);
+    expect(q(`SELECT language FROM participants`)).toEqual({ language: null }); // never chosen for the customer
+    await tap(env, USER, 'English');
     const text = lastReply(USER);
-    expect(text).toMatch(/^Welcome to M_S Trading\./);
-    expect(text).toContain('Fee: 3,300 ETB, or 3,000 ETB with a partner discount.');
-    expect(text).toContain('How did you hear about our Trading Masterclass?');
+    expect(text).toBe('Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?');
+    expect(text).not.toMatch(/ETB|discount|cannot be changed/i);
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['Influencer 2', 'M_S Trading']);
-    await command(env, USER, '/start');
-    expect(count('participants')).toBe(1); // repeated /start: still one user
+    await command(env, USER, '/start'); // saved language: no second language prompt
+    expect(lastReply(USER)).toContain('How did you hear about our masterclass?');
+    expect(count('participants')).toBe(1);
     expect(count('enrollments')).toBe(0);
   });
 
-  it('Flow A: a valid affiliate link fixes the source and the 3,000 ETB fee with no question', async () => {
+  it('Flow A: a valid affiliate link is recorded before the language step and shows only the 3,000 ETB fee', async () => {
     await command(env, USER, '/start ref_creator');
-    expect(lastReply(USER)).toMatch(/Referral code CREATOR recognised/);
-    expect(lastReply(USER)).toContain('Your enrollment fee: 3,000 ETB (includes the 300 ETB partner discount)');
-    expect(lastReply(USER)).toContain('Next: send /register to register.');
-    expect(lastReply(USER)).not.toContain('enroll.example.test'); // the website is optional: never required by the bot
-    expect(lastButtons(USER)).toEqual([]);
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
-    // Invalid code: no discount, the question is asked instead.
-    await command(env, OTHER, '/start ref_BOGUS');
-    expect(lastReply(OTHER)).toMatch(/not valid, so no referral was recorded/);
-    expect(lastReply(OTHER)).toContain('How did you hear');
+    await tap(env, USER, '🇪🇹 አማርኛ');
+    expect(lastReply(USER)).toBe('እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b>\n\nየመመዝገቢያ ክፍያዎ <b>3,000 ETB</b> ነው።');
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
+    expect(lastReply(USER)).not.toMatch(/CREATOR|3,300|enroll\.example\.test/); // no code, no other price, no website
+    // Invalid code: no discount, no code echoed; the question follows (M34).
+    await startIn(env, OTHER, 'en', 'ref_BOGUS');
+    expect(lastReply(OTHER)).toContain('We could not recognize that link. How did you hear about our masterclass?');
     await command(env, OTHER, '/start ref_<script>');
     expect(lastReply(OTHER)).not.toContain('<script>');
     expect(count('enrollments')).toBe(0);
   });
 
-  it('enrollment closed: fee shown, no registration steps', async () => {
+  it('enrollment closed: the fee is shown with a closed notice; registration fixes no price', async () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
-    await command(env, USER, '/start ref_creator');
-    expect(lastReply(USER)).toMatch(/Enrollment is not open yet/);
-    expect(lastReply(USER)).not.toMatch(/send \/register/);
+    await startIn(env, USER, 'en', 'ref_creator');
+    expect(lastReply(USER)).toContain('Registration is not open at the moment.');
+    await tap(env, USER, 'Register Now');
+    expect(lastReply(USER)).toMatch(/^Registration is not open/);
+    expect(count('enrollments')).toBe(0);
   });
 
-  it('/status follows the enrollment: none, incomplete, verifying, confirmed, admitted', async () => {
+  it('/status follows the enrollment: none, registered, verifying, confirmed, invited, admitted', async () => {
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/not registered yet/);
+    expect(lastReply(USER)).toBe('You have not registered yet.');
     const e = await enroll(env, USER);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/Registered, payment not submitted yet/);
+    expect(lastReply(USER)).toMatch(/^Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b>3,300 ETB<\/b>\./);
     const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/\*{8}4321 \(CBE\) received and being verified/);
+    expect(lastReply(USER)).toBe('We have received your payment details and are waiting to confirm the transaction.');
     await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} statement line checked, payer matches`);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/Payment confirmed\.\nYour personal join link is being prepared/);
+    expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Your personal invitation is being prepared/);
     await processOutbox(env);
     const link = inviteLinkFor(USER)!;
-    expect(lastReply(USER)).toMatch(/^M_S Trading: your enrollment is confirmed/);
+    expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Welcome to the <b>M_S Trading Masterclass<\/b>!/);
+    expect(lastReply(USER)).toContain('Your invitation expires on <b>12/12/2026 12:00</b> (Addis Ababa time).'); // 24 h after T0, UTC+3
+    expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/join link was sent in this chat/);
+    expect(lastReply(USER)).toMatch(/Open the invitation we sent you in this chat/);
+    expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
     await joinRequest(env, USER, link);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/admitted to the course chat/);
+    expect(lastReply(USER)).toBe('Welcome back! Your enrollment is confirmed, and you have joined the masterclass community.');
     // Another account only ever sees its own (empty) record.
     await command(env, OTHER, '/status');
-    expect(lastReply(OTHER)).toMatch(/not registered yet/);
+    expect(lastReply(OTHER)).toBe('You have not registered yet.');
   });
 
-  it('help, support, unknown commands and plain text get friendly answers', async () => {
+  it('help (main menu), support, unknown commands and plain text get friendly, button-led answers', async () => {
+    await startIn(env, USER);
     await command(env, USER, '/help');
-    expect(lastReply(USER)).toMatch(/\/pay: submit your payment reference[\s\S]*\/status: your enrollment/);
-    expect(lastReply(USER)).not.toMatch(/approve/);
+    expect(lastReply(USER)).toMatch(/^How can we help\?/);
+    expect(lastReply(USER)).not.toMatch(/approve|\//);
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Register Now', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await command(env, USER, '/support');
-    expect(lastReply(USER)).toMatch(/^Support: contact M_S Trading/);
+    expect(lastReply(USER)).toMatch(/^For assistance, please contact M_S Trading through the official channel/);
     await command(env, USER, '/whatever');
-    expect(lastReply(USER)).toMatch(/^Unknown command\./);
+    expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.');
+    // Plain text before the source question is answered re-asks it, with its two buttons, instead of a dead end.
     await webhook(env, { message: { text: 'hello', chat: { id: Number(USER), type: 'private' }, from: { id: Number(USER) } } });
-    expect(lastReply(USER)).toMatch(/only understand commands/);
+    expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\nHow did you hear about our masterclass?');
+    expect(lastButtons(USER)).toHaveLength(2);
+    ({ env, db } = makeEnv({ SUPPORT_CONTACT: '@support_synthetic' }));
+    await command(env, USER, '/support');
+    expect(lastReply(USER)).toMatch(/^For assistance, please contact M_S Trading through <b>@support_synthetic<\/b>\./);
   });
 });
 
 describe('admin security', () => {
   it('forwarded admin commands, group commands and bot senders are never executed', async () => {
     await webhook(env, { message: { text: '/paircode', chat: { id: Number(ADMIN), type: 'private' }, from: { id: Number(ADMIN) }, forward_origin: { type: 'user', date: 1 } } });
-    expect(lastReply(ADMIN)).toMatch(/Forwarded messages are not processed/);
+    expect(lastReply(ADMIN)).toMatch(/^Forwarded messages are not processed/);
     await webhook(env, { message: { text: '/paircode', chat: { id: -100555, type: 'supergroup' }, from: { id: Number(ADMIN) } } });
     await webhook(env, { message: { text: '/paircode', chat: { id: Number(ADMIN), type: 'private' }, from: { id: Number(ADMIN), is_bot: true } } });
     expect(count('pairing_codes')).toBe(0);
@@ -116,7 +130,7 @@ describe('admin security', () => {
     const eid = await paidEnrollment();
     for (const cmd of ['/participant ' + USER, `/enrollment ${eid}`, `/revoke_access ${eid} trying to escalate`, '/health']) {
       await command(env, OTHER, cmd);
-      expect(lastReply(OTHER)).toMatch(/^Unknown command\./);
+      expect(lastReply(OTHER)).toMatch(/^Sorry, I did not understand that/);
       expect(lastReply(OTHER)).not.toContain(USER);
     }
     expect(count(`audit_log WHERE action = 'admin_denied'`)).toBe(4);
@@ -151,7 +165,7 @@ describe('admin security', () => {
     expect(mockTelegram.calls.at(-1)).toMatchObject({ method: 'declineChatJoinRequest', params: { user_id: USER } });
     expect(count('joins')).toBe(0);
     await command(env, USER, '/link');
-    expect(lastReply(USER)).toMatch(/No active enrollment/);
+    expect(lastReply(USER)).toBe('Your masterclass access is not active. Please contact support.');
     // Repeat is a no-op.
     await command(env, ADMIN, `/revoke_access ${eid} chargeback dispute confirmed by owner`);
     expect(lastReply(ADMIN)).toMatch(/nothing changed/);
@@ -168,7 +182,7 @@ describe('admin security', () => {
 });
 
 describe('brand assets', () => {
-  it('serves the logo and favicon as PNG and references them from the page', async () => {
+  it('serves the logo and favicon as PNG (dashboard) and the archived page only when the website is enabled', async () => {
     const { app } = await import('../../apps/worker/src/index.ts');
     for (const path of ['/brand/logo.png', '/favicon.png']) {
       const res = await app.request(path, {}, env);

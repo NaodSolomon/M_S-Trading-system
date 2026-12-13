@@ -3,6 +3,7 @@
 import { alertAdmins, clock, config, nowIso, type Env } from '../core.ts';
 import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
+import { renderNotice, sendReply } from '../telegram/customer.ts';
 
 const MAX_ATTEMPTS = 5;
 const LEASE_MS = 5 * 60_000;
@@ -11,10 +12,19 @@ const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<
   issue_invite: (env, p) => issueInvite(env, p.entitlementId!),
   revoke_link: (env, p) => telegram(env)('revokeChatInviteLink', { chat_id: config(env).chatId, invite_link: p.inviteLink }),
   notify: (env, p) => sendMessage(env, p.chatId!, p.text!),
+  // Customer messages are rendered here, at delivery, in the customer's current language (WO-066).
+  customer: (env, p) => sendNotice(env, p),
+  flow_notice: (env, p) => sendNotice(env, p),
   // Retired 6-hour affiliate reports (WO-048/061): a leftover row is marked 'skipped' and never sent; the row stays as history.
   report: async () => 'skipped',
   document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
 };
+
+async function sendNotice(env: Env, p: Record<string, string>) {
+  const r = await renderNotice(env, p.chatId!, p);
+  if (!r) return 'skipped'; // the customer moved on (cancelled, new receipt): nothing stale is sent
+  await sendReply(env, p.chatId!, r);
+}
 
 interface OutboxRow {
   id: string;
@@ -57,7 +67,7 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
       const next = new Date(clock.now() + 2 ** attempts * 60_000).toISOString();
       await db.batch([
         db.prepare(`UPDATE outbox SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`).bind(status, attempts, next, String((e as Error).message).slice(0, 200), item.id),
-        ...(status !== 'pending' && item.kind !== 'notify'
+        ...(status !== 'pending' && !['notify', 'customer', 'flow_notice'].includes(item.kind)
           ? alertAdmins(db, env, `outbox:${item.id}`, `Outbox ${item.kind} ${item.id} is ${status}: ${String((e as Error).message).slice(0, 100)}. /retry ${item.id} after checking.`)
           : []),
       ]);

@@ -8,6 +8,10 @@ RECEIVING_ACCOUNTS=cbe:1234,telebirr:5678
 ALLOWED_TEMPLATES=synthetic-cbe-v1,synthetic-telebirr-v1
 ALLOW_SYNTHETIC_EVENTS=true
 PAYMENT_FLOW_ENABLED=true
+# Native Telegram receipts (WO-072): shared with `npm run receipt:processor`. Synthetic value, local only.
+RECEIPT_PROCESSOR_TOKEN=local-synthetic-receipt-processor-token-0001
+# The retired customer website (WO-070) stays off unless this is set.
+# ENROLLMENT_WEBSITE_ENABLED=true
 # Daily Influencer 1 report: mock transport only (nothing is ever sent). example.invalid can never receive mail.
 EMAIL_MODE=mock
 INFLUENCER_1_EMAIL=influencer1@example.invalid

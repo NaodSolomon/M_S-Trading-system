@@ -3,7 +3,7 @@
 // The primary Telegram-only journey is tests/e2e/telegram-first.test.ts. Mock Telegram transport, synthetic device, synthetic receipts. Receipt
 // recognition runs in the browser; here the same domain extractor reads the OCR-shaped synthetic text.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, T0, call, clock, command, enroll, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, press, processOutbox } from '../helpers/env.ts';
+import { ADMIN, T0, call, clock, command, enroll, inviteLinkFor, joinRequest, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap } from '../helpers/env.ts';
 import { creditEvent, pairDevice, sendEvents } from '../helpers/device.ts';
 import { extractReceiptHints, resolveRange } from '@mc/domain';
 import { computeAnalytics, loadDataset } from '../../apps/worker/src/analytics/index.ts';
@@ -23,8 +23,8 @@ const telebirrReceipt = (amount: string, ref: string) => `telebirr\nPayment Succ
 async function journey(user: string, how: { link?: string; answer?: string }, receipt: string, at: number) {
   clock.now = () => at;
   // 1-3. Bot start; source from the validated link, or from the questionnaire; price decided by the server.
-  await command(env, user, how.link ? `/start ${how.link}` : '/start');
-  if (how.answer) await press(env, user, lastButtons(user).find(([l]) => l === how.answer)![1]);
+  await startIn(env, user, 'en', how.link);
+  if (how.answer) await tap(env, user, how.answer);
   // 4. Registration begins (bot), 5. completes (web login; no amount is ever sent by the client).
   await command(env, user, '/register');
   const e = await enroll(env, user, undefined, null);

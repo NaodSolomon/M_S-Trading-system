@@ -2,7 +2,7 @@
 // validated affiliate link; the direct-entry question has exactly two answers (Influencer 2, M_S Trading).
 // Mock Telegram transport; synthetic accounts.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADMIN, T0, call, clock, command, enroll, lastButtons, lastReply, makeEnv, mockTelegram, press, telegramLogin, webhook } from '../helpers/env.ts';
+import { ADMIN, T0, call, clock, command, enroll, lastButtons, lastReply, makeEnv, mockTelegram, press, tap, telegramLogin, webhook } from '../helpers/env.ts';
 import { createD1, migrationsDir } from '../helpers/d1.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,8 +18,14 @@ const lastCallback = () => [...mockTelegram.calls].reverse().find((c) => c.metho
 
 beforeEach(() => ({ env, db } = makeEnv({ INFLUENCER_1_NAME: 'Creator One (SYNTHETIC)', INFLUENCER_2_NAME: 'Creator Two (SYNTHETIC)', PUBLIC_BASE_URL: 'https://enroll.example.test' })));
 
+/** /start (with an optional payload); a first-time user picks English on the bilingual welcome. */
+async function begin(from: string, payload?: string) {
+  await command(env, from, payload ? `/start ${payload}` : '/start');
+  if (lastButtons(from).some(([l]) => l === 'English')) await tap(env, from, 'English');
+}
+
 async function answer(from: string, label: string) {
-  await command(env, from, '/start');
+  await begin(from);
   const btn = lastButtons(from).find(([l]) => l === label)!;
   await press(env, from, btn[1]);
   return btn[1];
@@ -27,8 +33,9 @@ async function answer(from: string, label: string) {
 
 describe('Flow B questionnaire', () => {
   it('direct entry shows exactly two answers: Influencer 2 and M_S Trading; never Influencer 1 or a catch-all', async () => {
-    await command(env, U, '/start');
-    expect(lastReply(U)).toContain('How did you hear about our Trading Masterclass?');
+    await begin(U);
+    expect(lastReply(U)).toContain('How did you hear about our masterclass?');
+    expect(lastReply(U)).not.toMatch(/ETB|discount/);
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     expect(lastButtons(U).map(([, d]) => d.split(':')[2])).toEqual(['i2', 'ad']);
     expect(JSON.stringify(lastButtons(U))).not.toMatch(/Creator One|Friend|Other|Not sure|Unknown/i);
@@ -42,8 +49,8 @@ describe('Flow B questionnaire', () => {
     ['M_S Trading', 'client_ads', 330000],
   ])('%s -> %s, price %i decided server-side', async (label, source, price) => {
     await answer(U, label);
-    expect(lastCallback()).toBe('Thank you, recorded.');
-    expect(lastReply(U)).toContain(`Your enrollment fee: ${(price / 100).toLocaleString('en-US')} ETB`);
+    expect(lastCallback()).toBe('Thank you!');
+    expect(lastReply(U)).toBe(`Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`);
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);
@@ -51,7 +58,7 @@ describe('Flow B questionnaire', () => {
   });
 
   it('removed answers are refused everywhere: old button codes, website values and the database', async () => {
-    await command(env, U, '/start');
+    await begin(U);
     const nonce = lastButtons(U)[0]![1].split(':')[1];
     for (const code of ['i1', 'or', 'ot', 'xx']) await press(env, U, `src:${nonce}:${code}`);
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
@@ -65,16 +72,16 @@ describe('Flow B questionnaire', () => {
   });
 
   it('unanswered question: source stays pending, no price is fixed, and it is never counted as M_S Trading', async () => {
-    await command(env, U, '/start');
+    await begin(U);
     await command(env, U, '/register');
-    expect(lastReply(U)).toMatch(/One question before you register/);
+    expect(lastReply(U)).toBe('Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT acquisition_source, registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ acquisition_source: null, started: 1 });
     expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 });
     expect(categoryOf(null, null)).toBe('pending');
   });
 
   it('a replayed, manipulated, expired, foreign or group callback changes nothing', async () => {
-    await command(env, U, '/start');
+    await begin(U);
     const [[, data]] = lastButtons(U) as [[string, string]];
     // Another user pressing U's button (forwarded message): nonce is bound to U.
     await press(env, V, data, { id: Number(V), type: 'private' });
@@ -89,10 +96,10 @@ describe('Flow B questionnaire', () => {
     // Expired.
     clock.now = () => T0 + 3 * 3600_000;
     await press(env, U, data);
-    expect(lastReply(U)).toMatch(/expired or was already answered/);
+    expect(lastReply(U)).toBe('This question is no longer active. Please return to the main menu to continue.');
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
     // Fresh question, answered once; replaying the same press and pressing another answer are refused.
-    await command(env, U, '/start');
+    await begin(U);
     const buttons = lastButtons(U);
     await press(env, U, buttons[1]![1]);
     await press(env, U, buttons[1]![1]);
@@ -102,46 +109,49 @@ describe('Flow B questionnaire', () => {
   });
 
   it('interrupted conversation: free text steers back to the question; /start reopens it', async () => {
-    await command(env, U, '/start');
+    await begin(U);
     await webhook(env, { message: { text: 'hello?', chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
-    expect(lastReply(U)).toMatch(/tap one of the answers above/);
+    expect(lastReply(U)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\nHow did you hear about our masterclass?');
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     await command(env, U, '/register');
-    expect(lastReply(U)).toMatch(/One question before you register/);
+    expect(lastReply(U)).toBe('Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ started: 1 });
   });
 
   it('customer commands /masterclass /payment /access exist and never invent course facts', async () => {
     await command(env, U, '/masterclass');
-    expect(lastReply(U)).toMatch(/Trading Masterclass \(SYNTHETIC\)\nCourse details are shared by M_S Trading\./);
+    expect(lastReply(U)).toBe('<b>Trading Masterclass (SYNTHETIC)</b>\n\nCourse details will be shared by M_S Trading.');
     expect(lastReply(U)).not.toMatch(/guarantee|profit|curriculum|instructor/i);
     ({ env, db } = makeEnv({ COURSE_DESCRIPTION: 'Owner-approved text (SYNTHETIC).' }));
     await command(env, U, '/masterclass');
     expect(lastReply(U)).toContain('Owner-approved text (SYNTHETIC).');
     await command(env, U, '/payment');
-    expect(lastReply(U)).toMatch(/not registered yet/);
+    expect(lastReply(U)).toBe('You have not registered yet.');
     await command(env, U, '/access');
-    expect(lastReply(U)).toMatch(/enrollment|join|access/i);
+    expect(lastReply(U)).toBe('You have not registered yet.');
   });
 });
 
 describe('Flow A and first touch', () => {
   it('affiliate link first: no question, 3,000 ETB, preserved when a later answer or link differs', async () => {
-    await command(env, U, '/start ref_CREATOR');
-    expect(lastButtons(U)).toEqual([]);
-    await command(env, U, '/start');
-    expect(lastButtons(U)).toEqual([]);
+    const noQuestion = () => expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
+    await begin(U, 'ref_CREATOR');
+    noQuestion();
+    expect(lastReply(U)).toContain('Your enrollment fee is <b>3,000 ETB</b>.');
+    await begin(U);
+    noQuestion();
     const e = await enroll(env, U, undefined, 'client_ads'); // a later self-report cannot override
     expect(e.json).toMatchObject({ priceMinor: 300000, pricingBasis: 'influencer1_link' });
     expect(q(`SELECT affiliate_id FROM enrollments`)).toEqual({ affiliate_id: 'aff1' });
   });
 
   it('invalid, disabled or repeated affiliate codes: no discount from the code itself; the two-option question follows', async () => {
-    await command(env, U, '/start ref_NOPE');
-    expect(lastReply(U)).toMatch(/referral link is not valid/);
+    await begin(U, 'ref_NOPE');
+    expect(lastReply(U)).toContain('We could not recognize that link. How did you hear about our masterclass?');
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     db.raw.exec(`UPDATE affiliates SET active = 0 WHERE code = 'CREATOR'`);
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toMatch(/referral link is not valid/);
+    expect(lastReply(U)).toContain('We could not recognize that link.');
     expect(q(`SELECT acquisition_source FROM participants`)).toEqual({ acquisition_source: null });
     db.raw.exec(`UPDATE affiliates SET active = 1 WHERE code = 'CREATOR'`);
     await command(env, V, '/start ref_CREATOR');
@@ -154,7 +164,7 @@ describe('Flow A and first touch', () => {
   it('self-report first: a later valid link does not change source or price', async () => {
     await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toMatch(/first recorded source is kept/);
+    expect(lastReply(U)).toBe('Your enrollment fee is <b>3,300 ETB</b>.'); // nothing about the link: first touch is kept silently
     const e = await enroll(env, U, 'CREATOR');
     expect(e.json).toMatchObject({ priceMinor: 330000, pricingBasis: 'client_ads' });
   });
@@ -192,7 +202,7 @@ describe('attribution correction', () => {
     await answer(U, 'M_S Trading');
     await enroll(env, U);
     await command(env, U, `/correct_source ${U} influencer2 I really came from creator two`);
-    expect(lastReply(U)).toMatch(/^Unknown command/);
+    expect(lastReply(U)).toMatch(/^Sorry, I did not understand that/);
     expect(q(`SELECT acquisition_source FROM participants`)).toEqual({ acquisition_source: 'client_ads' });
     await command(env, ADMIN, `/correct_source ${U} influencer2 short`);
     expect(lastReply(ADMIN)).toMatch(/reason/);

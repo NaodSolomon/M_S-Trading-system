@@ -62,7 +62,7 @@ describe('credit without a provider reference', () => {
     expect(lastReply(ADMIN)).toContain(creditId);
 
     await command(env, '7300000003', `/link_credit ${claimId} ${creditId} trying to approve myself`);
-    expect(lastReply('7300000003')).toMatch(/^Unknown command/);
+    expect(lastReply('7300000003')).toMatch(/^Sorry, I did not understand that/);
     await command(env, ADMIN, `/link_credit ${claimId} ${creditId} short`);
     expect(lastReply(ADMIN)).toMatch(/reason/);
     await command(env, ADMIN, `/link_credit ${claimId} ${creditId} statement line 14 checked, payer suffix matches`);

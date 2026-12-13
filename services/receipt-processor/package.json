@@ -1,0 +1,14 @@
+{
+  "name": "@mc/receipt-processor",
+  "private": true,
+  "type": "module",
+  "description": "Local receipt reader for native Telegram attachments (OCR, PDF text, QR). Pulls jobs from the Worker; never exposed publicly.",
+  "dependencies": {
+    "@mc/domain": "*",
+    "@napi-rs/canvas": "1.2.1",
+    "@tesseract.js-data/eng": "1.0.0",
+    "jsqr": "1.4.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0"
+  }
+}

@@ -25,9 +25,12 @@ export type TelegramCall = (method: string, params: Record<string, unknown>) => 
 export const mockTelegram = {
   calls: [] as { method: string; params: Record<string, unknown> }[],
   fail: null as null | ((method: string, params: Record<string, unknown>) => Error | undefined),
+  /** Synthetic attachments by file_id, served by getFile/downloadFile in mock mode only. */
+  files: new Map<string, Uint8Array<ArrayBuffer>>(),
   reset() {
     this.calls = [];
     this.fail = null;
+    this.files.clear();
   },
 };
 
@@ -40,6 +43,11 @@ async function mockCall(method: string, params: Record<string, unknown>): Promis
     return { invite_link: link, creates_join_request: true, expire_date: params.expire_date, name: params.name };
   }
   if (method === 'sendMessage' || method === 'sendDocument') return { message_id: mockTelegram.calls.length };
+  if (method === 'getFile') {
+    const bytes = mockTelegram.files.get(String(params.file_id));
+    if (!bytes) throw new TelegramApiError('getFile', 'Bad Request: file not found', 400);
+    return { file_id: params.file_id, file_size: bytes.byteLength, file_path: `mock/${String(params.file_id)}` };
+  }
   return true;
 }
 
@@ -74,4 +82,54 @@ export function telegram(env: Env): TelegramCall {
 
 export async function sendMessage(env: Env, chatId: string, text: string) {
   return telegram(env)('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true } });
+}
+
+export class FileTooLargeError extends Error {
+  constructor() {
+    super('file too large');
+  }
+}
+
+const DOWNLOAD_TIMEOUT_MS = 20_000;
+
+/**
+ * Downloads one attachment by file_id (Bot API getFile + file endpoint, 20 MB API limit). The authenticated file
+ * URL contains the bot token: it is built here, used once and never returned, logged or put in an error message.
+ */
+export async function downloadFile(env: Env, fileId: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const info = (await telegram(env)('getFile', { file_id: fileId })) as { file_path?: string; file_size?: number };
+  if (info.file_size !== undefined && info.file_size > maxBytes) throw new FileTooLargeError();
+  if (env.TELEGRAM_MODE === 'mock') {
+    const bytes = mockTelegram.files.get(fileId)!;
+    if (bytes.byteLength > maxBytes) throw new FileTooLargeError();
+    return bytes;
+  }
+  if (!info.file_path) throw new TelegramApiError('getFile', 'no file_path', 0);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${info.file_path}`, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  } catch {
+    throw new Error('file download failed'); // the original error may echo the URL
+  }
+  if (!res.ok || !res.body) throw new TelegramApiError('downloadFile', `status ${res.status}`, res.status);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new FileTooLargeError();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
 }

@@ -126,7 +126,7 @@ describe('claim validation and payment safety', () => {
     await command(env, ADMIN, `/reject ${c.json.claimId} reference not in statement`);
     expect(lastReply(ADMIN)).toMatch(/^Rejected/);
     await processOutbox(env);
-    expect(lastReply('7000000020')).toMatch(/could not be verified/);
+    expect(lastReply('7000000020')).toMatch(/^We could not verify your payment details/);
     expect((await claim(e.cookie!, 'FT1234567891', 300000)).status).toBe(201);
   });
 
@@ -167,7 +167,7 @@ describe('admin authorization, pause and webhook hygiene', () => {
     const c = String((await claim(e.cookie!, 'FT7777777777', 330000)).json.claimId);
     await command(env, '7000000050', `/approve_statement ${c} I approve myself please`);
     await command(env, '7000000050', '/pause');
-    expect(lastReply('7000000050')).toMatch(/Unknown command/);
+    expect(lastReply('7000000050')).toMatch(/^Sorry, I did not understand that/);
     expect(count('allocations')).toBe(0);
     expect(q(`SELECT status FROM campaigns`)).toEqual({ status: 'active' });
     expect(count(`audit_log WHERE action = 'admin_denied'`)).toBe(2);
@@ -258,7 +258,7 @@ describe('access edge cases', () => {
     expect(mockTelegram.calls.at(-1)?.method).toBe('declineChatJoinRequest');
 
     await command(env, '7000000091', '/link');
-    expect(lastReply('7000000091')).toMatch(/No active enrollment/);
+    expect(lastReply('7000000091')).toMatch(/^You have not registered yet/);
     await command(env, '7000000090', '/link');
     await processOutbox(env);
     const link2 = inviteLinkFor('7000000090')!;
