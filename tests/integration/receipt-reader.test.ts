@@ -20,6 +20,7 @@ describe('receipt reader (synthetic fixtures)', () => {
       const f = await fieldsOf(await receiptImage({ provider: 'cbe', format }));
       expect(f).toMatchObject({ provider: 'cbe', reference: SYNTHETIC.cbe.reference, qrReference: SYNTHETIC.cbe.reference, amountMinor: 300000, payerSuffix: '1234', status: 'completed' });
       expect(f.conflict).toBeUndefined();
+      expect(f.uncertain).toBeUndefined(); // QR-confirmed reference: exact
     }
     const t = await fieldsOf(await receiptImage({ provider: 'telebirr', format: 'jpeg' }));
     expect(t).toMatchObject({ provider: 'telebirr', reference: 'TBSYN00042', amountMinor: 330000 });
@@ -52,6 +53,21 @@ describe('receipt reader (synthetic fixtures)', () => {
     expect(s).toMatchObject({ provider: 'telebirr', amountMinor: 330000 });
     expect(s.reference).toMatch(/^TBSYN/); // OCR may misread a character here: the customer confirms or corrects it
   }, 60_000);
+
+  it('MC-REC-003: an OCR-only reference that may be misread is flagged, never silently shown or rewritten', async () => {
+    // Measured: these synthetic telebirr receipts read TBSYNO00042 (extra letter O) at some scales.
+    for (const bytes of [await receiptPdf({ provider: 'telebirr', mode: 'scanned' }), await receiptImage({ provider: 'telebirr', format: 'jpeg' })]) {
+      const f = await fieldsOf(bytes);
+      expect(f.reference).toMatch(/^TBSYN/);
+      if (f.reference !== SYNTHETIC.telebirr.reference) expect(f.uncertain).toBe(true);
+    }
+    // Letters OCR puts in place of digits (O, I, L) always flag an OCR-only reference; the value is left as read.
+    const cbeNoQr = await fieldsOf(await receiptImage({ provider: 'cbe', qr: null }));
+    expect(cbeNoQr.reference).toMatch(/^FT26SYN/);
+    if (/[OIL]/.test(cbeNoQr.reference!.slice(2))) expect(cbeNoQr.uncertain).toBe(true);
+    // A PDF text layer is exact: never flagged.
+    expect((await fieldsOf(await receiptPdf({ provider: 'cbe' }))).uncertain).toBeUndefined();
+  }, 90_000);
 
   it('refuses unsafe or unsupported files with a specific error, without throwing', async () => {
     const enc = new TextEncoder();

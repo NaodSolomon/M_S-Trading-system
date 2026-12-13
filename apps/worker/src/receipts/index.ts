@@ -101,6 +101,7 @@ export const receiptResult = z.discriminatedUnion('ok', [
         occurredAt: z.string().regex(/^[\w ,:/.-]{6,40}$/).optional(),
         qrReference: z.string().regex(/^[A-Z0-9]{6,32}$/).optional(),
         conflict: z.boolean().optional(), // OCR and QR disagree on the reference
+        uncertain: z.boolean().optional(), // OCR-only reference that may be misread: the customer is asked to compare it
       })
       .strict(),
     timingsMs: z.record(z.string(), z.number().nonnegative()).optional(),

@@ -53,6 +53,7 @@ export function permittedFields(d) {
   for (const [k, re] of Object.entries(RESULT_PATTERNS)) if (typeof d[k] === 'string' && re.test(d[k])) out[k] = d[k];
   if (Number.isSafeInteger(d.amountMinor) && d.amountMinor > 0 && d.amountMinor <= 100_000_000) out.amountMinor = d.amountMinor;
   if (d.conflict) out.conflict = true;
+  if (d.uncertain) out.uncertain = true;
   return out;
 }
 
@@ -101,6 +102,9 @@ function rotated(src, deg) {
 }
 
 const found = (f) => !!(f.reference && f.amountMinor);
+// Tesseract page segmentation: 3 = automatic page layout (default), 8 = one word. Whitelist only for the word pass.
+const PAGE_PARAMS = { tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' };
+const WORD_PARAMS = { tessedit_pageseg_mode: '8', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' };
 
 /**
  * One reader per processor: a single reused tesseract worker (loading it costs ~0.4 s and ~80 MB).
@@ -120,12 +124,50 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     await w?.then((x) => x.terminate()).catch(() => {});
   };
   // A timed-out job keeps running in the background until its next step; this stops it before it touches a worker.
-  const ocr = async (canvas, job) => {
+  // Returns the text and the words (with boxes), so the reference can be re-read on its own (checkReference).
+  const ocr = async (canvas, job, params) => {
     if (job.aborted) throw new ReadError('timeout');
     const w = await ensureWorker();
     if (job.aborted) throw new ReadError('timeout');
-    return (await w.recognize(canvas.toBuffer('image/png'))).data.text;
+    if (params) await w.setParameters(params);
+    try {
+      const { data } = await w.recognize(canvas.toBuffer('image/png'), {}, { text: true, blocks: true });
+      const words = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)));
+      return { text: data.text, words, canvas };
+    } finally {
+      if (params) await w.setParameters(PAGE_PARAMS);
+    }
   };
+
+  /**
+   * MC-REC-003: OCR of the same reference changes with scale (measured on synthetic receipts: the scanned telebirr
+   * PDF read TBSYN00042 at 2x but TBSYNO00042 at 3x/4x; a CBE reference read FT26SYNOOO1A at every scale, letter O
+   * for digit 0). So an OCR-only reference (no QR, no PDF text layer) is re-read from its own word box three times, at
+   * text heights of about 24, 48 and 72 px, as one word limited to A-Z/0-9. The first reading is always the one shown
+   * (a majority vote was tried and made a correct first reading wrong: crops are not more reliable). It is flagged `uncertain` when the readings disagree or when it contains O, I or L (letters OCR puts in place of
+   * 0 and 1): the customer is then asked to compare it with the receipt. Nothing is rewritten character by character,
+   * and matching stays exact, so a wrong reading can only send a claim to manual review, never match another payment.
+   * shortcut: re-read heights were tuned on synthetic receipts only; retune on genuine samples (MC-REC-003).
+   */
+  async function checkReference(fields, page, job) {
+    if (!fields.reference || fields.conflict || fields.qrReference === fields.reference) return fields;
+    const word = page.words.find((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === fields.reference);
+    if (!word) return { ...fields, uncertain: true };
+    const { x0, y0, x1, y1 } = word.bbox;
+    const pad = Math.round((y1 - y0) * 0.4);
+    const reads = [fields.reference];
+    for (const height of [24, 48, 72]) {
+      const k = height / Math.max(1, y1 - y0);
+      const w = x1 - x0 + 2 * pad;
+      const h = y1 - y0 + 2 * pad;
+      const { c, ctx } = whiteCanvas(w * k, h * k);
+      ctx.drawImage(page.canvas, x0 - pad, y0 - pad, w, h, 0, 0, c.width, c.height);
+      const r = await ocr(c, job, WORD_PARAMS);
+      reads.push(r.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase());
+    }
+    const agreed = reads.every((r) => r === reads[0]);
+    return agreed && !/[OIL]/.test(fields.reference) ? fields : { ...fields, uncertain: true };
+  }
 
   async function readImage(bytes, type, t, job) {
     const size = imageSize(bytes, type);
@@ -144,13 +186,16 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     const qr = qrOf(c);
     t.qr = Date.now() - t0;
     t0 = Date.now();
-    let fields = combine(await ocr(c, job), qr);
+    let page = await ocr(c, job);
+    let fields = combine(page.text, qr);
     // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout).
     for (const deg of [90, 270, 180]) {
       if (found(fields)) break;
-      const f = combine(await ocr(rotated(c, deg), job), qr);
-      if (Object.keys(f).length > Object.keys(fields).length) fields = f;
+      const r = await ocr(rotated(c, deg), job);
+      const f = combine(r.text, qr);
+      if (Object.keys(f).length > Object.keys(fields).length) [fields, page] = [f, r];
     }
+    fields = await checkReference(fields, page, job);
     t.ocr = Date.now() - t0;
     return fields;
   }
@@ -183,6 +228,7 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
       const hasText = (text.match(/[A-Za-z0-9]/g) ?? []).length >= 20;
       let qr = null;
       let ocrText = '';
+      const ocrPages = [];
       t0 = Date.now();
       // Text layer: render page 1 only, for its QR. Image-only (scanned) PDF: render and OCR each page.
       for (const page of hasText ? pages.slice(0, 1) : pages) {
@@ -191,10 +237,18 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
         const { c, ctx } = whiteCanvas(viewport.width, viewport.height);
         await page.render({ canvasContext: ctx, canvas: c, viewport, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
         qr ??= qrOf(c);
-        if (!hasText) ocrText += (await ocr(c, job)) + '\n';
+        if (!hasText) {
+          const r = await ocr(c, job);
+          ocrPages.push(r);
+          ocrText += r.text + '\n';
+        }
       }
       t.render = Date.now() - t0;
-      return combine(hasText ? text : ocrText, qr);
+      let fields = combine(hasText ? text : ocrText, qr);
+      // Scanned PDF: re-check an OCR-only reference on the page it was read from. A text layer is exact.
+      const page = ocrPages.find((pg) => pg.words.some((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === fields.reference)) ?? ocrPages[0];
+      if (page) fields = await checkReference(fields, page, job);
+      return fields;
     } catch (e) {
       if (e instanceof ReadError) throw e;
       if (e?.name === 'PasswordException') throw new ReadError('encrypted');

@@ -146,6 +146,11 @@ describe('admin security', () => {
     await command(env, ADMIN, `/enrollment ${eid}`);
     expect(lastReply(ADMIN)).toMatch(/Claim c_\w+ cbe ref \*{8}4321 3,300 ETB \[approved\]/);
     expect(lastReply(ADMIN)).toMatch(/entitlement active; invites 1 \(latest active\); joined no/);
+    // Support can look an enrollment up by the last characters the customer sees (M02 shows them masked).
+    await command(env, ADMIN, `/enrollment ${eid.slice(-4)}`);
+    expect(lastReply(ADMIN)).toMatch(new RegExp(`^Enrollment ${eid} \\[paid\\]`));
+    await command(env, ADMIN, '/enrollment zzzz');
+    expect(lastReply(ADMIN)).toMatch(/^No enrollment found/);
     await command(env, ADMIN, '/health');
     expect(lastReply(ADMIN)).toMatch(/^Database: OK\nTelegram mode: mock/);
     await command(env, ADMIN, '/help');

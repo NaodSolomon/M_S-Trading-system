@@ -98,7 +98,7 @@ describe('language selection and persistence (WO-065/066)', () => {
   it('/language and the menu button change the language, confirm it, and return to the same step', async () => {
     await startIn(env, U, 'en');
     await command(env, U, '/language');
-    expect(lastReply(U)).toBe(t('en', 'welcome_language'));
+    expect(lastReply(U)).toBe(t('en', 'language_choose'));
     await tap(env, U, '🇪🇹 አማርኛ');
     expect(lastReply(U)).toBe(`${t('am', 'language_updated')}\n\n${t('am', 'direct_welcome')}`);
     await tap(env, U, I2);
@@ -245,6 +245,28 @@ describe('native receipt conversation (WO-071..076)', () => {
     expect(q('SELECT provider, reference_norm AS reference, amount_minor, payer_hint FROM payment_claims')).toEqual({ provider: 'telebirr', reference: 'TBSYN00042', amount_minor: 330000, payer_hint: '5678' });
   }, 60_000);
 
+  it('flagged reference: compare line shown until the customer edits it; status in Amharic; example amount is the own fee', async () => {
+    await atReceiptStep(U, 'telebirr', 'am', 'M_S Trading');
+    await sendFile(U, await receiptImage({ provider: 'telebirr', format: 'png' }), 'image');
+    const job = (await processor.lease()).json as { id: string };
+    const fields = { provider: 'telebirr', reference: 'TBSYNO00042', amountMinor: 330000, status: 'completed', uncertain: true };
+    expect((await processor.result(job.id, { ok: true, fields })).status).toBe(200);
+    await processOutbox(env);
+    expect(lastReply(U)).toContain(t('am', 'reference_check'));
+    expect(lastReply(U)).toContain(t('am', 'field_status', { status: t('am', 'status_completed') }));
+    expect(lastReply(U)).not.toMatch(/completed/i);
+    await tap(env, U, BUTTONS.edit.am);
+    await tap(env, U, BUTTONS.field_amount.am);
+    expect(lastReply(U)).toBe(t('am', 'enter_amount', { fee: '3,300' })); // M_S Trading fee, never 3,000
+    await say(U, '3,300');
+    expect(lastReply(U)).toContain(t('am', 'reference_check')); // reference unchanged: still flagged
+    await tap(env, U, BUTTONS.edit.am);
+    await tap(env, U, BUTTONS.field_reference.am);
+    await say(U, 'TBSYN00042');
+    expect(lastReply(U)).toContain('TBSYN00042');
+    expect(lastReply(U)).not.toContain(t('am', 'reference_check')); // the customer's own value
+  }, 30_000);
+
   it('correction: Edit Details -> reference and amount, then confirm with the corrected values', async () => {
     await atReceiptStep(U, 'CBE');
     await sendFile(U, await receiptImage({ provider: 'cbe', format: 'jpeg' }));
@@ -257,7 +279,7 @@ describe('native receipt conversation (WO-071..076)', () => {
     await tap(env, U, 'Edit Details');
     await tap(env, U, 'Amount');
     await say(U, 'abc');
-    expect(lastReply(U)).toBe(t('en', 'invalid_amount'));
+    expect(lastReply(U)).toBe(t('en', 'invalid_amount', { fee: '3,000' }));
     await say(U, '3,000 ETB');
     await tap(env, U, 'Confirm');
     expect(q('SELECT reference_norm AS reference, amount_minor FROM payment_claims')).toEqual({ reference: 'FT26FIXED001', amount_minor: 300000 });

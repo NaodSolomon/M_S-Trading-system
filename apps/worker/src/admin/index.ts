@@ -27,7 +27,7 @@ export const commands: Record<string, Command> = {
       '/reject <claimId> <reason>   /refund <enrollmentId> <reason>',
       '/pause  /resume  /automatch on|off',
       '/devices  /paircode  /revoke_device <id>',
-      '/participant <telegramUserId|participantId>  /enrollment <enrollmentId>',
+      '/participant <telegramUserId|participantId>  /enrollment <enrollmentId or the last 4+ characters the customer sees>',
       '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
       '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: Influencer 1 needs their link',
       '/resend_report <reportId> <reason>: re-queue a daily influencer email',
@@ -71,8 +71,15 @@ export const commands: Record<string, Command> = {
     ].join('\n');
   },
 
-  async enrollment(env, _actor, [id]) {
+  async enrollment(env, _actor, [arg]) {
     const db = env.DB;
+    // Customers see only the last characters of their ID (M02 masks it); support can look it up by that suffix.
+    let id = arg;
+    if (arg && !(await db.prepare('SELECT 1 FROM enrollments WHERE id = ?').bind(arg).first()) && /^[a-z0-9]{4,12}$/i.test(arg)) {
+      const hits = await db.prepare(`SELECT id FROM enrollments WHERE lower(id) LIKE '%' || lower(?) LIMIT 6`).bind(arg).all<{ id: string }>();
+      if (hits.results.length > 1) return `${hits.results.length > 5 ? 'More than 5' : hits.results.length} enrollments end with "${arg}". Ask the customer for their Telegram ID and use /participant.`;
+      id = hits.results[0]?.id;
+    }
     const e = id
       ? await db
           .prepare(
@@ -86,7 +93,7 @@ export const commands: Record<string, Command> = {
           .bind(id)
           .first<{ id: string; status: string; price_minor: number; created_at: string; ref: string | null; telegram_user_id: string; display_name: string | null; entitlement: string | null; invites: number; last_invite: string | null; joined: number }>()
       : null;
-    if (!e) return 'Usage: /enrollment <enrollmentId>';
+    if (!e) return 'No enrollment found. Usage: /enrollment <enrollmentId or its last 4+ characters>';
     const claims = await db.prepare('SELECT id, provider, reference_norm, amount_minor, status FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at').bind(e.id).all<{ id: string; provider: string; reference_norm: string; amount_minor: number; status: string }>();
     return [
       `Enrollment ${e.id} [${e.status}] ${birr(e.price_minor)} ${e.ref ? `referral ${e.ref}` : 'direct'}, created ${when(e.created_at)}`,

@@ -8,6 +8,7 @@ export interface ReceiptFields {
   occurredAt?: string;
   qrReference?: string;
   conflict?: boolean;
+  uncertain?: boolean;
 }
 export type ReadResult = { ok: true; fields: ReceiptFields; timingsMs: Record<string, number> } | { ok: false; error: string };
 export const LIMITS: Record<string, number>;

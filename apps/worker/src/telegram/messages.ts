@@ -29,6 +29,8 @@ export const MESSAGES = {
     en: 'Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።',
     am: 'Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።',
   },
+  // The second half of W00, unchanged, for /language and the menu button (the full welcome is for first contact only).
+  language_choose: { ids: 'W00 (excerpt)', approved: true, en: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።', am: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።' },
   language_updated: { ids: 'W01', approved: true, en: 'Your language has been updated to English.', am: 'የቋንቋ ምርጫዎ ወደ አማርኛ ተቀይሯል።' },
 
   // ---- 01-03 Entry, attribution, registration ----
@@ -209,14 +211,29 @@ export const MESSAGES = {
     en: 'The amount on this receipt ({principal_amount} ETB) is different from your enrollment fee ({fee} ETB). Please check that you sent the correct receipt, or contact support.',
     am: 'በዚህ ደረሰኝ ላይ ያለው የገንዘብ መጠን ({principal_amount} ETB) ከመመዝገቢያ ክፍያዎ ({fee} ETB) የተለየ ነው። እባክዎ ትክክለኛውን ደረሰኝ መላክዎን ያረጋግጡ፣ ወይም የድጋፍ ክፍላችንን ያግኙ።',
   },
-  enter_amount: { ids: 'P18', approved: false, en: 'Enter the amount shown on your receipt, in ETB (for example 3,000).', am: 'በደረሰኝዎ ላይ ያለውን የገንዘብ መጠን በብር (ETB) ያስገቡ (ለምሳሌ 3,000)።' },
-  invalid_amount: { ids: 'P19', approved: false, en: 'Please enter the amount as a number, for example 3,000.', am: 'እባክዎ መጠኑን በቁጥር ያስገቡ፤ ለምሳሌ 3,000።' },
+  // The example is the customer's own fee, never the other price (WO-084).
+  enter_amount: { ids: 'P18', approved: false, en: 'Enter the amount shown on your receipt, in ETB (for example {fee}).', am: 'በደረሰኝዎ ላይ ያለውን የገንዘብ መጠን በብር (ETB) ያስገቡ (ለምሳሌ {fee})።' },
+  invalid_amount: { ids: 'P19', approved: false, en: 'Please enter the amount as a number, for example {fee}.', am: 'እባክዎ መጠኑን በቁጥር ያስገቡ፤ ለምሳሌ {fee}።' },
   receipt_not_expected: { ids: 'P20', approved: false, en: 'To send a receipt, tap Submit Receipt first.', am: 'ደረሰኝ ለመላክ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ።' },
   still_reading: { ids: 'P21', approved: false, en: 'We are still reading your previous receipt. Please wait a moment.', am: 'የቀድሞ ደረሰኝዎን አሁንም እያነበብን ነው። እባክዎ ጥቂት ይጠብቁ።' },
   too_many_receipts: { ids: 'P22', approved: false, en: 'Too many receipts were sent. Please enter the transaction reference manually.', am: 'በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት መለያ ቁጥሩን በጽሁፍ ያስገቡ።' },
   field_paid_from: { ids: 'P23', approved: false, en: 'Paid from: <code>****{suffix}</code>', am: 'የተከፈለበት ሂሳብ፦ <code>****{suffix}</code>' },
   field_date: { ids: 'P24', approved: false, en: 'Date on receipt: {date}', am: 'በደረሰኙ ላይ ያለው ቀን፦ {date}' },
   field_status: { ids: 'P25', approved: false, en: 'Receipt status: {status}', am: 'የደረሰኙ ሁኔታ፦ {status}' },
+  // Receipt status values as shown on the confirm screen (the reader returns English words).
+  status_completed: { ids: 'P28', approved: false, en: 'Completed', am: 'ተጠናቋል' },
+  status_successful: { ids: 'P28', approved: false, en: 'Successful', am: 'ተሳክቷል' },
+  status_pending: { ids: 'P28', approved: false, en: 'Pending', am: 'በሂደት ላይ' },
+  status_failed: { ids: 'P28', approved: false, en: 'Failed', am: 'አልተሳካም' },
+  status_reversed: { ids: 'P28', approved: false, en: 'Reversed', am: 'ተመልሷል' },
+  status_cancelled: { ids: 'P28', approved: false, en: 'Cancelled', am: 'ተሰርዟል' },
+  status_declined: { ids: 'P28', approved: false, en: 'Declined', am: 'ውድቅ ተደርጓል' },
+  reference_check: {
+    ids: 'P29',
+    approved: false,
+    en: '⚠️ Please compare the transaction reference with your receipt. If it is different, tap Edit Details.',
+    am: '⚠️ እባክዎ የግብይት መለያ ቁጥሩን ከደረሰኝዎ ጋር ያመሳክሩ። የተለየ ከሆነ «መረጃ አስተካክል» የሚለውን ይንኩ።',
+  },
   test_notice: { ids: 'P26', approved: false, en: '🧪 TEST BOT: synthetic testing only. Do not send real money.', am: '🧪 የሙከራ ቦት፦ ለሙከራ ብቻ። እውነተኛ ገንዘብ አይላኩ።' },
 } as const satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;

@@ -70,7 +70,7 @@ function enrollmentOf(env: Env, tgId: string) {
 function languagePicker(env: Env, resume: 's' | 'b' | 'm'): BotReply {
   const ctx: Ctx = { env, who: { id: '', name: null }, lang: 'en' };
   // Equal prominence: one row, same style. Telegram's own language hint is deliberately not used to pre-select.
-  return view(ctx, t('en', 'welcome_language'), [[{ text: label('en', 'lang_am'), callback_data: `l:am:${resume}` }, { text: label('en', 'lang_en'), callback_data: `l:en:${resume}` }]]);
+  return view(ctx, t('en', resume === 'm' ? 'language_choose' : 'welcome_language'), [[{ text: label('en', 'lang_am'), callback_data: `l:am:${resume}` }, { text: label('en', 'lang_en'), callback_data: `l:en:${resume}` }]]);
 }
 
 async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
@@ -281,12 +281,34 @@ const payerPrompt = (ctx: Ctx) => view(ctx, msg(ctx, 'enter_payer'), [cancelRow(
 const receiptRetry = (ctx: Ctx, f: Flow, key: MessageKey, retry: ButtonKey) =>
   view(ctx, msg(ctx, key), [[flowBtn(ctx.lang, retry, f.nonce, 'again'), flowBtn(ctx.lang, 'manual', f.nonce, 'man')]]);
 
+const STATUS_KEYS: Record<string, MessageKey> = {
+  completed: 'status_completed',
+  complete: 'status_completed',
+  successful: 'status_successful',
+  success: 'status_successful',
+  pending: 'status_pending',
+  failed: 'status_failed',
+  reversed: 'status_reversed',
+  cancelled: 'status_cancelled',
+  canceled: 'status_cancelled',
+  declined: 'status_declined',
+};
+
+/** The enrollment fee as an example amount, so a 3,300 ETB customer is never shown 3,000 (and vice versa). */
+async function amountPrompt(ctx: Ctx, f: Flow, key: 'enter_amount' | 'invalid_amount'): Promise<BotReply> {
+  const e = await ctx.env.DB.prepare('SELECT price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ price_minor: number }>();
+  return view(ctx, msg(ctx, key, { fee: birr(e?.price_minor ?? 0) }), [cancelRow(ctx)]);
+}
+
 async function confirmView(ctx: Ctx, f: Flow): Promise<BotReply> {
   const extra = await jobFields(ctx.env.DB, f.job_id);
+  const status = extra?.status && STATUS_KEYS[extra.status];
   const lines = [
+    // Only while the shown reference is still the one the reader flagged (an edited reference is the customer's own).
+    extra?.uncertain && extra.reference === f.reference ? msg(ctx, 'reference_check') : '',
     f.payer_hint ? msg(ctx, 'field_paid_from', { suffix: f.payer_hint }) : '',
     extra?.occurredAt ? msg(ctx, 'field_date', { date: extra.occurredAt }) : '',
-    extra?.status ? msg(ctx, 'field_status', { status: extra.status }) : '',
+    status ? msg(ctx, 'field_status', { status: msg(ctx, status) }) : '',
   ].filter(Boolean);
   const text = msg(ctx, 'receipt_found', { provider: providerName(f.provider!), reference: f.reference!, principal_amount: birr(f.amount_minor!), other_fields: { raw: lines.join('\n') } });
   return view(ctx, text, [[flowBtn(ctx.lang, 'confirm', f.nonce, 'ok'), flowBtn(ctx.lang, 'edit', f.nonce, 'edit')], [flowBtn(ctx.lang, 'another', f.nonce, 'again')]]);
@@ -307,7 +329,7 @@ async function flowPrompt(ctx: Ctx, f: Flow): Promise<BotReply> {
     case 'claim_payer':
       return payerPrompt(ctx);
     case 'claim_edit_amount':
-      return view(ctx, msg(ctx, 'enter_amount'), [cancelRow(ctx)]);
+      return amountPrompt(ctx, fresh, 'enter_amount');
     default:
       return referencePrompt(ctx, fresh);
   }
@@ -351,8 +373,7 @@ async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotR
     case 'eref':
       return referencePrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_reference' }));
     case 'eamt':
-      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_amount' });
-      return view(ctx, msg(ctx, 'enter_amount'), [cancelRow(ctx)]);
+      return amountPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_amount' }), 'enter_amount');
     default:
       return confirm(ctx, f);
   }
@@ -418,7 +439,7 @@ async function flowText(ctx: Ctx, f: Flow, text: string): Promise<BotReply> {
     }
     case 'claim_edit_amount': {
       const minor = parseEtbToMinor(raw.replace(/\s*(?:ETB|birr|ብር)\s*$/i, ''));
-      if (!minor) return view(ctx, msg(ctx, 'invalid_amount'), [cancelRow(ctx)]);
+      if (!minor) return amountPrompt(ctx, f, 'invalid_amount');
       return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', amount_minor: minor }));
     }
     case 'claim_payer': {
