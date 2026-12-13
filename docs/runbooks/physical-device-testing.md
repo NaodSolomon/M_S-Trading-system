@@ -59,7 +59,7 @@ Record PASS / FAIL / NOT RUN, the time and the evidence: a screenshot, `adb logc
 | # | Scenario | How | Expected |
 |---|---|---|---|
 | P1 | APK installation | step 3 | installs; version shown |
-| P2 | SMS permission feasibility | App info → Permissions | SMS allowed; app status "SMS permission: granted" |
+| P2 | SMS permission feasibility | App info → Permissions | SMS allowed; app Details shows "SMS permission: Granted" |
 | P3 | Keystore registration and pairing | step 3 | paired; private key never leaves the phone (nothing to export) |
 | P4 | Local backend connectivity | press Sync | "last sync" updates; Worker log shows `/device/heartbeat` 200 |
 | P5 | Background sync | leave the app; wait 15–20 min | heartbeat arrives without opening the app (`/devices` last contact moves) |

@@ -66,6 +66,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         // The periodic heartbeat and the one-time chain are separate unique works; never drain in parallel.
         synchronized(LOCK) {
             Log.i(TAG, "attempt queue=${queue.size()} heartbeat=${inputData.getBoolean(HEARTBEAT, false)}")
+            var contacted = false
             return try {
                 while (true) {
                     val batch = queue.peek(50)
@@ -75,12 +76,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                     val acked = Regex("\"eventId\":\"([A-Za-z0-9_-]+)\"").findAll(res).map { it.groupValues[1] }.toSet()
                     if (acked.isEmpty()) return retryLater(prefs, "Server did not acknowledge events; will retry")
                     acked.forEach(queue::remove)
+                    contacted = true
                 }
-                if (inputData.getBoolean(HEARTBEAT, false)) heartbeat(prefs, queue)
-                prefs.lastSyncAt = System.currentTimeMillis()
-                prefs.lastError = null
-                prefs.syncFailures = 0
-                Log.i(TAG, "ok")
+                if (inputData.getBoolean(HEARTBEAT, false)) { heartbeat(prefs, queue); contacted = true }
+                // Only a server reply counts as a successful sync: an empty run proves nothing about the server.
+                if (contacted) {
+                    prefs.lastSyncAt = System.currentTimeMillis()
+                    prefs.lastError = null
+                    prefs.syncFailures = 0
+                }
+                Log.i(TAG, if (contacted) "ok" else "nothing to send (state unchanged)")
                 Result.success()
             } catch (e: HttpStatusException) {
                 if (e.code == 401 || e.code == 400) {
@@ -103,7 +108,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         prefs.syncFailures = failures
         val delay = RetryPolicy.delaySeconds(failures)
         Log.i(TAG, "failed #$failures; next fast retry ${delay?.let { "in ${it}s" } ?: "none (periodic sync continues)"}")
-        if (delay != null) enqueue(applicationContext, delay)
+        // The retry repeats the same check: a failed heartbeat retries as a heartbeat, not as an empty run.
+        if (delay != null) enqueue(applicationContext, delay, inputData.getBoolean(HEARTBEAT, false))
         return Result.success()
     }
 
@@ -121,8 +127,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         /** One chain ("sync"): a new SMS or "Sync now" runs after any pending attempt, at most 60 s later. */
-        fun enqueue(context: Context, delaySeconds: Long = 0) {
-            val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInitialDelay(delaySeconds, TimeUnit.SECONDS).build()
+        fun enqueue(context: Context, delaySeconds: Long = 0, heartbeat: Boolean = false) {
+            val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+                .setInputData(androidx.work.workDataOf(HEARTBEAT to heartbeat)).build()
             WorkManager.getInstance(context).enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 

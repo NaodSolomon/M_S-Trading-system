@@ -2,37 +2,152 @@ package et.masterclass.receiver
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import et.masterclass.receiver.parser.Json
+import et.masterclass.receiver.parser.ReceiverState
+import et.masterclass.receiver.parser.ReceiverStatus
 import java.text.DateFormat
 import java.util.Date
 import kotlin.concurrent.thread
 
-/** Status + pairing screen. Shows permission, pairing, last sync, queue and any error; no transaction data. */
+/**
+ * Status + pairing screen. One overall state (rules in ReceiverStatus), the details behind it, and pairing in a
+ * secondary section. Never shows transaction data, balances or account numbers. Provisional palette, not final brand.
+ */
 class MainActivity : Activity() {
-    private lateinit var status: TextView
     private val prefs by lazy { Prefs(this) }
-    private val INK = 0xFF1B1B1B.toInt() // brand black (logo), same as the enrollment page text
+    private val ui = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable { override fun run() { refresh(); ui.postDelayed(this, 30_000) } }
+
+    private lateinit var dot: View
+    private lateinit var stateTitle: TextView
+    private lateinit var stateText: TextView
+    private lateinit var primary: Button
+    private lateinit var details: LinearLayout
+    private lateinit var settings: LinearLayout
+    private lateinit var settingsToggle: TextView
+    private lateinit var permissionButton: Button
+    private lateinit var scroll: ScrollView
+
+    /** Scrolls so [v] sits above the keyboard / navigation bar (the scroll view's bottom padding). */
+    private fun reveal(v: View) {
+        val r = Rect(); v.getDrawingRect(r); scroll.offsetDescendantRectToMyCoords(v, r)
+        val visible = scroll.height - scroll.paddingBottom
+        val want = r.bottom + dp(24) - visible
+        if (want > scroll.scrollY) scroll.smoothScrollTo(0, want)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun rounded(fill: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(radius).toFloat(); stroke?.let { setStroke(dp(1), it) }
+    }
+    private fun text(s: CharSequence = "", size: Float = 15f, color: Int = INK, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD); setLineSpacing(0f, 1.15f)
+    }
+    private fun button(label: String, filled: Boolean, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 16f; setTypeface(typeface, Typeface.BOLD); minHeight = dp(52); stateListAnimator = null
+        setTextColor(if (filled) WHITE else NAVY); background = if (filled) rounded(NAVY, 10) else rounded(WHITE, 10, BORDER)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) }
+    }
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; background = rounded(WHITE, 14, LINE); setPadding(dp(18), dp(18), dp(18), dp(18))
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), dp(16), dp(16), 0) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        // targetSdk 35 draws edge-to-edge: no system action bar (NoActionBar theme); the scroll container is
-        // padded by the real status/navigation bar, cutout and keyboard insets so nothing sits under them.
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(0, 0, 0, dp(24)) }
+
+        // Header: navy, drawn under the status bar; its top padding is set from the real inset below.
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(NAVY); setPadding(dp(20), dp(20), dp(20), dp(22)) }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher); background = rounded(WHITE, 10); setPadding(dp(4), dp(4), dp(4), dp(4))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) }
+        })
+        brand.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("M_S Trading", 20f, WHITE, bold = true))
+            addView(text("Payment receiver", 14f, HEADER_MUTED))
+        })
+        header.addView(brand)
+        if (BuildConfig.SYNTHETIC) header.addView(text("SYNTHETIC TEST BUILD · not for real payments", 12f, WARN, bold = true).apply {
+            background = rounded(WARN_BG, 20); setPadding(dp(12), dp(5), dp(12), dp(5)); letterSpacing = 0.03f
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(16) }
+        })
+        root.addView(header)
+
+        // Overall status: colour is always paired with a word, never the only signal.
+        val status = card()
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        dot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(10) }; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        stateTitle = text(size = 22f, bold = true)
+        titleRow.addView(dot); titleRow.addView(stateTitle)
+        status.addView(text("Overall status", 13f, MUTED, bold = true))
+        status.addView(titleRow.apply { setPadding(0, dp(6), 0, dp(6)) })
+        stateText = text(size = 15f, color = INK2)
+        status.addView(stateText)
+        primary = button("Sync now", true) {}
+        status.addView(primary)
+        root.addView(status)
+
+        details = card()
+        root.addView(details)
+
+        // Secondary: server address, pairing and permission. Open by default only while the phone is unpaired.
+        val setup = card()
+        settingsToggle = text(size = 16f, color = NAVY, bold = true).apply {
+            minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+            setOnClickListener { settings.visibility = if (settings.visibility == View.VISIBLE) View.GONE else View.VISIBLE; refresh() }
+        }
+        setup.addView(settingsToggle)
+        settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (prefs.deviceId == null) View.VISIBLE else View.GONE }
+        val server = EditText(this).apply { hint = "https://…"; setText(prefs.serverUrl ?: ""); inputType = InputType.TYPE_TEXT_VARIATION_URI; textSize = 16f; minHeight = dp(48) }
+        val code = EditText(this).apply { hint = "Code from the admin (/paircode)"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS; textSize = 16f; minHeight = dp(48) }
+        settings.addView(text("Server address", 13f, MUTED, bold = true).apply { setPadding(0, dp(10), 0, 0); labelFor = View.generateViewId().also { server.id = it } })
+        settings.addView(server)
+        settings.addView(text("Pairing code", 13f, MUTED, bold = true).apply { setPadding(0, dp(12), 0, 0); labelFor = View.generateViewId().also { code.id = it } })
+        settings.addView(code)
+        settings.addView(button("Pair this phone", false) { confirmPair(server.text.toString().trim(), code.text.toString().trim().uppercase()) })
+        settings.addView(text("Pairing creates a new device key. If this phone was already paired, the old pairing stops working.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        permissionButton = button("Grant SMS permission", false) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) }
+        settings.addView(permissionButton)
+        setup.addView(settings)
+        root.addView(setup)
+
+        root.addView(text("Version ${BuildConfig.VERSION_NAME} · ${if (BuildConfig.SYNTHETIC) "synthetic test build" else "production build"}", 12f, MUTED).apply {
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(20), dp(16), 0)
+        })
+
+        // targetSdk 35 draws edge-to-edge: a fixed navy strip sits behind the status bar/cutout so scrolled content never
+        // passes under the clock; the scroll view is padded by the side, navigation bar and keyboard insets.
+        val statusStrip = View(this).apply { setBackgroundColor(NAVY) }
         val scroll = ScrollView(this).apply {
-            clipToPadding = false
+            clipToPadding = false; isFillViewport = true; setBackgroundColor(BG)
             addView(root)
             setOnApplyWindowInsetsListener { v, insets ->
                 val (l, t, r, b) = if (Build.VERSION.SDK_INT >= 30) {
@@ -41,73 +156,127 @@ class MainActivity : Activity() {
                     @Suppress("DEPRECATION")
                     listOf(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
                 }
-                v.setPadding(l, t, r, b)
+                v.setPadding(l, 0, r, b)
+                statusStrip.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, t)
+                // Keyboard opened or closed: keep the field being typed in visible above it (after the new padding is laid out).
+                v.postDelayed({ v.findFocus()?.let { reveal(it) } }, 150)
                 insets
             }
         }
-        root.addView(TextView(this).apply { text = getString(R.string.app_name); textSize = 22f; setTypeface(typeface, Typeface.BOLD); setTextColor(INK); setPadding(0, 0, 0, pad / 2) })
-        status = TextView(this).apply { textSize = 16f; setTextColor(INK) }
-        val server = EditText(this).apply { hint = "Server URL (https://…)"; setText(prefs.serverUrl ?: ""); inputType = InputType.TYPE_TEXT_VARIATION_URI }
-        val code = EditText(this).apply { hint = "Pairing code from admin (/paircode)"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
-        root.addView(status)
-        root.addView(Button(this).apply { text = "Grant SMS permission"; setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) } })
-        root.addView(server)
-        root.addView(code)
-        root.addView(Button(this).apply { text = "Pair this phone (new key)"; setOnClickListener { pair(server.text.toString().trim(), code.text.toString().trim().uppercase()) } })
-        root.addView(Button(this).apply { text = "Sync now"; setOnClickListener { SyncWorker.enqueue(this@MainActivity); refresh() } })
-        setContentView(scroll)
-        // Light background: dark status/navigation bar icons so the clock and battery stay readable.
+        this.scroll = scroll
+        val onFocus = View.OnFocusChangeListener { f, has -> if (has) scroll.postDelayed({ reveal(f) }, 300) }
+        server.onFocusChangeListener = onFocus; code.onFocusChangeListener = onFocus
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(BG)
+            addView(statusStrip, LinearLayout.LayoutParams(MATCH_PARENT, 0))
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        })
+        // Light status-bar icons on the navy header; dark navigation-bar icons on the light page.
         if (Build.VERSION.SDK_INT >= 30) {
-            val dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(dark, dark)
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            window.insetsController?.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        refresh()
-    }
-
+    override fun onResume() { super.onResume(); ui.post(ticker) }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(ticker) }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = refresh()
 
+    private fun confirmPair(url: String, code: String) {
+        if (prefs.deviceId == null) return pair(url, code)
+        AlertDialog.Builder(this).setTitle("Pair this phone again?")
+            .setMessage("A new key replaces the current one. The current pairing stops working and any messages still waiting stay on this phone.")
+            .setPositiveButton("Pair again") { _, _ -> pair(url, code) }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun pair(url: String, code: String) {
-        if (!BuildConfig.SYNTHETIC && !url.startsWith("https://")) return toast("Server URL must start with https://")
+        if (!BuildConfig.SYNTHETIC && !url.startsWith("https://")) return toast("Server address must start with https://")
         thread {
             val msg = try {
                 prefs.serverUrl = url
                 val spki = DeviceKey.regenerate()
-                val label = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(60)
+                val label = "${Build.MANUFACTURER} ${Build.MODEL}".take(60)
                 val res = ServerApi.post(prefs, "/device/pair", Json.obj(mapOf("code" to code, "publicKeySpki" to spki, "label" to label)), signed = false)
                 prefs.deviceId = Regex("\"deviceId\":\"(d_[a-z0-9]+)\"").find(res)?.groupValues?.get(1) ?: error("bad response")
                 SyncWorker.schedulePeriodic(this)
-                SyncWorker.enqueue(this)
+                SyncWorker.enqueue(this, heartbeat = true)
                 "Paired."
             } catch (e: Exception) {
-                "Pairing failed: ${if (e is HttpStatusException && e.code == 401) "code invalid, used or expired" else "check URL/network"}"
+                "Pairing failed: ${if (e is HttpStatusException && e.code == 401) "code invalid, used or expired" else "check the address and network"}"
             }
             runOnUiThread { toast(msg); refresh() }
         }
     }
 
+    private fun syncNow() {
+        SyncWorker.enqueue(this, heartbeat = true) // a manual check always contacts the server
+        stateText.text = "Sync requested. The result appears here in a few seconds."
+        ui.postDelayed({ refresh() }, 3_000); ui.postDelayed({ refresh() }, 10_000)
+    }
+
     private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
 
     private fun refresh() {
-        val fmt = DateFormat.getDateTimeInstance()
-        val t = { ms: Long -> if (ms == 0L) "never" else fmt.format(Date(ms)) }
+        val now = System.currentTimeMillis()
         val granted = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-        status.text = buildString {
-            if (BuildConfig.SYNTHETIC) appendLine("SYNTHETIC TEST BUILD: not for real payments")
-            appendLine("SMS permission: ${if (granted) "granted" else "MISSING: tap Grant"}")
-            appendLine("Paired: ${prefs.deviceId ?: "no"}")
-            appendLine("Server: ${prefs.serverUrl ?: "not set"}")
-            appendLine("Pending events: ${EventQueue(this@MainActivity).size()}")
-            if (prefs.dropped > 0) appendLine("WARNING: ${prefs.dropped} events dropped (queue full). Tell the admin.")
-            appendLine("Last payment SMS: ${t(prefs.lastSmsAt)}")
-            appendLine("Last successful sync: ${t(prefs.lastSyncAt)}")
-            prefs.lastError?.let { appendLine("Problem: $it") }
+        val queued = EventQueue(this).size()
+        val paired = prefs.deviceId != null
+        val rel = { ms: Long -> DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS).toString() }
+        val abs = { ms: Long -> DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms)) }
+        val messages = { n: Int -> "$n payment message${if (n == 1) "" else "s"}" }
+        val state = ReceiverStatus.of(paired, granted, queued, prefs.dropped, prefs.lastSyncAt, prefs.syncFailures, prefs.lastError, now)
+
+        val (title, color, explain) = when (state) {
+            ReceiverState.OPERATIONAL -> Triple("Operational", OK, "Last successful sync ${rel(prefs.lastSyncAt)}. Payment messages are recognized and uploaded automatically.")
+            ReceiverState.SYNC_PENDING -> Triple("Sync pending", WARN, "${messages(queued)} waiting to upload. They upload automatically when the server is reachable.")
+            ReceiverState.DISCONNECTED -> Triple("Disconnected", WARN, "${prefs.lastError ?: "Last attempt failed"}. Messages stay safely on this phone until the upload succeeds.")
+            ReceiverState.ACTION_REQUIRED -> Triple("Action required", BAD, if (prefs.dropped > 0) "${prefs.dropped} events were dropped because the queue was full. Tell the admin." else prefs.lastError ?: "Check the details below.")
+            ReceiverState.PERMISSION_REQUIRED -> Triple("Permission required", BAD, "Allow SMS access so payment messages can be recognized.")
+            ReceiverState.UNPAIRED -> Triple("Not paired", BAD, "Pair this phone with a code from the admin before it can receive payments.")
+            ReceiverState.STALE -> Triple("Status unknown", WARN, if (prefs.lastSyncAt == 0L) "No successful sync yet. Tap Sync now to check." else "No successful sync for ${rel(prefs.lastSyncAt).removeSuffix(" ago")}. Android may delay background work; tap Sync now to check.")
         }
+        dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        stateTitle.text = title; stateTitle.setTextColor(color); stateText.text = explain
+        when (state) {
+            ReceiverState.UNPAIRED -> { primary.text = "Set up pairing"; primary.setOnClickListener { settings.visibility = View.VISIBLE; refresh() } }
+            ReceiverState.PERMISSION_REQUIRED -> { primary.text = "Grant SMS permission"; primary.setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) } }
+            else -> { primary.text = "Sync now"; primary.setOnClickListener { syncNow() } }
+        }
+
+        details.removeAllViews()
+        details.addView(text("Details", 13f, MUTED, bold = true).apply { setPadding(0, 0, 0, dp(4)) })
+        fun row(label: String, value: String, valueColor: Int = INK) {
+            if (details.childCount > 1) details.addView(View(this).apply { setBackgroundColor(LINE); layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)) })
+            details.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12))
+                addView(text(label, 13f, MUTED)); addView(text(value, 16f, valueColor, bold = true))
+            })
+        }
+        row("SMS permission", if (granted) "Granted" else "Missing", if (granted) OK else BAD)
+        row("Device pairing", prefs.deviceId?.let { "Paired · device …${it.takeLast(6)}" } ?: "Not paired", if (paired) INK else BAD)
+        row("Last recognized payment message", if (prefs.lastSmsAt == 0L) "None yet" else "${rel(prefs.lastSmsAt)} · ${abs(prefs.lastSmsAt)}")
+        row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
+        row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
+        row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)
+        if (prefs.dropped > 0) row("Dropped events", "${prefs.dropped} (queue was full). Tell the admin.", BAD)
+
+        settingsToggle.text = (if (settings.visibility == View.VISIBLE) "▾  " else "▸  ") + "Settings and pairing"
+        permissionButton.visibility = if (granted) View.GONE else View.VISIBLE
+    }
+
+    private companion object {
+        const val NAVY = 0xFF0F1B2D.toInt()
+        const val INK = 0xFF111827.toInt()
+        const val INK2 = 0xFF374151.toInt()
+        const val MUTED = 0xFF5B6474.toInt()
+        const val HEADER_MUTED = 0xFFB9C6D8.toInt()
+        const val LINE = 0xFFE3E6EB.toInt()
+        const val BORDER = 0xFFC9CED6.toInt()
+        const val BG = 0xFFF4F5F7.toInt()
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val OK = 0xFF0F7B5A.toInt()
+        const val WARN = 0xFF9A5B00.toInt()
+        const val WARN_BG = 0xFFFFF4E0.toInt()
+        const val BAD = 0xFFB42318.toInt()
     }
 }

@@ -23,4 +23,4 @@ then `adb emu sms send SYN-CBE "SYNTHETIC CBE: Account ****1234 credited with ET
 
 Security: P-256 signing key is generated in Android Keystore (not exportable); queue files are AES-GCM encrypted with a
 Keystore key in no-backup storage; `allowBackup=false`; SMS text is hashed for the event id and never stored or sent.
-Rotation: "Pair this phone (new key)" + admin `/revoke_device <old id>`.
+Rotation: Settings and pairing → "Pair this phone" (confirms, then creates a new key) + admin `/revoke_device <old id>`.
