@@ -1,0 +1,5 @@
+      2 22:58:40 giving up: token rejected (401)
+      2 22:58:40 receipt processor polling http://127.0.0.1:8798 (health http://127.0.0.1:8790/health)
+      2 22:58:40 stopped
+      2 22:58:41 giving up: token rejected (401)
+      2 22:58:41 receipt processor polling http://127.0.0.1:8798 (health http://127.0.0.1:8790/health)

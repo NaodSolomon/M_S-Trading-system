@@ -31,6 +31,8 @@ docker build --platform linux/amd64 -f services/receipt-processor/Dockerfile -t 
 | Amharic PDF (synthetic) | 8 fields, 680 ms reader time; 3.2 s to details shown (`demo-pdf-am.txt`) |
 | Graceful stop (`docker stop`, SIGTERM) | "stopping…" → "stopped" in about 1 s while idle, exit code 0 |
 | Log contains token or secret | No (`processor-container-log.txt` checked) |
+| Authentication: wrong token | Worker answers 401; processor logs "giving up: token rejected (401)" and exits 1 at once, token never logged (`restart-and-auth.txt`) |
+| Restart policy `unless-stopped` | Docker restarted the failing container 8 times in 20 s with its own growing back-off; a good token stays up. A rejected token therefore shows as a restart loop in `docker ps`: fix `processor.env`, then `docker compose up -d` |
 
 ## How it reached the Worker
 
