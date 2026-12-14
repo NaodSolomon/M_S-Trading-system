@@ -7,7 +7,7 @@ import { isUnresolvedReference, maskId, normalizePayerHint, normalizeReference, 
 import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { reissueInvite } from '../access/index.ts';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
-import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash } from '../enrollment/service.ts';
+import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptOutcome, type ReceiptResult } from '../receipts/index.ts';
 import { birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
 import { telegram } from './client.ts';
@@ -402,9 +402,10 @@ async function confirm(ctx: Ctx, f: Flow): Promise<BotReply> {
 async function submit(ctx: Ctx, f: Flow, payerHint: string): Promise<BotReply> {
   const db = ctx.env.DB;
   const e = await db.prepare('SELECT id, status, price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ id: string; status: string; price_minor: number }>();
+  const evidence = await claimEvidence(db, f, payerHint);
   await endFlow(db, ctx.who.id);
   if (!e) return status(ctx);
-  const r = await submitClaim(ctx.env, e, f.provider!, f.reference!, payerHint, `tg:${ctx.who.id}`);
+  const r = await submitClaim(ctx.env, e, f.provider!, f.reference!, payerHint, `tg:${ctx.who.id}`, evidence);
   if ('error' in r) {
     if (r.error === 'claim_already_open') return view(ctx, msg(ctx, 'claim_open'), [[nav(ctx.lang, 'status', 'status')]]);
     if (r.error === 'too_many_claims') return view(ctx, msg(ctx, 'too_many_claims'), [supportRow(ctx)]);
@@ -413,6 +414,28 @@ async function submit(ctx: Ctx, f: Flow, payerHint: string): Promise<BotReply> {
     return view(ctx, msg(ctx, 'claim_failed'), [supportRow(ctx)]);
   }
   return view(ctx, msg(ctx, 'claim_received', { claim_amount: birr(e.price_minor), masked_reference: maskId(f.reference!) }), [[nav(ctx.lang, 'status', 'status'), nav(ctx.lang, 'support', 'support')]]);
+}
+
+/**
+ * What the receipt said next to what the customer confirmed (AUD-01). Read values come from the job result, never from
+ * the order: a missing value stays null. declared = the amount the customer confirmed on the details screen (the read
+ * value or their own edit); null when they only typed a reference.
+ */
+async function claimEvidence(db: D1Database, f: Flow, payerHint: string): Promise<ClaimEvidence> {
+  const read = await jobFields(db, f.job_id);
+  const edited = read
+    ? [read.reference && read.reference !== f.reference && 'reference', read.amountMinor && read.amountMinor !== f.amount_minor && 'amount', read.payerSuffix && read.payerSuffix !== payerHint && 'payer'].filter(Boolean)
+    : [];
+  return {
+    entryMethod: f.origin === 'manual' ? 'manual' : read?.reference && read.amountMinor && !read.conflict ? 'receipt' : 'receipt_partial',
+    receiptJobId: read ? f.job_id : null,
+    receiptAmountMinor: read?.amountMinor ?? null,
+    declaredAmountMinor: f.origin === 'receipt' ? f.amount_minor : null,
+    receiptReference: read?.reference ?? null,
+    receiptReceiverSuffix: read?.receiverSuffix ?? null,
+    receiptStatus: read?.status ?? null,
+    editedFields: f.origin === 'receipt' && edited.length ? edited.join(',') : null,
+  };
 }
 
 /** Typed text inside a flow step. */
@@ -434,7 +457,8 @@ async function flowText(ctx: Ctx, f: Flow, text: string): Promise<BotReply> {
         return view(ctx, msg(ctx, 'invalid_reference'), [[flowBtn(ctx.lang, 'try_again', n.nonce, 'man')], supportRow(ctx)]);
       }
       if (f.step === 'claim_edit_reference') return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', reference: ref }));
-      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer', reference: ref, origin: 'manual', amount_minor: null, payer_hint: null, job_id: null });
+      // The job id stays: what a sent receipt said is still recorded with the claim (AUD-01). The typed reference wins.
+      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer', reference: ref, origin: 'manual', amount_minor: null, payer_hint: null });
       return payerPrompt(ctx);
     }
     case 'claim_edit_amount': {
@@ -490,8 +514,22 @@ export async function attachment(env: Env, who: Who, m: Parameters<typeof attach
 }
 
 /** Moves the flow to the step a finished receipt leads to and returns that step's message. */
-async function applyOutcome(ctx: Ctx, f: Flow, outcome: ReceiptOutcome, fields: { provider?: Provider; reference?: string; amountMinor?: number; payerSuffix?: string } | null): Promise<BotReply> {
+async function applyOutcome(ctx: Ctx, f: Flow, outcome: ReceiptOutcome, fields: { provider?: Provider; reference?: string; amountMinor?: number; payerSuffix?: string; conflict?: boolean } | null): Promise<BotReply> {
   const db = ctx.env.DB;
+  // AUD-10: a partial read keeps what was found and asks only for the missing reference or amount; the details screen
+  // follows. Conflicting readings still go to "another receipt or manual entry".
+  if (outcome === 'unreadable' && fields && !fields.conflict && (fields.reference || fields.amountMinor)) {
+    const n = await saveFlow(db, ctx.who.id, {
+      ...f,
+      step: fields.reference ? 'claim_edit_amount' : 'claim_edit_reference',
+      provider: fields.provider ?? f.provider,
+      reference: fields.reference ?? null,
+      amount_minor: fields.amountMinor ?? null,
+      payer_hint: fields.payerSuffix ?? null,
+      origin: 'receipt',
+    });
+    return fields.reference ? amountPrompt(ctx, n, 'enter_amount') : referencePrompt(ctx, n);
+  }
   if (outcome === 'found' && fields) {
     // The provider printed on the receipt wins over the tapped one (a mis-tap would otherwise never match).
     const n = await saveFlow(db, ctx.who.id, {

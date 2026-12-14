@@ -15,7 +15,7 @@ const OTHER = '7000000002';
 async function paidEnrollment(tgId = USER) {
   const e = await enroll(env, tgId);
   const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} statement line checked, payer matches`);
+  await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
   await processOutbox(env);
   return String(e.json.enrollmentId);
 }
@@ -70,7 +70,7 @@ describe('customer commands', () => {
     const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
     await command(env, USER, '/status');
     expect(lastReply(USER)).toBe('We have received your payment details and are waiting to confirm the transaction.');
-    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} statement line checked, payer matches`);
+    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
     await command(env, USER, '/status');
     expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Your personal invitation is being prepared/);
     await processOutbox(env);

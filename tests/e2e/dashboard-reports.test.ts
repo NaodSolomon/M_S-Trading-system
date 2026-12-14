@@ -108,16 +108,16 @@ async function campaignDay() {
   at('2026-12-12T06:00:00Z');
   const a = await enroll(env, '7500000010', 'CREATOR');
   const ca = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00001', amountMinor: 300000 }, a.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} statement line checked, synthetic`);
+  await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} 3000 statement line checked, synthetic`);
   await startIn(env, '7500000011');
   await tap(env, '7500000011', 'M_S Trading');
   const b = await enroll(env, '7500000011', undefined, null);
   const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 330000 }, b.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} statement line checked, synthetic`);
+  await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} 3300 statement line checked, synthetic`);
   await command(env, '7500000013', '/start'); // pending: never answers
   const c = await enroll(env, '7500000012', undefined, 'influencer2');
   const cc = await call(env, 'POST', '/api/claims', { provider: 'telebirr', reference: 'TB26RPT0001', amountMinor: 300000 }, c.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(cc.json.claimId)} statement line checked, synthetic`);
+  await command(env, ADMIN, `/approve_statement ${String(cc.json.claimId)} 3000 statement line checked, synthetic`);
 }
 
 describe('daily Influencer 1 report', () => {
@@ -164,7 +164,7 @@ describe('daily Influencer 1 report', () => {
     at('2026-12-12T21:05:00Z');
     await generateDailyReports(env);
     at('2026-12-13T08:00:00Z');
-    await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} statement line checked, synthetic`);
+    await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} 3000 statement line checked, synthetic`);
     at('2026-12-13T21:05:00Z');
     await generateDailyReports(env);
     const rows = db.raw.prepare(`SELECT snapshot FROM influencer_reports ORDER BY period_start`).all() as { snapshot: string }[];

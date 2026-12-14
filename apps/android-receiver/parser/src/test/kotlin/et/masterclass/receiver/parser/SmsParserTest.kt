@@ -38,6 +38,24 @@ class SmsParserTest {
     }
 
     @Test
+    fun phoneQaTemplatesAcceptAnySenderButNeverReportPersonalMessages() {
+        val qa = SyntheticTemplates.ALL + SyntheticTemplates.PHONE_QA
+        val body = "SYNTHETIC CBE: Account ****0101 credited with ETB 3,000.00 from ****0001. Ref QATEST0001."
+        assertEquals(ParseResult.Credit("synthetic-cbe-phone-v1", Provider.CBE, "QATEST0001", 300000, "0101", "0001"), SmsParser.parse("+251911000000", body, qa))
+        // The emulator sender still uses its own template.
+        assertEquals("synthetic-cbe-v1", (SmsParser.parse("SYN-CBE", body, qa) as ParseResult.Credit).templateId)
+        // Personal messages and look-alikes from an unknown number: nothing leaves the phone (not even "unparsed").
+        assertEquals(ParseResult.Ignored, SmsParser.parse("+251911000000", "See you at 5, bring the 3,000 ETB", qa))
+        assertEquals(ParseResult.Ignored, SmsParser.parse("+251911000000", "CBE: Account ****0101 credited with ETB 3,000.00 from ****0001. Ref QATEST0001.", qa))
+        assertEquals(ParseResult.Ignored, SmsParser.parse("+251911000000", "SYNTHETIC CBE: Credit Ref QATEST0001 has been reversed.", qa))
+        // The production list (empty) and the emulator-only list still ignore phone senders.
+        assertEquals(ParseResult.Ignored, SmsParser.parse("+251911000000", body, SyntheticTemplates.ALL))
+        assertEquals(ParseResult.Ignored, SmsParser.parse("+251911000000", body, emptyList()))
+        // An allowlisted sender with an unknown wording is still reported as unparsed (no content).
+        assertEquals(ParseResult.Unparsed(Provider.CBE), SmsParser.parse("SYN-CBE", "SYNTHETIC CBE: something new", qa))
+    }
+
+    @Test
     fun amounts() {
         assertEquals(330000L, SmsParser.parseAmountMinor("3,300.00"))
         assertEquals(300000L, SmsParser.parseAmountMinor("3000"))

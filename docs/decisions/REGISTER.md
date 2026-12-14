@@ -196,3 +196,17 @@ The 005B package supersedes D24's website role and file handling.
 | I29 | Flow buttons carry a nonce that rotates on every step (`bot_flows.nonce`); menu/language buttons expire after 7 days | Stale or replayed buttons cannot act on a later step |
 | I30 | A valid affiliate link is recorded before the language picker | Language choice or abandonment can never lose first-touch attribution |
 | I31 | OCR/QR reference disagreement is a conflict unless it is only 0/O or 1/I/L | Customer must correct real disagreements; common OCR misreads do not block |
+
+## Owner direction (MC-INTEGRATION-007A, 2026-12-14)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-50 | The Android SMS receiver is the primary receiving-side evidence channel. OCR, PDF and QR reading are supporting evidence and a customer convenience | CONFIRMED (owner) |
+| D-51 | Manual entry must work whether or not OCR succeeds | CONFIRMED (owner) |
+| D-52 | Genuine automatic payment matching stays disabled; existing review safeguards stay required | CONFIRMED (owner) |
+| D-53 | Physical Android acceptance is the immediate testing priority | CONFIRMED (owner) |
+| D-54 | Private analytics stay on the existing Cloudflare Worker; the public landing page is an optional upsell | CONFIRMED (owner) |
+| D-55 | Statement approvals require the amount seen in the statement; a different amount is refused until an under/overpayment policy exists | DEVELOPER (safe default; owner decision 2 in MC-AUDIT-001 doc 15 still open) |
+| D-56 | The QA app build accepts SYNTHETIC-prefixed texts from any sender and carries the provisional genuine templates; every QA event is flagged synthetic, and the production build keeps an empty template list | DEVELOPER |
+| D-57 | Claims store receipt evidence (read amount, recipient digits, status, read reference, edits) alongside the order price, as long as the claim exists | DEVELOPER, retention **PROVISIONAL (owner, MC-AUDIT-001 decision 1)** |
+

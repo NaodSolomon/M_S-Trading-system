@@ -36,10 +36,25 @@ export async function createEnrollment(env: Env, camp: Campaign, participant: Pa
   return { created: ins.meta.changes === 1 };
 }
 
+/** What the receipt said and what the customer stated (migration 0006). Every value may be null: never filled with the fee. */
+export interface ClaimEvidence {
+  entryMethod: 'receipt' | 'receipt_partial' | 'manual';
+  receiptJobId: string | null;
+  receiptAmountMinor: number | null;
+  declaredAmountMinor: number | null;
+  receiptReference: string | null;
+  receiptReceiverSuffix: string | null;
+  receiptStatus: string | null;
+  editedFields: string | null;
+}
+
 export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' };
 
-/** Records a payment claim for the enrollment's own fixed price (the customer never supplies an amount here). */
-export async function submitClaim(env: Env, e: { id: string; status: string; price_minor: number }, provider: Provider, rawReference: string, rawPayerHint: string | undefined, actor: string): Promise<ClaimResult> {
+/**
+ * Records a payment claim. amount_minor is the order price (the allocation guard needs it); what the receipt said and
+ * what the customer stated go into the evidence columns, so the reviewer sees both (AUD-01).
+ */
+export async function submitClaim(env: Env, e: { id: string; status: string; price_minor: number }, provider: Provider, rawReference: string, rawPayerHint: string | undefined, actor: string, evidence?: ClaimEvidence): Promise<ClaimResult> {
   const db = env.DB;
   if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
   if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
@@ -51,8 +66,16 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   try {
     await db.batch([
       db
-        .prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .bind(claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), nowIso()),
+        .prepare(
+          `INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at,
+             entry_method, receipt_job_id, receipt_amount_minor, declared_amount_minor, receipt_reference, receipt_receiver_suffix, receipt_status, edited_fields)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), nowIso(),
+          evidence?.entryMethod ?? null, evidence?.receiptJobId ?? null, evidence?.receiptAmountMinor ?? null, evidence?.declaredAmountMinor ?? null,
+          evidence?.receiptReference ?? null, evidence?.receiptReceiverSuffix ?? null, evidence?.receiptStatus ?? null, evidence?.editedFields ?? null,
+        ),
       auditStmt(db, actor, 'claim_submitted', claimId),
     ]);
   } catch {

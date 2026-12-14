@@ -105,4 +105,22 @@ describe('receipt extraction: QR / short text', () => {
     expect(extractReceiptDetails('Payer account 1234567').payerSuffix).toBeUndefined();
     expect(extractReceiptDetails('Payer account x1234').payerSuffix).toBeUndefined();
   });
+
+  it('007A: sentence receipts (amount, wrapped status, "reference is X"); fees never count; hyphenated references never truncated', () => {
+    const sentence = 'Dear Customer, an OUTGOING\npayment of ETB 3,300.00 has been\nmade to the merchant. The\ntransaction reference is\nTBSYN12345 and the status is\nCOMPLETED. A service fee of\nETB 1.00, VAT of ETB 0.15 and a levy\nof ETB 0.05 were applied. The total debit is\n3,301.20 ETB.';
+    expect(extractReceiptDetails(sentence)).toMatchObject({ amountMinor: 330000, status: 'completed', reference: 'TBSYN12345' });
+    expect(extractReceiptDetails('Your transaction number is TBSYN12345. You have transferred ETB 3,000.00.')).toMatchObject({ reference: 'TBSYN12345', amountMinor: 300000 });
+    // Fee, VAT, levy and total-debit sentences alone give no amount; a fee phrased "payment of service fee" is still a fee.
+    expect(extractReceiptDetails('A service fee of ETB 1.00 and VAT of ETB 0.15 were applied. The total debit is 3,301.20 ETB.').amountMinor).toBeUndefined();
+    expect(extractReceiptDetails('Payment of service fee ETB 5.00').amountMinor).toBeUndefined();
+    // Two different principal amounts: none.
+    expect(extractReceiptDetails('A payment of ETB 3,000.00 has been made. Amount 3,300.00 ETB').amountMinor).toBeUndefined();
+    // A hyphenated value is not cut into a shorter, different reference; fictional QA formats stay unsupported.
+    expect(extractReceiptDetails('Reference ABC123-45\nAmount 3,000.00 ETB').reference).toBeUndefined();
+    expect(extractReceiptDetails('The transaction reference is QA-B-C14-S and the status is FAILED.')).toMatchObject({ status: 'failed' });
+    expect(extractReceiptDetails('The transaction reference is QA-B-C14-S and the status is FAILED.').reference).toBeUndefined();
+    // Unchanged forms.
+    expect(extractReceiptDetails('Status Completed\nReference No FT26SYN1001A')).toMatchObject({ status: 'completed', reference: 'FT26SYN1001A' });
+    expect(extractReceiptDetails('Status island').status).toBeUndefined();
+  });
 });

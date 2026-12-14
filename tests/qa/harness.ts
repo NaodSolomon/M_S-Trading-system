@@ -261,6 +261,37 @@ export async function runScenario(manifest: QaManifest, run: QaRun, o: ScenarioO
       }
       return;
     }
+    // MC-INTEGRATION-007A (MC-REC-012): a partial read keeps the amount and asks only for the missing reference; the
+    // details screen follows. The customer types what their receipt shows, as on the manual path.
+    if ([t(L, 'enter_reference_cbe'), t(L, 'enter_reference_telebirr')].includes(lastReply(U))) {
+      report.claim.botOutcome = 'partial read: only the reference asked for';
+      if (!ref) {
+        if (labels().includes(B.cancel[L])) await tap(env, U, B.cancel[L]);
+        report.claim.botOutcome += '; the receipt shows no reference, so the customer cannot enter one (no claim)';
+        report.layers.customerCorrection.push('no reference on the receipt');
+        return;
+      }
+      await say(ref);
+      if (lastReply(U) === t(L, 'invalid_reference')) {
+        report.layers.customerCorrection.push(`printed reference rejected by production normalization; QA encoding typed`);
+        await tap(env, U, B.try_again[L]);
+        await say(qaReference(ref)!);
+      }
+      report.layers.customerCorrection.push('reference typed (partial read)');
+      if (ex.amountMinor !== doc.amount_minor) {
+        await tap(env, U, B.edit[L]);
+        await tap(env, U, B.field_amount[L]);
+        await say(birr(doc.amount_minor));
+        report.layers.customerCorrection.push('amount corrected');
+      }
+      await tap(env, U, B.confirm[L]);
+      if (lastReply(U) === t(L, 'enter_payer')) {
+        await say(QA_SUFFIX[doc.payer] ?? '0000');
+        report.layers.customerCorrection.push('payer digits typed');
+      }
+      if (!labels().length || !lastReply(U).startsWith(t(L, 'claim_received', { claim_amount: '', masked_reference: '' }).slice(0, 20))) report.claim.botOutcome += `; after confirm: "${lastReply(U).split('\n')[0]}"`;
+      return;
+    }
     if (!labels().includes(B.manual[L])) {
       report.claim.botOutcome = `no receipt path offered: "${lastReply(U).split('\n')[0]}"`;
       return;

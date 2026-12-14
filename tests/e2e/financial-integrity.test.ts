@@ -94,7 +94,7 @@ describe('WO-111 financial integrity (synthetic)', () => {
     expect(lastReply(ADMIN)).toMatch(/^Approved/);
     await command(env, ADMIN, `/approve ${c.id} payer confirmed in CBE app statement`);
     expect(lastReply(ADMIN)).toMatch(/not open/);
-    await command(env, ADMIN, `/approve_statement ${c.id} statement checked again by owner`);
+    await command(env, ADMIN, `/approve_statement ${c.id} 3300 statement checked again by owner`);
     expect(lastReply(ADMIN)).toMatch(/not open/);
     expect(count('allocations')).toBe(1);
     expect(count('entitlements')).toBe(1);

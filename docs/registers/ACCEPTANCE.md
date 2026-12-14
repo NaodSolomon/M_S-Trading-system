@@ -98,6 +98,24 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-007A (2026-12-14; local, synthetic and fictional; no physical phone used)
+
+| ID | Check | Result | Classification | Evidence |
+|---|---|---|---|---|
+| 7A-AND-01 | Kotlin parser tests (16, incl. any-sender QA templates) | PASS | Locally verified | `docs/evidence/mc-integration-007a/kotlin-tests.txt` |
+| 7A-AND-02 | QA APK built, debug-signed, verifies, min SDK 26, target 35, no native code, no embedded secrets | PASS | Locally verified | `apk-metadata.txt`, `apk-build-information.md` |
+| 7A-AND-03 | Production-candidate APK | BUILT, UNSIGNED: not installable | Locally verified | same |
+| 7A-AND-04 | Install and run on the emulator | NOT RUN (this batch) | | |
+| AND-PHY-01..26 | Physical-phone acceptance | NOT RUN: owner to perform (`docs/runbooks/physical-phone-acceptance-007a.md`) | | |
+| 7A-BE-01 | Receiving-event route, 12 direct checks (valid, wrong key, unknown, revoked, duplicate, modified body, replay, bad amounts, unsupported provider/currency, wrong account, missing reference, synthetic in production) | PASS | Synthetic test verified | `tests/e2e/sms-first-007a.test.ts` |
+| 7A-PAY-01 | Claim keeps receipt evidence separately; partial reads; statement approval needs the amount; scenarios C to H | PASS | Synthetic test verified | same |
+| 7A-OCR-01 | Older 32-fixture suite after the reader change | PASS: 14 exact, 9 safe fallback, 4 flagged, 5 rejected, 0 incorrect unflagged | Synthetic | `acceptance-32-run.txt` |
+| 7A-OCR-02 | New fictional set (19): amount 19/19, status 19/19, 0 wrong, 1 OCR pass per screenshot, median 2.0 s | PASS | Fictional, laptop | `v3-reader-007a.md` |
+| 7A-QA-01 | 006C interactive QA, 19 fictional scenarios, after updating the harness customer for the partial-read step | PASS: 19/19 EN, 19/19 AM | Fictional, harness | restricted reports `private-qa/ms-trading-v3/reports/run-all-*-007a.json` |
+| 7A-VER-01 | `npm run verify` | PASS: 322 passed, 2 skipped (opt-in), 0 failed | Locally verified | `verify-full.txt` |
+| 7A-SMOKE-01 | Isolated Worker smoke | NOT RUN (time) | | |
+| 7A-GEN-01 | Genuine CBE / telebirr notification or receipt | NOT RUN: no genuine evidence | | |
+
 ## MC-INTEGRATION-006C (2026-12-14; audited FICTIONAL dataset in an isolated in-memory Worker; mock Telegram; simulated reviewer)
 
 | ID | Check | Result | Evidence |

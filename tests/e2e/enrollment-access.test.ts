@@ -45,8 +45,10 @@ describe('direct enrollment with manual statement approval', () => {
 
     // Approval without a reason is refused; with reason it allocates from the statement.
     await command(env, ADMIN, `/approve_statement ${claimId}`);
+    expect(lastReply(ADMIN)).toMatch(/Usage: \/approve_statement <claimId> <amount/);
+    await command(env, ADMIN, `/approve_statement ${claimId} 3300 short`);
     expect(lastReply(ADMIN)).toMatch(/reason/);
-    await command(env, ADMIN, `/approve_statement ${claimId} statement line 11-Dec FT00A1234567 payer name matches`);
+    await command(env, ADMIN, `/approve_statement ${claimId} 3300 statement line 11-Dec FT00A1234567 payer name matches`);
     expect(lastReply(ADMIN)).toMatch(/^Approved/);
     expect(q(`SELECT status FROM enrollments`)).toEqual({ status: 'paid' });
 
@@ -154,7 +156,7 @@ describe('admin authorization, pause and webhook hygiene', () => {
   it('non-admin cannot invoke admin commands', async () => {
     const e = await enroll(env, '7000000050');
     const c = String((await claim(e.cookie!, 'FT7777777777', 330000)).json.claimId);
-    await command(env, '7000000050', `/approve_statement ${c} I approve myself please`);
+    await command(env, '7000000050', `/approve_statement ${c} 3300 I approve myself please`);
     await command(env, '7000000050', '/pause');
     expect(lastReply('7000000050')).toMatch(/^Sorry, I did not understand that/);
     expect(count('allocations')).toBe(0);
@@ -197,7 +199,7 @@ describe('access edge cases', () => {
   async function paidUser(tgId: string, ref: string) {
     const e = await enroll(env, tgId);
     const c = String((await claim(e.cookie!, ref, 330000)).json.claimId);
-    await command(env, ADMIN, `/approve_statement ${c} verified in statement`);
+    await command(env, ADMIN, `/approve_statement ${c} 3300 verified in statement`);
     return e;
   }
 

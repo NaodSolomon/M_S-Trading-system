@@ -16,12 +16,28 @@ const when = (iso: string | null) => (iso ? formatAddis(Date.parse(iso)) : 'neve
 
 type Command = (env: Env, actor: string, args: string[]) => Promise<string>;
 
+/** What the receipt said and what the customer stated (migration 0006), with warnings. Absent values say so. */
+function claimEvidenceLines(env: Env, c: NonNullable<Awaited<ReturnType<typeof loadClaim>>>): string[] {
+  if (!c.entry_method) return ['Receipt evidence: not recorded (claim made before 0006 or outside the bot)'];
+  const v = (m: number | null) => (m ? birr(m) : 'not stated');
+  const warn: string[] = [];
+  if (c.declared_amount_minor && c.declared_amount_minor !== c.price_minor) warn.push('customer amount differs from the order price');
+  if (c.receipt_amount_minor && c.receipt_amount_minor !== c.price_minor) warn.push('RECEIPT AMOUNT DIFFERS from the order price');
+  if (c.receipt_status && !['completed', 'complete', 'successful', 'success'].includes(c.receipt_status)) warn.push(`receipt status is ${c.receipt_status.toUpperCase()}`);
+  if (c.receipt_receiver_suffix && !config(env).receivingAccounts.some((a) => a.endsWith(`:${c.receipt_receiver_suffix}`))) warn.push(`receipt recipient …${c.receipt_receiver_suffix} is not a configured receiving account`);
+  if (c.edited_fields) warn.push(`customer changed: ${c.edited_fields}`);
+  return [
+    `Entry: ${c.entry_method}; customer amount ${v(c.declared_amount_minor)}${c.receipt_job_id ? `; receipt read: amount ${v(c.receipt_amount_minor)}, reference ${c.receipt_reference ?? 'not read'}, recipient ${c.receipt_receiver_suffix ? `…${c.receipt_receiver_suffix}` : 'not read'}, status ${c.receipt_status ?? 'not read'}` : '; no receipt read'}`,
+    ...(warn.length ? [`⚠ ${warn.join('; ')}. Receipt values are untrusted: check the merchant statement.`] : []),
+  ];
+}
+
 export const commands: Record<string, Command> = {
   async help() {
     return [
       '/stats  /pending  /claim <id>',
       '/approve <claimId> <reason>: allocate the recorded SMS credit (you verified payer + merchant evidence)',
-      '/approve_statement <claimId> <reason>: no SMS; you verified it in the merchant statement',
+      '/approve_statement <claimId> <amount ETB> <reason>: no SMS; you verified the amount and payer in the merchant statement',
       '/credits: credits without a transaction reference (CBE receipt-link SMS)',
       '/link_credit <claimId> <creditId> <reason>: link such a credit after checking the statement',
       '/reject <claimId> <reason>   /refund <enrollmentId> <reason>',
@@ -153,7 +169,8 @@ export const commands: Record<string, Command> = {
     const credit = await env.DB.prepare('SELECT * FROM incoming_credits WHERE provider = ? AND reference_norm = ?').bind(c.provider, c.reference_norm).first<Record<string, string | number | null>>();
     return [
       `Claim ${c.id} [${c.status}] ${c.review_reason ?? ''}`,
-      `Provider ${c.provider}, reference ${c.reference_norm}, amount ${birr(c.amount_minor)} (order price ${birr(c.price_minor)}), payer hint ${c.payer_hint ?? '-'}`,
+      `Provider ${c.provider}, reference ${c.reference_norm}, order price ${birr(c.price_minor)}, payer hint ${c.payer_hint ?? '-'}`,
+      ...claimEvidenceLines(env, c),
       `Enrollment ${c.enrollment_id} created ${when(c.enrollment_created_at)}`,
       credit
         ? `Credit ${credit.id} [${credit.status}] source ${credit.source}, ${birr(Number(credit.amount_minor))} ${credit.currency}, account …${credit.account_ref ?? '?'}, payer ${credit.payer_hint ?? '-'}, template ${credit.template_id ?? '-'}${credit.synthetic ? ' SYNTHETIC' : ''}, at ${when(String(credit.occurred_at))}`
@@ -175,7 +192,7 @@ export const commands: Record<string, Command> = {
   correct_source: (env, actor, [key, source, ...reason]) => (key && source ? correctAttribution(env, actor, key, source, reason.join(' ')) : Promise.resolve('Usage: /correct_source <telegramUserId|participantId> <source> <reason>')),
   resend_report: (env, actor, [id, ...reason]) => resendReport(env, actor, id ?? '', reason.join(' ')),
   approve: (env, actor, [id, ...reason]) => approveWithCredit(env, actor, id ?? '', reason.join(' ')),
-  approve_statement: (env, actor, [id, ...reason]) => approveFromStatement(env, actor, id ?? '', reason.join(' ')),
+  approve_statement: (env, actor, [id, amount, ...reason]) => approveFromStatement(env, actor, id ?? '', amount ?? '', reason.join(' ')),
   reject: (env, actor, [id, ...reason]) => rejectClaim(env, actor, id ?? '', reason.join(' ')),
   refund: (env, actor, [id, ...reason]) => recordRefund(env, actor, id ?? '', reason.join(' ')),
 

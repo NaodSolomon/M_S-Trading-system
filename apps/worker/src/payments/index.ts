@@ -1,6 +1,6 @@
 // Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
 // trigger) is the final authority; this module only decides which allocations to attempt.
-import { evaluateMatch, isUnresolvedReference, type Provider } from '@mc/domain';
+import { evaluateMatch, isUnresolvedReference, parseEtbToMinor, type Provider } from '@mc/domain';
 import { queueRejectionNotice } from '../telegram/customer.ts';
 import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 
@@ -13,6 +13,14 @@ interface ClaimRow {
   payer_hint: string | null;
   status: string;
   review_reason: string | null;
+  entry_method: 'receipt' | 'receipt_partial' | 'manual' | null;
+  receipt_job_id: string | null;
+  receipt_amount_minor: number | null;
+  declared_amount_minor: number | null;
+  receipt_reference: string | null;
+  receipt_receiver_suffix: string | null;
+  receipt_status: string | null;
+  edited_fields: string | null;
   price_minor: number;
   enrollment_status: string;
   enrollment_created_at: string;
@@ -153,19 +161,30 @@ export async function approveWithCredit(env: Env, actor: string, claimId: string
   }
 }
 
-/** Reviewer confirmed the credit in the authoritative merchant statement/app (device had no SMS). */
-export async function approveFromStatement(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
+const STATEMENT_USAGE = 'Usage: /approve_statement <claimId> <amount seen in the statement, ETB> <reason>. The amount you type is recorded as the credit; it is never taken from the order.';
+
+/**
+ * Reviewer confirmed the credit in the authoritative merchant statement/app (device had no SMS). AUD-02: the reviewer
+ * states the amount they saw; it is recorded as the credit and must equal the order price (under/overpayment has no
+ * approved policy yet, so a different amount is refused, never approved). occurred_at is the review time, which the
+ * source 'manual_statement' marks; the statement date belongs in the reason until a date argument is approved.
+ */
+export async function approveFromStatement(env: Env, actor: string, claimId: string, statementAmount: string, reason: string): Promise<string> {
+  const seen = parseEtbToMinor(statementAmount.replace(/(?:ETB|birr)$/i, ''));
+  if (!seen) return STATEMENT_USAGE;
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the statement entry and payer check is required.';
   const claim = await loadClaim(env.DB, claimId);
   if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
+  if (seen !== claim.price_minor)
+    return `Not approved: the statement amount (${seen / 100} ETB) differs from the order price (${claim.price_minor / 100} ETB). There is no approved under/overpayment policy; leave the claim in review or /reject it.`;
   const creditId = randomId('k_');
   const now = nowIso();
   const insertCredit = env.DB.prepare(
     `INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at, recorded_by)
      VALUES (?, 'manual_statement', ?, ?, ?, 'ETB', ?, ?, ?)`,
-  ).bind(creditId, claim.provider, claim.reference_norm, claim.amount_minor, now, now, actor);
+  ).bind(creditId, claim.provider, claim.reference_norm, seen, now, now, actor);
   try {
-    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `statement: ${reason}` }, [insertCredit]);
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `statement ${seen / 100} ETB: ${reason}` }, [insertCredit]);
     return r ? `Approved ${claimId} from statement. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
   } catch {
     return 'Refused: a credit with this reference is already recorded (use /approve), or the amount differs from the order.';

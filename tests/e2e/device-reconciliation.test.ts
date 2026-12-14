@@ -235,7 +235,7 @@ describe('automated reconciliation (synthetic)', () => {
     ({ env, db } = makeEnv(AUTO));
     d = await pair();
     const c = await claim('7100000006', 'FT00A1234567', { payerHint: '9876' });
-    await command(env, ADMIN, `/approve_statement ${c.claimId} seen in CBE statement, payer name matches`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 seen in CBE statement, payer name matches`);
     const late = await signed(d, '/device/events', { events: [credit()] });
     expect(late.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
     expect(count('allocations')).toBe(1);
@@ -281,7 +281,7 @@ describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
     ({ env, db } = makeEnv());
     d = await pair();
     const c = await claim('7600000001', 'FT00A1234567');
-    await command(env, ADMIN, `/approve_statement ${c.claimId} verified in statement`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 verified in statement`);
     mockTelegram.calls = [];
     await Promise.all([processOutbox(env), processOutbox(env), processOutbox(env)]);
     expect(mockTelegram.calls.filter((x) => x.method === 'createChatInviteLink')).toHaveLength(1);
@@ -314,7 +314,7 @@ describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
     ({ env, db } = makeEnv());
     d = await pair();
     const c = await claim('7600000005', 'FT00A1234567');
-    await command(env, ADMIN, `/approve_statement ${c.claimId} verified in statement`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 verified in statement`);
     await command(env, ADMIN, `/reject ${c.claimId} oops wrong claim id`);
     expect(lastReply(ADMIN)).toMatch(/is approved; nothing changed/);
     expect(count(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'rejected:%'`)).toBe(0);

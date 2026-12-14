@@ -148,7 +148,8 @@ export const RECEIPT_TEXT_MAX = 20_000;
 
 // A fee/total/balance label always beats "amount" ("Total amount debited", "Service charge amount").
 const NOT_PRINCIPAL = /total|debit|charge|fee|\bvat\b|tax|lev(?:y|ies)|disaster|risk|recovery|ba[l1I]ance|commission|stamp|discount|penalty|cash\s*back/i;
-const PRINCIPAL = /a(?:m|rn)[o0]unt|principal|you\s*(?:have\s*)?(?:paid|sent|transferred)/i; // OCR: "arnount", "am0unt"; "Principal" (MC-INTEGRATION-006C)
+// OCR: "arnount", "am0unt"; "Principal" (006C); "payment of ETB 3,300.00 has been made" (sentence receipts, 007A / AUD-07).
+const PRINCIPAL = /a(?:m|rn)[o0]unt|principal|you\s*(?:have\s*)?(?:paid|sent|transferred)|payment\s+of/i;
 const CURRENCY_WORD = /ETB|Birr|Br\b/gi;
 const CURRENCY_BEFORE = /(?:ETB|Birr|Br\.?)\s*[:.]?\s*$/i;
 const CURRENCY_AFTER = /^\s*(?:ETB|Birr|Br\b)/i;
@@ -224,8 +225,15 @@ function labeledReference(lines: string[]): string | undefined {
   for (const [i, line] of lines.entries()) {
     const m = REF_LABEL.exec(line);
     if (!m) continue;
-    const rest = line.slice(m.index + m[0].length);
-    const raw = /^([A-Za-z0-9]{6,32})\b/.exec(rest)?.[1] ?? /^[A-Za-z0-9]{6,32}$/.exec(lines[i + 1] ?? '')?.[0];
+    // "... reference is X" (sentence receipts, AUD-08). The value must end there: "ABC123-45" is never cut to "ABC123".
+    // After "... is" at a line end the sentence continues on the next line ("TBSYN12345 and the status is"); after a bare
+    // label only a next line holding the value alone counts (two-column OCR lists labels, then values).
+    const after = line.slice(m.index + m[0].length);
+    const sentence = /^is\b/i.test(after);
+    const rest = after.replace(/^is\b\s*/i, '');
+    const VALUE = /^([A-Za-z0-9]{6,32})(?![-/A-Za-z0-9])/;
+    const next = lines[i + 1] ?? '';
+    const raw = VALUE.exec(rest)?.[1] ?? (rest.trim() ? undefined : sentence ? VALUE.exec(next)?.[1] : /^[A-Za-z0-9]{6,32}$/.exec(next)?.[0]);
     const ref = raw && /\d/.test(raw) ? normalizeReference(raw) : null;
     if (ref) return ref;
   }
@@ -255,7 +263,8 @@ function accountSuffixes(lines: string[]): { payer?: string; receiver?: string }
 
 function receiptStatus(lines: string[]): string | undefined {
   for (const [i, line] of lines.entries()) {
-    const labeled = /\bstatus\b\s*[:-]?\s*(.*)$/i.exec(line);
+    // "... and the status is" / "COMPLETED. ..." on the next line (wrapped sentence, AUD-09).
+    const labeled = /\bstatus\b\s*(?:(?:is|was)\b)?\s*[:-]?\s*(.*)$/i.exec(line);
     const m = labeled ? STATUS_WORD.exec(labeled[1] || (lines[i + 1] ?? '')) : STATUS_LINE.exec(line);
     if (m) return m[1]!.toLowerCase();
   }

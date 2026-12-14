@@ -17,8 +17,11 @@ enum class Kind { CREDIT, REVERSAL }
  * receipt instead), amount (credit), account and payer (optional), receipt (opaque token, only its SHA-256
  * leaves the phone), date + time (message time, Africa/Addis_Ababa). Real templates must be written from
  * authorized paired evidence.
+ * anySender: QA builds only ([SyntheticTemplates.PHONE_QA]): the template is tried for a sender that no template
+ * allowlists, so a tester can text a clearly marked SYNTHETIC message from a second phone. Such a template only
+ * ever yields a match or Ignored, never Unparsed, so ordinary personal messages produce no event at all.
  */
-class Template(val id: String, val provider: Provider, val senders: Set<String>, val kind: Kind, val pattern: Regex)
+class Template(val id: String, val provider: Provider, val senders: Set<String>, val kind: Kind, val pattern: Regex, val anySender: Boolean = false)
 
 sealed interface ParseResult {
     data class Credit(
@@ -55,7 +58,8 @@ object SmsParser {
 
     fun parse(sender: String, body: String, templates: List<Template>): ParseResult {
         val normalizedSender = sender.trim().uppercase()
-        val candidates = templates.filter { normalizedSender in it.senders }
+        val allowlisted = templates.filter { normalizedSender in it.senders }
+        val candidates = allowlisted.ifEmpty { templates.filter { it.anySender } }
         if (candidates.isEmpty()) return ParseResult.Ignored
         // URLs are skipped so an opaque receipt token like "v2-x-pin-y" cannot hide a credit.
         if (NEVER.containsMatchIn(body.replace(URL, " "))) return ParseResult.Ignored
@@ -82,7 +86,8 @@ object SmsParser {
                 occurredAtMillis = occurredAt,
             )
         }
-        return ParseResult.Unparsed(candidates.first().provider)
+        // Unparsed only for an allowlisted sender; a non-matching message to an any-sender QA template is not ours.
+        return if (allowlisted.isEmpty()) ParseResult.Ignored else ParseResult.Unparsed(candidates.first().provider)
     }
 
     fun parseAmountMinor(text: String): Long? {

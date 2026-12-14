@@ -102,11 +102,39 @@ const found = (f) => !!(f.reference && f.amountMinor);
 // Tesseract page segmentation: 3 = automatic page layout (default), 8 = one word. Whitelist only for the word pass.
 const PAGE_PARAMS = { tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' };
 const WORD_PARAMS = { tessedit_pageseg_mode: '8', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' };
-// MC-REC-006: automatic layout (3) reads a two-column label/value screen as two blocks, all labels then all values,
-// so no value keeps its label. Single-column mode (4) keeps each row together; used when the first pass is incomplete.
+// MC-REC-006: automatic layout (3) reads a two-column label/value screen as all labels, then all values. Single-column
+// mode (4) keeps each row together. It runs only when rows rebuilt from the first pass show the layout needs it.
 const ROW_PARAMS = { tessedit_pageseg_mode: '4' };
 /** The reading with more fields; the first one on a tie. */
 const better = (a, b) => (Object.keys(b.fields).length > Object.keys(a.fields).length ? b : a);
+// AUD-05: retry rotated copies only when the upright reading is itself poor. Measured (MC-AUDIT-001, synthetic and
+// fictional screens): upright first passes scored 80 or more, pages read the wrong way round 47 or less.
+// shortcut: threshold tuned on synthetic screens only; re-check on genuine receipts (MC-REC-003).
+const MIN_UPRIGHT_CONFIDENCE = 60;
+
+/**
+ * AUD-05: rows rebuilt from the first pass's word boxes (words whose vertical centres lie within half a text height
+ * share a row, left to right). Used as a cheap layout test: if the rebuilt rows yield more fields than the page text,
+ * the screen is two-column and is read again in single-column mode. The rebuilt text itself is not used for fields:
+ * on the scanned R04 fixture it carried a first-pass digit misread (payer 6678 for 5678) that the single-column pass
+ * reads correctly (MC-INTEGRATION-007A acceptance run).
+ */
+export function rowsFromWords(words) {
+  const ws = words.filter((w) => w.text.trim()).map((w) => ({ t: w.text, x: w.bbox.x0, cy: (w.bbox.y0 + w.bbox.y1) / 2, h: w.bbox.y1 - w.bbox.y0 }));
+  ws.sort((a, b) => a.cy - b.cy);
+  const rows = [];
+  for (const w of ws) {
+    const row = rows.at(-1);
+    if (row && Math.abs(w.cy - row.cy) < Math.max(row.h, w.h) * 0.5) {
+      row.words.push(w);
+      row.cy = (row.cy * (row.words.length - 1) + w.cy) / row.words.length;
+      row.h = Math.max(row.h, w.h);
+    } else rows.push({ cy: w.cy, h: w.h, words: [w] });
+  }
+  return rows.map((r) => r.words.sort((a, b) => a.x - b.x).map((w) => w.t).join(' ')).join('\n');
+}
+/** True when the first pass, rebuilt into rows, yields more fields than its own text: a two-column layout. */
+const needsRowPass = (page, fields, qr) => Object.keys(combine(rowsFromWords(page.words), qr)).length > Object.keys(fields).length;
 
 /**
  * One reader per processor: a single reused tesseract worker (loading it costs ~0.4 s and ~80 MB).
@@ -132,10 +160,11 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     const w = await ensureWorker();
     if (job.aborted) throw new ReadError('timeout');
     if (params) await w.setParameters(params);
+    job.passes = (job.passes ?? 0) + 1; // reported as timingsMs.ocrPasses (a count, not a time)
     try {
       const { data } = await w.recognize(canvas.toBuffer('image/png'), {}, { text: true, blocks: true });
       const words = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)));
-      return { text: data.text, words, canvas };
+      return { text: data.text, words, canvas, confidence: data.confidence ?? 0 };
     } finally {
       if (params) await w.setParameters(PAGE_PARAMS);
     }
@@ -189,14 +218,16 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     t.qr = Date.now() - t0;
     t0 = Date.now();
     let page = await ocr(c, job);
+    const upright = page.confidence >= MIN_UPRIGHT_CONFIDENCE;
     let fields = combine(page.text, qr);
-    if (!found(fields)) {
+    if (!found(fields) && needsRowPass(page, fields, qr)) {
       const r = await ocr(c, job, ROW_PARAMS);
       ({ fields, page } = better({ fields, page }, { fields: combine(r.text, qr), page: r }));
     }
-    // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout).
+    // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout). A confidently read
+    // upright page whose fields are incomplete (unsupported wording, cropped reference) is not re-read: that never helped.
     for (const deg of [90, 270, 180]) {
-      if (found(fields)) break;
+      if (found(fields) || upright) break;
       const r = await ocr(rotated(c, deg), job);
       const f = combine(r.text, qr);
       if (Object.keys(f).length > Object.keys(fields).length) [fields, page] = [f, r];
@@ -251,7 +282,7 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
       }
       t.render = Date.now() - t0;
       let fields = combine(hasText ? text : ocrText, qr);
-      if (!hasText && !found(fields)) {
+      if (!hasText && !found(fields) && ocrPages.some((pg) => needsRowPass(pg, fields, qr))) {
         const rows = [];
         for (const pg of ocrPages) rows.push(await ocr(pg.canvas, job, ROW_PARAMS));
         const r = better({ fields, pages: ocrPages }, { fields: combine(rows.map((x) => x.text).join('\n'), qr), pages: rows });
@@ -286,6 +317,7 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
         work.catch(() => {}); // after a timeout nobody awaits it
         const fields = await withTimeout(work, jobMs);
         t.total = Date.now() - started;
+        t.ocrPasses = job.passes ?? 0;
         return Object.keys(fields).length ? { ok: true, fields, timingsMs: t } : { ok: false, error: 'unreadable' };
       } catch (e) {
         if (e instanceof ReadError && e.code === 'timeout') {

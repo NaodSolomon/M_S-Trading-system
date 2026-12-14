@@ -1,14 +1,15 @@
 // LOCAL DEMO ONLY. Approves (or rejects) one SYNTHETIC website-demo claim as the example admin, through the normal admin
 // command (/approve_statement, or /reject) on the Telegram webhook, so the website can show the "verified" stage. The demo
 // Worker runs TELEGRAM_MODE=mock, so the admin reply and the invite go nowhere.
-// Usage: npm run demo:approve -- <claimId> [reject]   (the demo status panel shows the claim id)
+// Usage: npm run demo:approve -- <claimId> <amountETB|reject>   (the demo status panel shows the claim id; the amount must
+// equal the demo order price, as /approve_statement now requires the amount seen in the statement, MC-INTEGRATION-007A)
 // Options: DEMO_URL (default http://127.0.0.1:8789), DEMO_VARS (default apps/worker/.dev.vars.example)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const claimId = process.argv[2];
-if (!claimId) throw new Error('Usage: npm run demo:approve -- <claimId> [reject]');
-const text = process.argv[3] === 'reject' ? `/reject ${claimId} SYNTHETIC website demo rejection` : `/approve_statement ${claimId} SYNTHETIC website demo approval`;
+if (!claimId || !process.argv[3]) throw new Error('Usage: npm run demo:approve -- <claimId> <amountETB|reject>');
+const text = process.argv[3] === 'reject' ? `/reject ${claimId} SYNTHETIC website demo rejection` : `/approve_statement ${claimId} ${process.argv[3]} SYNTHETIC website demo approval`;
 const base = new URL(process.env.DEMO_URL ?? 'http://127.0.0.1:8789');
 if (!['127.0.0.1', 'localhost'].includes(base.hostname)) throw new Error('demo:approve only talks to a local Worker');
 const vars = Object.fromEntries(

@@ -29,4 +29,14 @@ object SyntheticTemplates {
             pattern = Regex("""(?i)^SYNTHETIC telebirr: You received ETB (?<amount>[\d,]+(?:\.\d{2})?) from \*+(?<payer>\d{4}) to wallet \*+(?<account>\d{4})\. Transaction ID (?<ref>[A-Z0-9]{6,32})\.$"""),
         ),
     )
+
+    /**
+     * Physical-phone QA (MC-INTEGRATION-007A): the same two SYNTHETIC credit wordings, accepted from ANY sender, so the
+     * owner can text the test phone from a second phone. Only the synthetic (QA) app flavor includes these; every
+     * event from that flavor is flagged synthetic=true and the Worker refuses synthetic events outside local/test.
+     * The text must start with "SYNTHETIC": it imitates no bank, and anything else from an unknown sender is Ignored.
+     */
+    val PHONE_QA = ALL.filter { it.kind == Kind.CREDIT }.map {
+        Template(it.id.replace("-v1", "-phone-v1"), it.provider, emptySet(), it.kind, it.pattern, anySender = true)
+    }
 }

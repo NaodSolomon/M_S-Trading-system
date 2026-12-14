@@ -1,0 +1,30 @@
+== MS-Trading-Receiver-007A-Production-Candidate-UNSIGNED.apk (1934305 bytes)
+package: name='et.masterclass.receiver' versionCode='2' versionName='0.2.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.RECEIVE_SMS'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='et.masterclass.receiver.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+DOES NOT VERIFY
+ERROR: Missing META-INF/MANIFEST.MF
+== MS-Trading-Receiver-007A-QA.apk (2548278 bytes)
+package: name='et.masterclass.receiver.synthetic' versionCode='2' versionName='0.2.0-synthetic' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.RECEIVE_SMS'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='et.masterclass.receiver.synthetic.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-debuggable
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: e359e7d55681e21c0422d44abc3a3a985ab3d82b5592942c49117d44544730c6
+
+511e0fba70f29eb085d33335b669a904a337ead93bd2655c23f871a97486e13d *MS-Trading-Receiver-007A-Production-Candidate-UNSIGNED.apk
+da60b9909939be4a15566f5d634aeb83d8c577b56dcf2b87045100c53c63c359 *MS-Trading-Receiver-007A-QA.apk

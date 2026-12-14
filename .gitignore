@@ -39,3 +39,6 @@ docs/evidence/mc-integration-005a/demo-receipts/
 deploy/**/processor.env
 deploy/**/.env
 apps/worker/wrangler.production.jsonc
+
+# Built APKs and other local handoff binaries (MC-INTEGRATION-007A): never committed.
+artifacts/

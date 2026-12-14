@@ -1,0 +1,6 @@
+testsuite name="et.masterclass.receiver.parser.DevelopmentTemplatesTest" tests="8" skipped="0" failures="0" errors="0"
+testsuite name="et.masterclass.receiver.parser.ReceiverStatusTest" tests="1" skipped="0" failures="0" errors="0"
+testsuite name="et.masterclass.receiver.parser.RetryPolicyTest" tests="1" skipped="0" failures="0" errors="0"
+testsuite name="et.masterclass.receiver.parser.SmsParserTest" tests="6" skipped="0" failures="0" errors="0"
+BUILD SUCCESSFUL in 4m 6s
+EXIT 0
