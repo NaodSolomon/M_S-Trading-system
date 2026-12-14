@@ -33,7 +33,7 @@ Limits: `--cpus 2 --memory 4g --pids-limit 64 --read-only --tmpfs /tmp:size=64m 
 
 Reading the table:
 
-- **Hybrid reads as many references as PaddleOCR alone (19/20), in about 60% of the time.** PaddleOCR runs only when Tesseract's result is not safe. On set S that is 6 of 20 receipts; on the 27 synthetic receipts of set A it is 7 of 27 (host benchmark).
+- **Hybrid reads as many references as PaddleOCR alone (19/20), in about 60% of the time.** PaddleOCR reads the whole page only when Tesseract's result is not safe: 6 of 20 receipts on set S and 7 of 27 on set A (host benchmark). Otherwise it re-reads only the crop of a reference that contains O, I or L.
 - **The stress set is deliberately hard.** It contains small fonts, rotation, compression, dark mode and look-alike characters such as O/0 and I/1. On ordinary clear screenshots, hybrid behaves almost like Tesseract, because PaddleOCR is rarely needed.
 - **A second hybrid reader gains nothing.** Two PaddleOCR processes compete for the same 2 vCPUs. Throughput stayed at 22.7 per minute, p95 rose to 23 s, the run hit the 64-process limit, and one receipt lost its automatic reference. It became a reference-only fallback, not a wrong result. The processor already handles one job at a time (`poller.mjs`), so **run one processor per VPS**.
 - **The first receipt includes model loading.** Readers start lazily, so `coldMs` is about 0 here. Loading shows up in the first file's time instead. Host measurement: Tesseract worker about 150 ms; PaddleOCR sidecar load in [../ocr-benchmark/](../ocr-benchmark/).

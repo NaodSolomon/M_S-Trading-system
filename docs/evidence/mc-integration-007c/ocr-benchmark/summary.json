@@ -1,0 +1,638 @@
+{
+  "generated": "2026-12-15",
+  "note": "MC-INTEGRATION-007C OCR benchmark. A = 32-case synthetic regression set (27 scored; 5 expected rejections are refused before reading), S = 20 synthetic stress cases (compressed, low-res, dark, SMS sentence, scanned PDF, rotated, O/I/L references), B = 19 audited fictional LAB BANK/LAB WALLET fixtures (fictional formats: no reference is expected to be accepted), C = genuine CBE/telebirr: none supplied (BLOCKED). No set is genuine. Runs: tesseract-007b = 007B reader (baseline); tesseract = 007C reader, page mode 6 (MC-REC-018); paddle = PaddleOCR alone (run 3, not affected by the page-mode fix: PaddleOCR reads every page, Tesseract only cross-checks O/I/L references); hybrid = 007C final (Tesseract first, PaddleOCR only when needed). Latency: same laptop, but it drifted ~35% between runs (Tesseract set B median 1986 ms in run 3, 2716 ms 40 min later), so compare latency only within a run.",
+  "host": {
+    "cpus": 20,
+    "ramGB": 15.7,
+    "os": "Windows 11",
+    "note": "developer laptop, not the VPS"
+  },
+  "sources": {
+    "tesseract-007b": "tests/bench/results/ocr-tesseract-007b-{AB,S}.json",
+    "tesseract": "tests/bench/results/psm6/ocr-tesseract-ASB.json",
+    "paddle": "tests/bench/results/run3/ocr-tesseract+paddle+hybrid-ASB.json#paddle",
+    "hybrid": "tests/bench/results/final-hybrid/ocr-hybrid-ASB.json"
+  },
+  "parserOnPerfectText": {
+    "A": {
+      "before": {
+        "documents": 27,
+        "referenceAutomatic": 19,
+        "unsafe": 0
+      },
+      "after": {
+        "documents": 27,
+        "referenceAutomatic": 19,
+        "unsafe": 0
+      }
+    },
+    "S": {
+      "before": {
+        "documents": 20,
+        "referenceAutomatic": 20,
+        "unsafe": 0
+      },
+      "after": {
+        "documents": 20,
+        "referenceAutomatic": 20,
+        "unsafe": 0
+      }
+    },
+    "B": {
+      "before": {
+        "documents": 19,
+        "referenceAutomatic": 0,
+        "unsafe": 0
+      },
+      "after": {
+        "documents": 19,
+        "referenceAutomatic": 0,
+        "unsafe": 0
+      }
+    },
+    "C": {
+      "before": {
+        "documents": 0,
+        "referenceAutomatic": 0,
+        "unsafe": 0
+      },
+      "after": {
+        "documents": 0,
+        "referenceAutomatic": 0,
+        "unsafe": 0
+      }
+    }
+  },
+  "engines": {
+    "tesseract-007b": {
+      "coldStartMs": 461,
+      "sets": {
+        "A": {
+          "documents": 27,
+          "referenceAutomaticCorrect": 16,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 23,
+            "n/a": 4
+          },
+          "reference": {
+            "correct": 16,
+            "correct_absent": 3,
+            "wrong_flagged": 1,
+            "missing": 1,
+            "n/a": 3,
+            "extra": 3
+          },
+          "amountMinor": {
+            "correct": 17,
+            "missing": 1,
+            "n/a": 5,
+            "extra": 3,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 15,
+            "n/a": 5,
+            "extra": 7
+          },
+          "meanCer": 0.286,
+          "meanWer": 0.287,
+          "latencyMs": {
+            "n": 26,
+            "median": 799,
+            "p95": 1986,
+            "max": 2052
+          },
+          "perfectTextCeiling": 18,
+          "avoidableFallbacks": {
+            "n": 2,
+            "by": {
+              "OCR character recognition": 1,
+              "OCR characters or reading order": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 9,
+            "by": {
+              "no usable reference on the receipt (by design)": 6,
+              "conflicting evidence": 3
+            }
+          }
+        },
+        "B": {
+          "documents": 19,
+          "referenceAutomaticCorrect": 0,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct_absent": 19
+          },
+          "reference": {
+            "correct_absent": 19
+          },
+          "amountMinor": {
+            "correct": 19
+          },
+          "status": {
+            "correct": 19
+          },
+          "meanCer": 0.082,
+          "meanWer": 0.175,
+          "latencyMs": {
+            "n": 19,
+            "median": 1518,
+            "p95": 2520,
+            "max": 2520
+          },
+          "perfectTextCeiling": 0,
+          "avoidableFallbacks": {
+            "n": 0,
+            "by": {}
+          },
+          "byDesignFallbacks": {
+            "n": 19,
+            "by": {
+              "no usable reference on the receipt (by design)": 19
+            }
+          }
+        },
+        "S": {
+          "documents": 20,
+          "referenceAutomaticCorrect": 11,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 20
+          },
+          "reference": {
+            "correct": 11,
+            "wrong_flagged": 5,
+            "correct_flagged": 4
+          },
+          "amountMinor": {
+            "correct": 18,
+            "missing": 1,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 20
+          },
+          "meanCer": 0.239,
+          "meanWer": 0.246,
+          "latencyMs": {
+            "n": 19,
+            "median": 1055,
+            "p95": 2256,
+            "max": 2256
+          },
+          "perfectTextCeiling": 20,
+          "avoidableFallbacks": {
+            "n": 9,
+            "by": {
+              "OCR character recognition": 5,
+              "reference-validation rejection": 4
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 0,
+            "by": {}
+          }
+        }
+      }
+    },
+    "tesseract": {
+      "coldStartMs": 153,
+      "sets": {
+        "A": {
+          "documents": 27,
+          "referenceAutomaticCorrect": 17,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 23,
+            "n/a": 4
+          },
+          "reference": {
+            "correct": 17,
+            "correct_absent": 3,
+            "wrong_flagged": 1,
+            "n/a": 4,
+            "extra": 2
+          },
+          "amountMinor": {
+            "correct": 18,
+            "n/a": 5,
+            "extra": 3,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 15,
+            "n/a": 5,
+            "extra": 7
+          },
+          "meanCer": 0.062,
+          "meanWer": 0.079,
+          "latencyMs": {
+            "n": 26,
+            "median": 793,
+            "p95": 1260,
+            "max": 3387
+          },
+          "secondEngine": {
+            "ran": 0,
+            "used": 0
+          },
+          "perfectTextCeiling": 18,
+          "avoidableFallbacks": {
+            "n": 1,
+            "by": {
+              "OCR character recognition": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 9,
+            "by": {
+              "no usable reference on the receipt (by design)": 6,
+              "conflicting evidence": 3
+            }
+          }
+        },
+        "S": {
+          "documents": 20,
+          "referenceAutomaticCorrect": 12,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 20
+          },
+          "reference": {
+            "correct": 12,
+            "wrong_flagged": 5,
+            "correct_flagged": 3
+          },
+          "amountMinor": {
+            "correct": 19,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 20
+          },
+          "meanCer": 0.025,
+          "meanWer": 0.037,
+          "latencyMs": {
+            "n": 20,
+            "median": 983,
+            "p95": 3674,
+            "max": 3674
+          },
+          "secondEngine": {
+            "ran": 0,
+            "used": 0
+          },
+          "perfectTextCeiling": 20,
+          "avoidableFallbacks": {
+            "n": 8,
+            "by": {
+              "OCR character recognition": 5,
+              "reference-validation rejection": 3
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 0,
+            "by": {}
+          }
+        },
+        "B": {
+          "documents": 19,
+          "referenceAutomaticCorrect": 0,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct_absent": 19
+          },
+          "reference": {
+            "correct_absent": 19
+          },
+          "amountMinor": {
+            "correct": 19
+          },
+          "status": {
+            "correct": 19
+          },
+          "meanCer": 0.059,
+          "meanWer": 0.137,
+          "latencyMs": {
+            "n": 19,
+            "median": 2533,
+            "p95": 4317,
+            "max": 4317
+          },
+          "secondEngine": {
+            "ran": 0,
+            "used": 0
+          },
+          "perfectTextCeiling": 0,
+          "avoidableFallbacks": {
+            "n": 0,
+            "by": {}
+          },
+          "byDesignFallbacks": {
+            "n": 19,
+            "by": {
+              "reference-validation rejection": 18,
+              "no usable reference on the receipt (by design)": 1
+            }
+          }
+        }
+      }
+    },
+    "paddle": {
+      "coldStartMs": 8,
+      "sets": {
+        "A": {
+          "documents": 27,
+          "referenceAutomaticCorrect": 16,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 23,
+            "n/a": 4
+          },
+          "reference": {
+            "correct": 16,
+            "correct_absent": 3,
+            "wrong_flagged": 1,
+            "correct_flagged": 1,
+            "n/a": 4,
+            "extra": 2
+          },
+          "amountMinor": {
+            "correct": 17,
+            "wrong_flagged": 1,
+            "n/a": 5,
+            "extra": 3,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 14,
+            "missing": 1,
+            "n/a": 5,
+            "extra": 7
+          },
+          "meanCer": 0.057,
+          "meanWer": 0.065,
+          "latencyMs": {
+            "n": 26,
+            "median": 4803,
+            "p95": 5890,
+            "max": 6159
+          },
+          "perfectTextCeiling": 18,
+          "avoidableFallbacks": {
+            "n": 2,
+            "by": {
+              "OCR character recognition": 1,
+              "reference-validation rejection": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 9,
+            "by": {
+              "no usable reference on the receipt (by design)": 6,
+              "conflicting evidence": 3
+            }
+          }
+        },
+        "S": {
+          "documents": 20,
+          "referenceAutomaticCorrect": 19,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 20
+          },
+          "reference": {
+            "correct": 19,
+            "correct_flagged": 1
+          },
+          "amountMinor": {
+            "correct": 19,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 19,
+            "missing": 1
+          },
+          "meanCer": 0.04,
+          "meanWer": 0.05,
+          "latencyMs": {
+            "n": 20,
+            "median": 5496,
+            "p95": 14320,
+            "max": 14320
+          },
+          "perfectTextCeiling": 20,
+          "avoidableFallbacks": {
+            "n": 1,
+            "by": {
+              "reference-validation rejection": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 0,
+            "by": {}
+          }
+        },
+        "B": {
+          "documents": 19,
+          "referenceAutomaticCorrect": 0,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct_absent": 19
+          },
+          "reference": {
+            "correct_absent": 19
+          },
+          "amountMinor": {
+            "correct": 19
+          },
+          "status": {
+            "correct": 19
+          },
+          "meanCer": 0.018,
+          "meanWer": 0.05,
+          "latencyMs": {
+            "n": 19,
+            "median": 6473,
+            "p95": 8324,
+            "max": 8324
+          },
+          "perfectTextCeiling": 0,
+          "avoidableFallbacks": {
+            "n": 0,
+            "by": {}
+          },
+          "byDesignFallbacks": {
+            "n": 19,
+            "by": {
+              "reference-validation rejection": 18,
+              "no usable reference on the receipt (by design)": 1
+            }
+          }
+        }
+      }
+    },
+    "hybrid": {
+      "coldStartMs": 166,
+      "sets": {
+        "A": {
+          "documents": 27,
+          "referenceAutomaticCorrect": 17,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 23,
+            "n/a": 4
+          },
+          "reference": {
+            "correct": 17,
+            "correct_absent": 3,
+            "wrong_flagged": 1,
+            "n/a": 4,
+            "extra": 2
+          },
+          "amountMinor": {
+            "correct": 18,
+            "n/a": 5,
+            "extra": 3,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 15,
+            "n/a": 5,
+            "extra": 7
+          },
+          "meanCer": 0.062,
+          "meanWer": 0.079,
+          "latencyMs": {
+            "n": 26,
+            "median": 860,
+            "p95": 8206,
+            "max": 17489
+          },
+          "secondEngine": {
+            "ran": 7,
+            "used": 0
+          },
+          "perfectTextCeiling": 18,
+          "avoidableFallbacks": {
+            "n": 1,
+            "by": {
+              "OCR character recognition": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 9,
+            "by": {
+              "no usable reference on the receipt (by design)": 6,
+              "conflicting evidence": 3
+            }
+          }
+        },
+        "S": {
+          "documents": 20,
+          "referenceAutomaticCorrect": 19,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct": 20
+          },
+          "reference": {
+            "correct": 19,
+            "wrong_flagged": 1
+          },
+          "amountMinor": {
+            "correct": 19,
+            "correct_absent": 1
+          },
+          "status": {
+            "correct": 20
+          },
+          "meanCer": 0.024,
+          "meanWer": 0.032,
+          "latencyMs": {
+            "n": 20,
+            "median": 1156,
+            "p95": 9472,
+            "max": 9472
+          },
+          "secondEngine": {
+            "ran": 6,
+            "used": 5
+          },
+          "perfectTextCeiling": 20,
+          "avoidableFallbacks": {
+            "n": 1,
+            "by": {
+              "OCR character recognition": 1
+            }
+          },
+          "byDesignFallbacks": {
+            "n": 0,
+            "by": {}
+          }
+        },
+        "B": {
+          "documents": 19,
+          "referenceAutomaticCorrect": 0,
+          "unsafe": 0,
+          "mustFlagMissed": 0,
+          "provider": {
+            "correct_absent": 19
+          },
+          "reference": {
+            "correct_absent": 19
+          },
+          "amountMinor": {
+            "correct": 19
+          },
+          "status": {
+            "correct": 19
+          },
+          "meanCer": 0.059,
+          "meanWer": 0.137,
+          "latencyMs": {
+            "n": 19,
+            "median": 2688,
+            "p95": 11300,
+            "max": 11300
+          },
+          "secondEngine": {
+            "ran": 1,
+            "used": 0
+          },
+          "perfectTextCeiling": 0,
+          "avoidableFallbacks": {
+            "n": 0,
+            "by": {}
+          },
+          "byDesignFallbacks": {
+            "n": 19,
+            "by": {
+              "reference-validation rejection": 18,
+              "no usable reference on the receipt (by design)": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "container": "docs/evidence/mc-integration-007c/container/results.json (2 vCPU / 4 GB limits, set S)",
+  "selected": {
+    "ocrEngine": "hybrid",
+    "status": "PROPOSED (decision D-71, founder approval pending)",
+    "rollback": "OCR_ENGINE=tesseract"
+  }
+}

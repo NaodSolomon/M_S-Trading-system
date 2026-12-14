@@ -1,0 +1,2806 @@
+{
+  "note": "WO-183 per-document failure classes. Success = automatic, correct reference. 45 = OCR characters or reading order (not separable without the text).",
+  "categories": {
+    "1": "file transport",
+    "2": "file decoding",
+    "3": "native PDF extraction",
+    "4": "OCR character recognition",
+    "5": "OCR text ordering",
+    "6": "provider identification",
+    "7": "structured field extraction",
+    "8": "reference-validation rejection",
+    "9": "conflicting evidence",
+    "10": "Worker result handling"
+  },
+  "engines": {
+    "tesseract-007b": {
+      "A": {
+        "documents": 27,
+        "automatic": 16,
+        "parserCeiling": 18,
+        "avoidable": {
+          "n": 2,
+          "by": {
+            "OCR character recognition": 1,
+            "OCR characters or reading order": 1
+          }
+        },
+        "expected": {
+          "n": 9,
+          "by": {
+            "no usable reference on the receipt (by design)": 6,
+            "conflicting evidence": 3
+          }
+        },
+        "docs": [
+          {
+            "id": "R01-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R01-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R03",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R04",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R05",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R06",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R07",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R08",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R09",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R10",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "R11",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-rot",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "missing",
+            "reasons": [],
+            "classes": [
+              "OCR characters or reading order"
+            ]
+          },
+          {
+            "id": "R12-crop",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R13-24mp",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R13-3pages",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R15",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R16",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "R17",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page2",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page4",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-tworefs",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "P-twoamounts",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "Q-I1L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "Q-provider",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "Q-unsupported",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "B": {
+        "documents": 19,
+        "automatic": 0,
+        "parserCeiling": 0,
+        "avoidable": {
+          "n": 0,
+          "by": {}
+        },
+        "expected": {
+          "n": 19,
+          "by": {
+            "no usable reference on the receipt (by design)": 19
+          }
+        },
+        "docs": [
+          {
+            "id": "874bd14e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "e4c49f2e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "5b5ed519",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "ada2f70b",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "e3ef244d",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "d9d9bb0a",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "ead5cbd9",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "93503218",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "4878987b",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "f47827b5",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "584d7bef",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "139a2376",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "864cdb63",
+            "kind": "pdf_scanned",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "0c19a427",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "373ea615",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "7be36965",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "688bd5e2",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "a2c1556b",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "ce2382db",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "S": {
+        "documents": 20,
+        "automatic": 11,
+        "parserCeiling": 20,
+        "avoidable": {
+          "n": 9,
+          "by": {
+            "OCR character recognition": 5,
+            "reference-validation rejection": 4
+          }
+        },
+        "expected": {
+          "n": 0,
+          "by": {}
+        },
+        "docs": [
+          {
+            "id": "S01-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S02-tg1280",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S03-tg720",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S04-low480",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S05-dark-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S06-sms-dark",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S07-sms-light",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S08-sms-dark-small",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S09-scan",
+            "kind": "pdf",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S10-rot90",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S11-rot180",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S12-rot270",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S13-ref-L",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S14-ref-I",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S15-ref-O",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S16-ref-0",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S17-ref-mixed",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S18-failed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S19-total-only",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S20-balance",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      }
+    },
+    "tesseract": {
+      "A": {
+        "documents": 27,
+        "automatic": 17,
+        "parserCeiling": 18,
+        "avoidable": {
+          "n": 1,
+          "by": {
+            "OCR character recognition": 1
+          }
+        },
+        "expected": {
+          "n": 9,
+          "by": {
+            "no usable reference on the receipt (by design)": 6,
+            "conflicting evidence": 3
+          }
+        },
+        "docs": [
+          {
+            "id": "R01-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R01-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R03",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R04",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R05",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R06",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R07",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R08",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R09",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference"
+            ],
+            "classes": []
+          },
+          {
+            "id": "R10",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "R11",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-rot",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-crop",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "amount_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "R13-24mp",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R13-3pages",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R15",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R16",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "R17",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page2",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page4",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-tworefs",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "P-twoamounts",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_conflict",
+              "status_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "Q-I1L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "Q-provider",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "Q-unsupported",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "S": {
+        "documents": 20,
+        "automatic": 12,
+        "parserCeiling": 20,
+        "avoidable": {
+          "n": 8,
+          "by": {
+            "OCR character recognition": 5,
+            "reference-validation rejection": 3
+          }
+        },
+        "expected": {
+          "n": 0,
+          "by": {}
+        },
+        "docs": [
+          {
+            "id": "S01-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S02-tg1280",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S03-tg720",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S04-low480",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S05-dark-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S06-sms-dark",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S07-sms-light",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S08-sms-dark-small",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S09-scan",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S10-rot90",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S11-rot180",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S12-rot270",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S13-ref-L",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S14-ref-I",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S15-ref-O",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S16-ref-0",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "S17-ref-mixed",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S18-failed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S19-total-only",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "S20-balance",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "B": {
+        "documents": 19,
+        "automatic": 0,
+        "parserCeiling": 0,
+        "avoidable": {
+          "n": 0,
+          "by": {}
+        },
+        "expected": {
+          "n": 19,
+          "by": {
+            "reference-validation rejection": 18,
+            "no usable reference on the receipt (by design)": 1
+          }
+        },
+        "docs": [
+          {
+            "id": "874bd14e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e4c49f2e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "5b5ed519",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ada2f70b",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e3ef244d",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "d9d9bb0a",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ead5cbd9",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "93503218",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "4878987b",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "f47827b5",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "584d7bef",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "139a2376",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "provider_unknown"
+            ],
+            "classes": []
+          },
+          {
+            "id": "864cdb63",
+            "kind": "pdf_scanned",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "0c19a427",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "373ea615",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "7be36965",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "688bd5e2",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "a2c1556b",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ce2382db",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          }
+        ]
+      }
+    },
+    "paddle": {
+      "A": {
+        "documents": 27,
+        "automatic": 16,
+        "parserCeiling": 18,
+        "avoidable": {
+          "n": 2,
+          "by": {
+            "OCR character recognition": 1,
+            "reference-validation rejection": 1
+          }
+        },
+        "expected": {
+          "n": 9,
+          "by": {
+            "no usable reference on the receipt (by design)": 6,
+            "conflicting evidence": 3
+          }
+        },
+        "docs": [
+          {
+            "id": "R01-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R01-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R03",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R04",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R05",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R06",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R07",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R08",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R09",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference"
+            ],
+            "classes": []
+          },
+          {
+            "id": "R10",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ]
+          },
+          {
+            "id": "R11",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-rot",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [
+              "status_missing",
+              "reference_uncertain"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "R12-crop",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "amount_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "R13-24mp",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R13-3pages",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R15",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R16",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "R17",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page2",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page4",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-tworefs",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "P-twoamounts",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_conflict",
+              "status_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "Q-I1L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "Q-provider",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "Q-unsupported",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "S": {
+        "documents": 20,
+        "automatic": 19,
+        "parserCeiling": 20,
+        "avoidable": {
+          "n": 1,
+          "by": {
+            "reference-validation rejection": 1
+          }
+        },
+        "expected": {
+          "n": 0,
+          "by": {}
+        },
+        "docs": [
+          {
+            "id": "S01-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S02-tg1280",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S03-tg720",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S04-low480",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S05-dark-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S06-sms-dark",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S07-sms-light",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S08-sms-dark-small",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S09-scan",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S10-rot90",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S11-rot180",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "status_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "S12-rot270",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S13-ref-L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S14-ref-I",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S15-ref-O",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "correct_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "S16-ref-0",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S17-ref-mixed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S18-failed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S19-total-only",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "S20-balance",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "B": {
+        "documents": 19,
+        "automatic": 0,
+        "parserCeiling": 0,
+        "avoidable": {
+          "n": 0,
+          "by": {}
+        },
+        "expected": {
+          "n": 19,
+          "by": {
+            "reference-validation rejection": 18,
+            "no usable reference on the receipt (by design)": 1
+          }
+        },
+        "docs": [
+          {
+            "id": "874bd14e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e4c49f2e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "5b5ed519",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ada2f70b",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e3ef244d",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "d9d9bb0a",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ead5cbd9",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "93503218",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "4878987b",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "f47827b5",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "584d7bef",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "139a2376",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "provider_unknown"
+            ],
+            "classes": []
+          },
+          {
+            "id": "864cdb63",
+            "kind": "pdf_scanned",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "0c19a427",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "373ea615",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "7be36965",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "688bd5e2",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "a2c1556b",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ce2382db",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          }
+        ]
+      }
+    },
+    "hybrid": {
+      "A": {
+        "documents": 27,
+        "automatic": 17,
+        "parserCeiling": 18,
+        "avoidable": {
+          "n": 1,
+          "by": {
+            "OCR character recognition": 1
+          }
+        },
+        "expected": {
+          "n": 9,
+          "by": {
+            "no usable reference on the receipt (by design)": 6,
+            "conflicting evidence": 3
+          }
+        },
+        "docs": [
+          {
+            "id": "R01-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R01-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-std",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R02-dense",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R03",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R04",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R05",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R06",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R07",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R08",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R09",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference"
+            ],
+            "classes": [],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "R10",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "R11",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-rot",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R12-crop",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "amount_missing"
+            ],
+            "classes": [],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "R13-24mp",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "R13-3pages",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R15",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "R16",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "R17",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "P-page2",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-page4",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "P-tworefs",
+            "kind": "pdf",
+            "outcome": "expected_fallback",
+            "reference": "n/a",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ]
+          },
+          {
+            "id": "P-twoamounts",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_conflict",
+              "status_missing"
+            ],
+            "classes": []
+          },
+          {
+            "id": "Q-I1L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "Q-provider",
+            "kind": "image",
+            "outcome": "expected_fallback",
+            "reference": "extra",
+            "reasons": [
+              "reference_conflict"
+            ],
+            "classes": [
+              "conflicting evidence"
+            ],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "Q-unsupported",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "S": {
+        "documents": 20,
+        "automatic": 19,
+        "parserCeiling": 20,
+        "avoidable": {
+          "n": 1,
+          "by": {
+            "OCR character recognition": 1
+          }
+        },
+        "expected": {
+          "n": 0,
+          "by": {}
+        },
+        "docs": [
+          {
+            "id": "S01-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S02-tg1280",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S03-tg720",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S04-low480",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "used"
+          },
+          {
+            "id": "S05-dark-app",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S06-sms-dark",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "used"
+          },
+          {
+            "id": "S07-sms-light",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S08-sms-dark-small",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S09-scan",
+            "kind": "pdf",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S10-rot90",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S11-rot180",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S12-rot270",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "used"
+          },
+          {
+            "id": "S13-ref-L",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S14-ref-I",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S15-ref-O",
+            "kind": "image",
+            "outcome": "avoidable_fallback",
+            "reference": "wrong_flagged",
+            "reasons": [
+              "reference_uncertain"
+            ],
+            "classes": [
+              "OCR character recognition"
+            ],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "S16-ref-0",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": [],
+            "secondEngine": "used"
+          },
+          {
+            "id": "S17-ref-mixed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S18-failed",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          },
+          {
+            "id": "S19-total-only",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [
+              "amount_missing"
+            ],
+            "classes": [],
+            "secondEngine": "used"
+          },
+          {
+            "id": "S20-balance",
+            "kind": "image",
+            "outcome": "automatic",
+            "reference": "correct",
+            "reasons": [],
+            "classes": []
+          }
+        ]
+      },
+      "B": {
+        "documents": 19,
+        "automatic": 0,
+        "parserCeiling": 0,
+        "avoidable": {
+          "n": 0,
+          "by": {}
+        },
+        "expected": {
+          "n": 19,
+          "by": {
+            "reference-validation rejection": 18,
+            "no usable reference on the receipt (by design)": 1
+          }
+        },
+        "docs": [
+          {
+            "id": "874bd14e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e4c49f2e",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "5b5ed519",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ada2f70b",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "e3ef244d",
+            "kind": "sms_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "d9d9bb0a",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ead5cbd9",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "93503218",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "4878987b",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "f47827b5",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "584d7bef",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "139a2376",
+            "kind": "app_screenshot",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "no_reference",
+              "provider_unknown"
+            ],
+            "classes": [],
+            "secondEngine": "ran"
+          },
+          {
+            "id": "864cdb63",
+            "kind": "pdf_scanned",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "0c19a427",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "373ea615",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "7be36965",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "688bd5e2",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "a2c1556b",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          },
+          {
+            "id": "ce2382db",
+            "kind": "pdf_text",
+            "outcome": "expected_fallback",
+            "reference": "correct_absent",
+            "reasons": [
+              "reference_unsupported_format",
+              "provider_unknown"
+            ],
+            "classes": [
+              "reference-validation rejection"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

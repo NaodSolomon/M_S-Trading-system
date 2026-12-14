@@ -1,6 +1,6 @@
 # Decision register
 
-Updated 2026-12-14 (MC-INTEGRATION-006B, after MC-INTEGRATION-006A; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
+Updated 2026-12-15 (MC-INTEGRATION-007C; earlier 2026-12-14 MC-INTEGRATION-006B, first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
 Overall go/no-go for collecting real payments: **NO-GO** (D01, D04, D05 blocked). Local synthetic development: GO (owner authorization MC-OVERNIGHT-001).
 
 ## Consolidated outstanding decisions (MC-OVERNIGHT-002, 2026-12-13)
@@ -223,3 +223,18 @@ The 005B package supersedes D24's website role and file handling.
 | D-64 | The notification listener exists in the QA build only; production gets one only after genuine notification formats are approved | DEVELOPER (from the package rule) |
 | D-65 | Unified integration = a new isolated Worker and database (8798, `state-unified`); existing databases are never merged | DEVELOPER (from the package rule) |
 
+
+## Decisions (MC-INTEGRATION-007C, 2026-12-15)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-66 | Three prices: M_S Trading 3,300 ETB; Kmoney (validated link) 3,000 ETB with 500 ETB commission; Bertemios (questionnaire) 3,150 ETB, shown as 3,300 minus a 150 discount, no commission and no report. Minor units 330000 / 300000 / 315000; commission 50000. Existing enrollments keep their frozen price | CONFIRMED (founder, 007C package) |
+| D-67 | Customer, dashboard and email names are Kmoney and Bertemios; internal ids (`influencer1`, `influencer2`, `client_ads`) stay so historical rows and reports keep working | CONFIRMED (names, founder); ids DEVELOPER |
+| D-68 | Masterclass title "2027 The Elite Circle Masterclass", defined once (`CAMPAIGN_TITLE`); company name stays M_S Trading | CONFIRMED (founder) |
+| D-69 | The official merchant details (Milkiyas Sisay; CBE 1000547542065; telebirr +251966318269) appear only in the production configuration template; local and test bots never show them | CONFIRMED (details, founder); placement DEVELOPER (package rule: no tester may pay a real account) |
+| D-70 | A device credit with no recorded receiving account counts as unknown, not merchant: only an audited statement approval whose amount equals the credit may use it | DEVELOPER (from WO-215) |
+| D-71 | OCR engine selected by trusted configuration (`OCR_ENGINE` / `--ocr-engine`), never by customers. Code default stays `tesseract` (rollback). Recommended production setting: **hybrid** (Tesseract first, PaddleOCR only when Tesseract's reference is missing, uncertain or in conflict), one processor per VPS, `compose.hybrid.yaml` limits (2g, 2 CPUs, 128 processes); measured basis in the 007C report §E and `docs/evidence/mc-integration-007c/` | PROPOSED (developer recommendation; needs genuine receipts to confirm) |
+| D-72 | PaddleOCR models PP-OCRv5_mobile_det + en_PP-OCRv5_mobile_rec (CPU, smallest available), pinned by SHA-256; EasyOCR not evaluated (deferred by the package) | DEVELOPER |
+| D-73 | Customer support is off unless `SUPPORT_TICKETS_ENABLED=true`; roles owner / finance / support / viewer enforced on every API route; support agents cannot approve payments, see analytics or export | DEVELOPER; staff ids and support wording **OPEN (owner)** |
+| D-74 | The founder About text is used exactly as supplied, the same for both languages; doubtful commercial wording is flagged for the client, not changed; the Grade 12 discount is a support referral, not an automatic discount | CONFIRMED (founder, 007C package) |
+| D-75 | No production template, signing key or Kmoney code is invented: production templates stay empty, the APK stays unsigned and the seed keeps `REPLACE_…` placeholders until the founder supplies genuine evidence, a key authorization and the real values | DEVELOPER (package rules) |

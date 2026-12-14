@@ -98,6 +98,30 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-007C (2026-12-15; local; synthetic and fictional only, no genuine receipts; laptop container, not the VPS; no physical phone, no live Telegram)
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| 7C-01 | `npm run verify` (secrets 668 files, l10n 60 messages / 22 buttons, lint, typecheck, tests, Worker build) | PASS: 372 passed, 2 skipped (opt-in), 0 failed (007B: 337) | `docs/evidence/mc-integration-007c/regression/verify-full.txt` |
+| 7C-02 | Kotlin parser tests (Android source unchanged since 007B) | PASS 18/18 | `./gradlew :parser:test` |
+| 7C-03 | Isolated smoke on `wrangler dev` (8799, fresh database, migrations 0001–0009), Bertemios claim at 315000 | PASS 31/31 | `regression/smoke-isolated-8799.txt` |
+| 7C-04 | Dashboard roles on the real runtime: owner both sections, support no analytics, finance no tickets, unknown user refused | PASS | `regression/dashboard-roles-runtime-8799.md` |
+| 7C-05 | Parser on perfect text (WO-185): A 19/27, S 20/20, B 0/19 (correct), 0 unsafe | PASS (the parser loses no acceptable reference) | `ocr-benchmark/README.md` |
+| 7C-06 | OCR benchmark, same 66 documents: automatic references 007B 27, 007C Tesseract 29, PaddleOCR 35, hybrid 36; unsafe 0 for every engine | PASS (synthetic/fictional; genuine accuracy not measured) | `ocr-benchmark/summary.json` |
+| 7C-07 | 32-fixture synthetic acceptance, Tesseract and hybrid | PASS: 15 exact / 8 safe fallback / 4 flagged / 5 rejected; **0 incorrect unflagged** (007B: 14/9/4/5/0; the intermediate page-mode bug gave 1 incorrect, fixed as MC-REC-018) | `receipt-acceptance-32/`, `receipt-acceptance-32-hybrid/` |
+| 7C-08 | 19 fictional fixtures through the isolated harness, hybrid engine, EN and AM | PASS 19/19 and 19/19 (fictional formats refused by design; amounts read) | `qa-harness/` |
+| 7C-09 | Reader in a 2 vCPU / 4 GB hardened container: Tesseract 12/20 at 266 MiB; hybrid 19/20 at 726 MiB; PaddleOCR 19/20 at 795 MiB; no OOM | PASS after fixing MC-OCR-001 (oneDNN made PaddleOCR fail 0/20) | `container/README.md` |
+| 7C-10 | Hybrid processor in the paddle image: `/health` and `/ready` 200, container `healthy`, non-root | PASS (local Worker through a relay) | `container/README.md` |
+| 7C-11 | Two readers in one 2 vCPU container | FAIL as a configuration (no throughput gain, hit the 64-process limit, 1 receipt fell back): run one processor | `container/results.json` |
+| 7C-12 | Three-tier pricing and WO-213 mixed campaign: 945,000 collected, 50,000 commission, 895,000 company share; Bertemios no commission; dashboard = email | PASS (automated) | `tests/e2e/commission.test.ts`, `attribution.test.ts` |
+| 7C-13 | Credit with no recorded receiving account cannot be approved (MC-PAY-004) | PASS (automated) | `financial-integrity.test.ts` |
+| 7C-14 | Customer support: tickets, replies in the customer's language, notes never sent, idempotent replies, retries, roles on every route, off by default | PASS (automated, mock Telegram) | `tests/e2e/support.test.ts` |
+| 7C-15 | About text exactly as supplied, same in both languages, one message within the 4,096-unit Telegram limit | PASS (automated) | `tests/unit/about-content.test.ts` |
+| 7C-16 | Genuine CBE / telebirr receipts (set C), genuine SMS and notification formats | BLOCKED (none supplied) | MC-REC-003, MC-AND-005 |
+| 7C-17 | Production APK signing | BLOCKED (no authorization to create a client key; 007B unsigned candidate unchanged) | MC-AND-006 |
+| 7C-18 | Real VPS measurement | NOT RUN (no access; specification unverified) | `docs/runbooks/ovhcloud-vps-deployment.md` |
+| 7C-19 | Founder checklist G-01..G-18 (Telegram test accounts, phone, dashboard) | NOT RUN (founder) | `docs/runbooks/founder-acceptance-007c.md` |
+
 ## MC-INTEGRATION-007B (2026-12-14; local, synthetic and fictional; emulator; no physical phone, no live Telegram)
 
 | ID | Check | Result | Evidence |

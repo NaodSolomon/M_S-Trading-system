@@ -342,7 +342,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
    * PaddleOCR could fix: no reference (and no labelled reference in an unsupported format, which a better reading
    * cannot change), an uncertain reference, a conflict, or no amount. The PaddleOCR reading replaces Tesseract's only
    * if its own reference passes its own check, or if it has more fields where Tesseract had no reference. Never both
-   * engines on every receipt (007C benchmark: PaddleOCR ran on 14 of 66 synthetic receipts, about one in five).
+   * engines on every receipt (007C benchmark: whole-page PaddleOCR on 14 of 66 synthetic receipts; checkReference adds crop-only re-reads).
    */
   async function readCanvas(src, t, job, diag) {
     let t0 = Date.now();
