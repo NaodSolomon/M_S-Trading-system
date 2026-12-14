@@ -53,6 +53,7 @@ export const commands: Record<string, Command> = {
       '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: Influencer 1 needs their link',
       '/resend_report <reportId> <reason>: re-queue a daily influencer email',
       '/dashboard: client dashboard sign-in link',
+      '/affiliate_links: the Influencer 1 link to share, built from the active affiliate code',
       '/health  /report  /retry <outboxId>  /export',
     ].join('\n');
   },
@@ -153,6 +154,19 @@ export const commands: Record<string, Command> = {
       `Invited ${await one(`SELECT count(DISTINCT entitlement_id) n FROM invites WHERE invite_link IS NOT NULL`)}, joined ${await one(`SELECT count(*) n FROM joins`)}`,
       `Outbox failed/ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status IN ('failed', 'ambiguous')`)}`,
       `Payment flow: ${cfg.paymentFlow ? 'ON' : 'OFF (policy gate D01)'}; auto-match CBE ${cfg.autoMatchEnv.cbe ? 'env-on' : 'OFF'}, Telebirr ${cfg.autoMatchEnv.telebirr ? 'env-on' : 'OFF'}, runtime ${(await getSetting(db, 'auto_match')) ?? 'on'}`,
+    ].join('\n');
+  },
+
+  // WO-167: links come from the database code and the configured bot, so a shared link can never carry a stale code.
+  async affiliate_links(env) {
+    const bot = env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '');
+    const rows = await env.DB.prepare(
+      `SELECT a.code, a.display_name, c.name campaign FROM affiliates a JOIN campaigns c ON c.id = a.campaign_id WHERE a.active = 1 AND c.status = 'active' ORDER BY a.code`,
+    ).all<{ code: string; display_name: string; campaign: string }>();
+    if (!rows.results.length) return 'No active affiliate in an active campaign.';
+    return [
+      ...rows.results.map((a) => `${a.display_name} (${a.campaign}): ${bot ? `https://t.me/${bot}?start=ref_${a.code}` : `TELEGRAM_BOT_USERNAME not set; start payload ref_${a.code}`}`),
+      'Customers who open this link are attributed to the affiliate and see the influencer fee; nobody else does.',
     ].join('\n');
   },
 

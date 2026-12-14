@@ -130,14 +130,26 @@ describe('admin security', () => {
     expect(count('audit_log')).toBe(before);
   });
 
+  it('WO-167: /affiliate_links builds the link from the active code in the database; that exact link attributes Influencer 1', async () => {
+    env.TELEGRAM_BOT_USERNAME = '@ms_test_bot';
+    await command(env, ADMIN, '/affiliate_links');
+    const link = /https:\/\/t\.me\/ms_test_bot\?start=(ref_[A-Za-z0-9_-]+)/.exec(lastReply(ADMIN));
+    expect(link?.[1]).toBe('ref_CREATOR'); // the seeded (synthetic) active code; production uses the founder's code
+    await command(env, USER, `/start ${link![1]}`);
+    expect(q(`SELECT attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
+    db.raw.prepare(`UPDATE affiliates SET active = 0`).run();
+    await command(env, ADMIN, '/affiliate_links');
+    expect(lastReply(ADMIN)).toBe('No active affiliate in an active campaign.'); // an inactive code is never offered
+  });
+
   it('non-admins cannot use the new admin commands and leak nothing', async () => {
     const eid = await paidEnrollment();
-    for (const cmd of ['/participant ' + USER, `/enrollment ${eid}`, `/revoke_access ${eid} trying to escalate`, '/health']) {
+    for (const cmd of ['/participant ' + USER, `/enrollment ${eid}`, `/revoke_access ${eid} trying to escalate`, '/health', '/affiliate_links']) {
       await command(env, OTHER, cmd);
       expect(lastReply(OTHER)).toMatch(/^Sorry, I did not understand that/);
       expect(lastReply(OTHER)).not.toContain(USER);
     }
-    expect(count(`audit_log WHERE action = 'admin_denied'`)).toBe(4);
+    expect(count(`audit_log WHERE action = 'admin_denied'`)).toBe(5);
     expect(q(`SELECT status FROM entitlements`)).toEqual({ status: 'active' });
   });
 
