@@ -148,7 +148,7 @@ export const RECEIPT_TEXT_MAX = 20_000;
 
 // A fee/total/balance label always beats "amount" ("Total amount debited", "Service charge amount").
 const NOT_PRINCIPAL = /total|debit|charge|fee|\bvat\b|tax|lev(?:y|ies)|disaster|risk|recovery|ba[l1I]ance|commission|stamp|discount|penalty|cash\s*back/i;
-const PRINCIPAL = /a(?:m|rn)[o0]unt|you\s*(?:have\s*)?(?:paid|sent|transferred)/i; // OCR: "arnount", "am0unt"
+const PRINCIPAL = /a(?:m|rn)[o0]unt|principal|you\s*(?:have\s*)?(?:paid|sent|transferred)/i; // OCR: "arnount", "am0unt"; "Principal" (MC-INTEGRATION-006C)
 const CURRENCY_WORD = /ETB|Birr|Br\b/gi;
 const CURRENCY_BEFORE = /(?:ETB|Birr|Br\.?)\s*[:.]?\s*$/i;
 const CURRENCY_AFTER = /^\s*(?:ETB|Birr|Br\b)/i;
@@ -191,7 +191,7 @@ const fixOcrDigits = (s: string) => s.replace(/(?<=\d[.,]?)[Oo]+|[Oo]+(?=[.,]?\d
 
 /**
  * Principal (transferred/paid) amount. A number counts only with a principal label ("Transferred amount",
- * "Payment amount", "Amount", "You have paid") or, failing any and only on fee-free text, an adjacent ETB/Birr
+ * "Payment amount", "Amount", "Principal", "You have paid") or, failing any and only on fee-free text, an adjacent ETB/Birr
  * marker; fee, VAT, levy, total and balance labels never count. Labels may sit on the line above.
  * Disagreeing candidates → none.
  */

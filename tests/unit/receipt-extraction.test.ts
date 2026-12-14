@@ -52,6 +52,13 @@ describe('receipt extraction: synthetic full receipts', () => {
     expect(extractReceiptHints('Amount 100.00 ETB\nTransferred amount 200.00 ETB').amountMinor).toBeUndefined();
   });
 
+  it('"Principal" is a principal label; fee, VAT and total-debit lines beside it still never count (006C)', () => {
+    const text = 'Principal 3,000.00 ETB\nService fee 1.00 ETB\nVAT 0.15 ETB\nLevy 0.05 ETB\nTotal debit 3,001.20 ETB';
+    expect(extractReceiptHints(text).amountMinor).toBe(300000);
+    expect(extractReceiptHints('Settled principal 3,298.80 ETB\nTotal debit 3,300.00 ETB').amountMinor).toBe(329880);
+    expect(extractReceiptHints('Total debit 3,001.20 ETB\nService fee 1.00 ETB').amountMinor).toBeUndefined();
+  });
+
   it('takes the principal value from a line that OCR merged with a fee column', () => {
     expect(extractReceiptHints('Transferred amount 100.00 ETB Total amount debited 100.61 ETB').amountMinor).toBe(10000);
   });

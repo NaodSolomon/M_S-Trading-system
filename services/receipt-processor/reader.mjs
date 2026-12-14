@@ -102,6 +102,11 @@ const found = (f) => !!(f.reference && f.amountMinor);
 // Tesseract page segmentation: 3 = automatic page layout (default), 8 = one word. Whitelist only for the word pass.
 const PAGE_PARAMS = { tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' };
 const WORD_PARAMS = { tessedit_pageseg_mode: '8', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' };
+// MC-REC-006: automatic layout (3) reads a two-column label/value screen as two blocks, all labels then all values,
+// so no value keeps its label. Single-column mode (4) keeps each row together; used when the first pass is incomplete.
+const ROW_PARAMS = { tessedit_pageseg_mode: '4' };
+/** The reading with more fields; the first one on a tie. */
+const better = (a, b) => (Object.keys(b.fields).length > Object.keys(a.fields).length ? b : a);
 
 /**
  * One reader per processor: a single reused tesseract worker (loading it costs ~0.4 s and ~80 MB).
@@ -185,6 +190,10 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     t0 = Date.now();
     let page = await ocr(c, job);
     let fields = combine(page.text, qr);
+    if (!found(fields)) {
+      const r = await ocr(c, job, ROW_PARAMS);
+      ({ fields, page } = better({ fields, page }, { fields: combine(r.text, qr), page: r }));
+    }
     // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout).
     for (const deg of [90, 270, 180]) {
       if (found(fields)) break;
@@ -242,6 +251,13 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
       }
       t.render = Date.now() - t0;
       let fields = combine(hasText ? text : ocrText, qr);
+      if (!hasText && !found(fields)) {
+        const rows = [];
+        for (const pg of ocrPages) rows.push(await ocr(pg.canvas, job, ROW_PARAMS));
+        const r = better({ fields, pages: ocrPages }, { fields: combine(rows.map((x) => x.text).join('\n'), qr), pages: rows });
+        fields = r.fields;
+        ocrPages.splice(0, ocrPages.length, ...r.pages);
+      }
       // Scanned PDF: re-check an OCR-only reference on the page it was read from. A text layer is exact.
       const page = ocrPages.find((pg) => pg.words.some((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === fields.reference)) ?? ocrPages[0];
       if (page) fields = await checkReference(fields, page, job);
