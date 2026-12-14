@@ -24,6 +24,8 @@ local.properties
 !.dev.vars.example
 !.dev.vars.live.example
 private-evidence/
+# Restricted QA datasets and their reports (MC-INTEGRATION-006C): never committed.
+private-qa/
 *.log
 .DS_Store
 Thumbs.db
