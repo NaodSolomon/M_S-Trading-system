@@ -114,7 +114,7 @@ describe('language selection and persistence (WO-065/066)', () => {
     await command(env, U, '/help');
     await tap(env, U, BUTTONS.language.am);
     await tap(env, U, 'English');
-    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'fee', { fee: '3,000' })}`);
+    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' })}`);
   });
 
   it('invalid, expired, foreign and group language presses change nothing', async () => {
@@ -167,7 +167,7 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
       expect(lastReply(u)).not.toMatch(/ETB|ብር|3,[03]00|discount|ቅናሽ/i);
     }
     await tap(env, '7800000011', I2);
-    expect(lastReply('7800000011')).toBe(t('en', 'fee', { fee: '3,000' }));
+    expect(lastReply('7800000011')).toBe(t('en', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' })); // 007C WO-210
     await tap(env, '7800000012', 'M_S Trading');
     expect(lastReply('7800000012')).toBe(t('am', 'fee', { fee: '3,300' }));
     expect(lastReply('7800000012')).not.toMatch(/3,000/);
@@ -234,7 +234,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     // The claim is for the receiving account and the fee; what the receipt printed is kept beside it. The payer digits
     // on the receipt are evidence only: possession of a receipt is not ownership, so payer_hint stays empty.
     expect(claimRow()).toEqual({
-      provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 300000, payer_hint: null, status: 'pending', entry_method: 'receipt',
+      provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 315000, payer_hint: null, status: 'pending', entry_method: 'receipt',
       receipt_reference: 'FT26SYN0001A', receipt_amount_minor: 300000, receipt_payer_suffix: '1234', receipt_provider: 'cbe', receipt_flags: null,
       declared_amount_minor: null, edited_fields: null,
     });
@@ -293,7 +293,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(labels(U)).toEqual(['Cancel']);
     await say(U, 'tx 9k2m 4p7q'); // not an FT reference: other senders have other formats
     expect(lastReply(U)).toBe(t('en', 'claim_received'));
-    expect(claimRow()).toMatchObject({ reference: 'TX9K2M4P7Q', amount_minor: 300000, entry_method: 'manual', receipt_reference: null, payer_hint: null, declared_amount_minor: null });
+    expect(claimRow()).toMatchObject({ reference: 'TX9K2M4P7Q', amount_minor: 315000, entry_method: 'manual', receipt_reference: null, payer_hint: null, declared_amount_minor: null });
     const texts = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U).map((c) => String(c.params.text));
     expect(texts.join('\n')).not.toMatch(/last four digits|amount shown|Is this correct|Edit Details|Confirm/i);
   }, 30_000);
@@ -310,7 +310,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await tap(env, U, 'Enter Reference Manually');
     expect(lastReply(U)).toBe(t('en', 'enter_reference'));
     await say(U, 'FT26MANUAL01');
-    expect(q('SELECT reference_norm AS reference, amount_minor, entry_method FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 300000, entry_method: 'manual' });
+    expect(q('SELECT reference_norm AS reference, amount_minor, entry_method FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 315000, entry_method: 'manual' });
 
     // Typed straight after the EN-20 reply, the read values stay with the claim (flagged).
     const V = '7800000021';
@@ -446,7 +446,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await command(env, U, '/language');
     await tap(env, U, 'English');
     expect(q('SELECT id, reference_norm, amount_minor, status FROM payment_claims')).toEqual(claim);
-    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 300000 });
+    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 315000 });
     // Rejection notice is rendered at delivery, in the language saved at that moment.
     await command(env, ADMIN, `/reject ${claim.id} synthetic test`);
     await command(env, U, '/language');
@@ -479,7 +479,7 @@ describe('processor routes, privacy and website retirement (WO-070/072/077)', ()
     await sendFile(U, await receiptImage({ provider: 'cbe' }));
     await processNext();
     const stored = JSON.parse(q<{ result: string }>('SELECT result FROM receipt_jobs').result);
-    expect(Object.keys(stored).every((k) => ['provider', 'reference', 'amountMinor', 'payerSuffix', 'receiverSuffix', 'status', 'occurredAt', 'qrReference', 'conflict'].includes(k))).toBe(true);
+    expect(Object.keys(stored).every((k) => ['provider', 'reference', 'amountMinor', 'payerSuffix', 'receiverSuffix', 'status', 'occurredAt', 'qrReference', 'conflict', 'uncertain', 'feeMinor', 'totalMinor', 'direction', 'reasons'].includes(k))).toBe(true);
     const cols = db.raw.prepare(`SELECT name, type FROM pragma_table_info('receipt_jobs')`).all() as { name: string; type: string }[];
     expect(cols.some((c) => /BLOB/i.test(c.type))).toBe(false);
     clock.now = () => T0 + 8 * 86400_000;

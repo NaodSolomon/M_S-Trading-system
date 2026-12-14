@@ -1,11 +1,13 @@
-// Client analytics dashboard (WO-044/045/046/050). Read-only. Every route below requires a session
-// (requireViewer); write actions (corrections, resends) exist only as audited admin bot commands.
+// Client analytics dashboard (WO-044/045/046/050). Analytics are read-only: every analytics route needs a session whose
+// role may see analytics; payment write actions exist only as audited admin bot commands. The only dashboard writes are
+// customer-support tickets (support/routes.ts, 007C), which never touch payments.
 import type { Context, Hono } from 'hono';
 import { CATEGORIES, csvCell, resolveRange, type Category, type RangeKey } from '@mc/domain';
-import { audit, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, type Env } from '../core.ts';
+import { audit, can, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, roleOf, type Env } from '../core.ts';
 import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
-import { mountDashboardAuth, requireViewer, sessionViewer } from './auth.ts';
+import { mountDashboardAuth, requirePerm, requireViewer, sessionViewer } from './auth.ts';
+import { mountSupport } from '../support/routes.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -70,7 +72,14 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     return c.html(DASHBOARD_PAGE);
   });
 
-  app.get('/dashboard/api/analytics', requireViewer, async (c) => {
+  // What this session may open; the page hides the rest, and every route checks again.
+  app.get('/dashboard/api/me', requireViewer, async (c) => {
+    const me = (await sessionViewer(c))!;
+    return c.json({ role: roleOf(c.env, me), analytics: can(c.env, me, 'analytics'), support: config(c.env).supportTickets && can(c.env, me, 'support') });
+  });
+  mountSupport(app);
+
+  app.get('/dashboard/api/analytics', requirePerm('analytics'), async (c) => {
     const q = await query(c);
     if ('error' in q) return c.json({ error: q.error }, 400);
     const ds = (await loadDataset(c.env.DB))!;
@@ -78,7 +87,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     return c.json({ campaign: { name: q.camp.name, directPriceMinor: q.camp.direct_price_minor, referralPriceMinor: q.camp.referral_price_minor }, labels: categoryLabels(c.env), ...result });
   });
 
-  app.get('/dashboard/api/operations', requireViewer, async (c) => {
+  app.get('/dashboard/api/operations', requirePerm('analytics'), async (c) => {
     const db = c.env.DB;
     const now = clock.now();
     const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
@@ -121,7 +130,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     });
   });
 
-  app.get('/dashboard/api/reports', requireViewer, async (c) => {
+  app.get('/dashboard/api/reports', requirePerm('analytics'), async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT id, influencer, period_start, period_end, status, transport, attempts, next_attempt_at, delivered_at, last_error, resend_count, generated_at, json_extract(snapshot, '$.influencerName') AS influencer_name, json_extract(snapshot, '$.periodStartDate') AS report_date
        FROM influencer_reports ORDER BY period_start DESC LIMIT 60`,
@@ -129,7 +138,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     return c.json({ reports: rows.results });
   });
 
-  app.get('/dashboard/api/reports/:id/preview', requireViewer, async (c) => {
+  app.get('/dashboard/api/reports/:id/preview', requirePerm('analytics'), async (c) => {
     const row = await c.env.DB.prepare('SELECT snapshot FROM influencer_reports WHERE id = ?').bind(c.req.param('id')).first<{ snapshot: string }>();
     if (!row) return c.json({ error: 'not_found' }, 404);
     const email = renderReportEmail(JSON.parse(row.snapshot) as ReportSnapshot);
@@ -137,7 +146,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     return c.html(email.html);
   });
 
-  app.get('/dashboard/api/export.csv', requireViewer, async (c) => {
+  app.get('/dashboard/api/export.csv', requirePerm('analytics'), async (c) => {
     const q = await query(c);
     if ('error' in q) return c.json({ error: q.error }, 400);
     const a = computeAnalytics((await loadDataset(c.env.DB))!, q.range, q.filters, clock.now());

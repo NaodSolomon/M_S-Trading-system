@@ -45,16 +45,21 @@ describe('Flow B questionnaire', () => {
   });
 
   it.each([
-    ['Creator Two (SYNTHETIC)', 'influencer2', 300000],
+    ['Creator Two (SYNTHETIC)', 'influencer2', 315000],
     ['M_S Trading', 'client_ads', 330000],
   ])('%s -> %s, price %i decided server-side', async (label, source, price) => {
     await answer(U, label);
     expect(lastCallback()).toBe('Thank you!');
-    expect(lastReply(U)).toBe(`Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`);
+    // 007C WO-210: the Bertemios (Influencer 2) answer shows standard fee, discount and fee; M_S Trading only the fee.
+    expect(lastReply(U)).toBe(
+      source === 'influencer2'
+        ? 'Original enrollment fee: 3,300 ETB\nYour discount: 150 ETB\nYour enrollment fee: <b>3,150 ETB</b>'
+        : `Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`,
+    );
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);
-    expect(e.json).toMatchObject({ priceMinor: price, discounted: price === 300000, pricingBasis: source });
+    expect(e.json).toMatchObject({ priceMinor: price, discounted: source === 'influencer2', pricingBasis: source });
   });
 
   it('removed answers are refused everywhere: old button codes, website values and the database', async () => {
@@ -119,12 +124,11 @@ describe('Flow B questionnaire', () => {
   });
 
   it('customer commands /masterclass /payment /access exist and never invent course facts', async () => {
+    // 007C WO-218: only the founder's About text (docs/content/masterclass-about.txt), never a configured or invented one.
+    ({ env, db } = makeEnv({ COURSE_DESCRIPTION: 'Retired variable (SYNTHETIC).' }));
     await command(env, U, '/masterclass');
-    expect(lastReply(U)).toBe('<b>Trading Masterclass (SYNTHETIC)</b>\n\nCourse details will be shared by M_S Trading.');
-    expect(lastReply(U)).not.toMatch(/guarantee|profit|curriculum|instructor/i);
-    ({ env, db } = makeEnv({ COURSE_DESCRIPTION: 'Owner-approved text (SYNTHETIC).' }));
-    await command(env, U, '/masterclass');
-    expect(lastReply(U)).toContain('Owner-approved text (SYNTHETIC).');
+    expect(lastReply(U)).toMatch(/^<b>✨2027 The Elite Circle Masterclass<\/b>\n\n⭐️ HELLO EVERYONE !/);
+    expect(lastReply(U)).not.toContain('Retired variable');
     await command(env, U, '/payment');
     expect(lastReply(U)).toBe('You have not registered yet.');
     await command(env, U, '/access');
@@ -176,7 +180,7 @@ describe('Flow A and first touch', () => {
     expect(r.json).toMatchObject({ error: 'source_required', question: 'How did you hear about our Trading Masterclass?' });
     expect((r.json.choices as { label: string }[]).map((c) => c.label)).toContain('Creator Two (SYNTHETIC)');
     const ok = await call(env, 'POST', '/api/enroll', { telegram: login, source: 'influencer2' });
-    expect(ok.json).toMatchObject({ priceMinor: 300000, pricingBasis: 'influencer2' });
+    expect(ok.json).toMatchObject({ priceMinor: 315000, pricingBasis: 'influencer2' });
   });
 
   it('price cannot be chosen or tampered with', async () => {
@@ -215,7 +219,7 @@ describe('attribution correction', () => {
     }
     expect(() => db.raw.exec(`UPDATE participants SET acquisition_source = 'influencer1', attribution_method = 'admin_correction'`)).toThrow(/not active/);
     await command(env, ADMIN, `/correct_source ${U} influencer2 customer chose the wrong button, confirmed by phone`);
-    expect(lastReply(ADMIN)).toMatch(/The enrollment price stays 3300 ETB; the corrected source would price it at 3000 ETB/);
+    expect(lastReply(ADMIN)).toMatch(/The enrollment price stays 3300 ETB; the corrected source would price it at 3150 ETB/);
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: 'influencer2', attribution_method: 'admin_correction' });
     expect(q(`SELECT price_minor FROM enrollments`)).toEqual({ price_minor: 330000 });
     expect(q(`SELECT old_source, new_source, price_effect, actor FROM attribution_corrections`)).toEqual({ old_source: 'client_ads', new_source: 'influencer2', price_effect: 'price_kept_differs', actor: `admin:${ADMIN}` });

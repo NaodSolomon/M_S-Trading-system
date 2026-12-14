@@ -19,8 +19,8 @@ export interface Env {
   PAYMENT_WINDOW_HOURS?: string;
   PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
-  COURSE_DESCRIPTION?: string; // owner-approved course text (English); unset -> generic line (never invented)
-  COURSE_DESCRIPTION_AM?: string; // Amharic version; unset -> the English text is shown to Amharic users
+  COURSE_DESCRIPTION?: string; // retired in 007C: the About text is docs/content/masterclass-about.txt (telegram/about.ts)
+  COURSE_DESCRIPTION_AM?: string; // retired in 007C (see above)
   PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text (English); unset -> generic wording
   PAYMENT_INSTRUCTIONS_AM?: string; // Amharic version; unset -> the English text
   // Native Telegram receipts (WO-071/072): shared secret of the local receipt processor (32+ chars). Unset ->
@@ -28,6 +28,8 @@ export interface Env {
   RECEIPT_PROCESSOR_TOKEN?: string;
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
+  SUPPORT_TICKETS_ENABLED?: string; // 'true': two-way support tickets (007C WO-220..225); otherwise the contact line only
+  DASHBOARD_ROLES?: string; // 'tgid:role,...' with role owner | finance | support | viewer (007C WO-223)
   INFLUENCER_2_NAME?: string;
   DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer2 (+ legacy_influencer1_self, D22)
   // Daily Influencer 1 report (WO-047..049)
@@ -45,6 +47,13 @@ export interface Env {
 
 const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
+// Dashboard staff roles (007C WO-223). Admins are owners and DASHBOARD_VIEWER_IDS are viewers unless DASHBOARD_ROLES
+// says otherwise. Roles govern the dashboard only: bot admin commands (approvals) still need ADMIN_TELEGRAM_IDS.
+export const DASHBOARD_ROLE_NAMES = ['owner', 'finance', 'support', 'viewer'] as const;
+export type DashboardRole = (typeof DASHBOARD_ROLE_NAMES)[number];
+const PERMS = { analytics: ['owner', 'finance', 'viewer'], support: ['owner', 'support'] } as const satisfies Record<string, readonly DashboardRole[]>;
+export type DashboardPerm = keyof typeof PERMS;
+
 export function config(env: Env) {
   const production = env.ENVIRONMENT === 'production';
   // SEC-05: synthetic payments only where the environment says it is local or test; unset or misspelled refuses them.
@@ -61,15 +70,36 @@ export function config(env: Env) {
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
     viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
+    dashboardRoles: Object.fromEntries(
+      list(env.DASHBOARD_ROLES)
+        .map((e) => e.split(':').map((s) => s.trim()))
+        .filter(([id, role]) => /^[1-9][0-9]*$/.test(id ?? '') && (DASHBOARD_ROLE_NAMES as readonly string[]).includes(role ?? '')),
+    ) as Record<string, DashboardRole>,
     discountCategories: env.DISCOUNT_CATEGORIES === undefined ? DEFAULT_DISCOUNT_CATEGORIES : (list(env.DISCOUNT_CATEGORIES).filter((c) => (CATEGORIES as readonly string[]).includes(c)) as Category[]),
-    influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Influencer 1', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Influencer 2' },
+    // Founder-approved commercial names (007C WO-209); stable internal ids stay influencer1/influencer2.
+    influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Kmoney', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Bertemios' },
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
+    supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : ('disabled' as const),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
     // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
     liveTest: env.TELEGRAM_MODE === 'live' && !production,
   };
+}
+
+export function roleOf(env: Env, tgId: string): DashboardRole | null {
+  const cfg = config(env);
+  return cfg.dashboardRoles[tgId] ?? (cfg.admins.includes(tgId) ? 'owner' : cfg.viewers.includes(tgId) ? 'viewer' : null);
+}
+export function can(env: Env, tgId: string, perm: DashboardPerm) {
+  const role = roleOf(env, tgId);
+  return !!role && (PERMS[perm] as readonly string[]).includes(role);
+}
+/** Telegram ids that may handle support tickets (assignment choices). */
+export function supportStaff(env: Env) {
+  const cfg = config(env);
+  return [...new Set([...cfg.admins, ...Object.keys(cfg.dashboardRoles)])].filter((id) => can(env, id, 'support'));
 }
 
 /** Test seam: override in tests to control time. */
@@ -143,13 +173,9 @@ export function missingConfig(env: Env): string[] {
   if (!cfg.chatId) out.push('MASTERCLASS_CHAT_ID');
   if (!env.SUPPORT_CONTACT) out.push('SUPPORT_CONTACT');
   if (!env.PUBLIC_BASE_URL) out.push('PUBLIC_BASE_URL (dashboard address)');
-  if (!env.COURSE_DESCRIPTION) out.push('COURSE_DESCRIPTION');
-  if (!env.COURSE_DESCRIPTION_AM) out.push('COURSE_DESCRIPTION_AM');
   if (!env.PAYMENT_INSTRUCTIONS) out.push('PAYMENT_INSTRUCTIONS');
   if (!env.PAYMENT_INSTRUCTIONS_AM) out.push('PAYMENT_INSTRUCTIONS_AM');
   if (!cfg.receiptToken) out.push('RECEIPT_PROCESSOR_TOKEN (32+ characters)');
-  if (!env.INFLUENCER_1_NAME) out.push('INFLUENCER_1_NAME');
-  if (!env.INFLUENCER_2_NAME) out.push('INFLUENCER_2_NAME');
   if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');
   if (!cfg.viewers.length) out.push('DASHBOARD_VIEWER_IDS');
   if (!env.ENVIRONMENT) out.push('ENVIRONMENT (unset: synthetic payments are refused)');
@@ -176,6 +202,7 @@ export interface Campaign {
   currency: string;
   direct_price_minor: number;
   referral_price_minor: number;
+  influencer2_price_minor: number | null;
   status: 'active' | 'paused' | 'closed';
   opens_at: string;
   closes_at: string;

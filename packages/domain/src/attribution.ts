@@ -27,9 +27,22 @@ export function categoryOf(source: string | null | undefined, method: string | n
   return 'legacy';
 }
 
-/** Only the two campaign prices exist, so discounts cannot stack. The client never supplies an amount. */
-export function priceForCategory(c: { direct_price_minor: number; referral_price_minor: number }, category: Category, discountCategories: readonly Category[]) {
-  return discountCategories.includes(category) ? c.referral_price_minor : c.direct_price_minor;
+/** Canonical masterclass title (WO-217, founder decision 007C). The company name stays M_S Trading. */
+export const CAMPAIGN_TITLE = '2027 The Elite Circle Masterclass';
+
+export interface CampaignPrices {
+  direct_price_minor: number; // M_S Trading and every non-discount category: 330000
+  referral_price_minor: number; // Influencer 1 (Kmoney) validated affiliate link: 300000
+  influencer2_price_minor?: number | null; // Influencer 2 (Bertemios) questionnaire: 315000 (migration 0008); null = referral price (pre-0008 rule)
+}
+
+/**
+ * Three-tier pricing (WO-208): exactly one campaign price per category, so discounts cannot stack. The client never
+ * supplies an amount, and the price is frozen on the enrollment when it is created (history is never repriced).
+ */
+export function priceForCategory(c: CampaignPrices, category: Category, discountCategories: readonly Category[]) {
+  if (!discountCategories.includes(category)) return c.direct_price_minor;
+  return category === 'influencer2' && c.influencer2_price_minor ? c.influencer2_price_minor : c.referral_price_minor;
 }
 
 /** Integer percentage with one decimal, or null when the denominator is zero (never NaN/Infinity). */

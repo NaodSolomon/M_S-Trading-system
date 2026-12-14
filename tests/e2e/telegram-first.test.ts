@@ -1,5 +1,5 @@
 // WO-056/057: Telegram-first enrollment. The whole customer journey happens in the bot (no website call), for the
-// three active sources: Influencer 1 link (3,000 ETB), Influencer 2 answer (3,000 ETB), M_S Trading answer
+// three active sources: Influencer 1 link (3,000 ETB), Influencer 2 answer (3,150 ETB since 007C), M_S Trading answer
 // (3,300 ETB). Mock Telegram transport, synthetic device and synthetic references.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, clock, command, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
@@ -24,9 +24,9 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
     expect(lastReply(user)).not.toMatch(/ETB/); // no price before the source is known
     await tap(env, user, how.answer);
   }
-  expect(lastReply(user)).toMatch(/Your enrollment fee is <b>3,[03]00 ETB<\/b>\./);
+  expect(lastReply(user)).toMatch(/Your enrollment fee is <b>3,[03]00 ETB<\/b>\.|Your discount: 150 ETB\nYour enrollment fee: <b>3,150 ETB<\/b>/);
   await tap(env, user, 'Register Now');
-  expect(lastReply(user)).toMatch(/^Your registration has been completed\.[\s\S]*Enrollment fee: <b>3,[03]00 ETB<\/b>/);
+  expect(lastReply(user)).toMatch(/^Your registration has been completed\.[\s\S]*Enrollment fee: <b>3,[0-3][05]0 ETB<\/b>/);
   await tap(env, user, 'Submit Receipt');
   expect(lastButtons(user).map(([l]) => l)).toEqual(['CBE', 'telebirr', 'Cancel']);
   await tap(env, user, provider);
@@ -48,7 +48,7 @@ describe('Telegram-first customer journey (no website)', () => {
     const b = await telegramJourney(B, { answer: 'Creator Two (SYNTHETIC)' }, 'telebirr', 'TBTGFIRSTB1');
     const c = await telegramJourney(C, { answer: 'M_S Trading' }, 'CBE', 'FT26TGFIRSTC');
     // The amount is the server-side price; the customer never typed one.
-    expect([a.amount_minor, b.amount_minor, c.amount_minor]).toEqual([300000, 300000, 330000]);
+    expect([a.amount_minor, b.amount_minor, c.amount_minor]).toEqual([300000, 315000, 330000]);
     expect([a.payer_hint, b.payer_hint, c.payer_hint]).toEqual([null, null, null]); // payer ownership is a reviewer check
     const basis = (u: string) => q<{ pricing_basis: string }>(`SELECT e.pricing_basis FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u).pricing_basis;
     expect([basis(A), basis(B), basis(C)]).toEqual(['influencer1_link', 'influencer2', 'client_ads']);
@@ -58,7 +58,7 @@ describe('Telegram-first customer journey (no website)', () => {
     clock.now = () => T0 + 300_000;
     await sendEvents(env, device, [
       creditEvent({ provider: 'cbe', reference: 'FT26TGFIRSTA', amountMinor: 300000, accountRef: '1234' }),
-      creditEvent({ provider: 'telebirr', reference: 'TBTGFIRSTB1', amountMinor: 300000, accountRef: '5678', templateId: 'synthetic-telebirr-v1' }),
+      creditEvent({ provider: 'telebirr', reference: 'TBTGFIRSTB1', amountMinor: 315000, accountRef: '5678', templateId: 'synthetic-telebirr-v1' }),
       creditEvent({ provider: 'cbe', reference: 'FT26TGFIRSTC', amountMinor: 330000, accountRef: '1234' }),
     ]);
     expect(n(`payment_claims WHERE status = 'review'`)).toBe(3);
@@ -84,9 +84,9 @@ describe('Telegram-first customer journey (no website)', () => {
     const an = computeAnalytics((await loadDataset(env.DB))!, resolveRange('today', clock.now(), { opens_at: '2026-12-10T21:00:00.000Z' })!, {}, clock.now());
     const by = Object.fromEntries(an.byCategory.map((r) => [r.category, r]));
     expect(by.influencer1_link).toMatchObject({ users: 1, paymentSubmitted: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
-    expect(by.influencer2).toMatchObject({ users: 2, paymentSubmitted: 2, verified: 1, admitted: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 }); // D's reused reference is not verified
+    expect(by.influencer2).toMatchObject({ users: 2, paymentSubmitted: 2, verified: 1, admitted: 1, verifiedRevenueMinor: 315000, discountMinor: 15000 }); // D's reused reference is not verified
     expect(by.client_ads).toMatchObject({ users: 1, paymentSubmitted: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 330000, discountMinor: 0 });
-    expect(an.activity).toMatchObject({ verifiedRevenueMinor: 930000, discountMinor: 60000, registrationCompleted: 4, claimsSubmitted: 4 });
+    expect(an.activity).toMatchObject({ verifiedRevenueMinor: 945000, discountMinor: 45000, registrationCompleted: 4, claimsSubmitted: 4 });
     // Typed references need no download, and no website endpoint was needed.
     expect(mockTelegram.calls.some((x) => x.method === 'getFile')).toBe(false);
   });

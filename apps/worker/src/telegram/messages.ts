@@ -6,6 +6,8 @@
 // so a future developer-proposed string is visibly marked until the owner approves it. Admin messages stay English and
 // live with the admin commands. Templates use Telegram HTML: only <b> and <code>; every variable is HTML-escaped.
 
+import { CAMPAIGN_TITLE } from '@mc/domain';
+
 export const LANGS = ['en', 'am'] as const;
 export type Lang = (typeof LANGS)[number];
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'am';
@@ -17,8 +19,9 @@ interface Entry {
   am: string;
 }
 
-const HEADER_EN = 'Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\n';
-const HEADER_AM = 'እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\n';
+// 007C WO-217: the canonical title replaces the generic "Trading Masterclass" (and its Amharic gloss) everywhere.
+const HEADER_EN = `Welcome to <b>M_S Trading</b>!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
+const HEADER_AM = `እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
 const ENTER_REF_AM = 'የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID)';
 
 export const MESSAGES = {
@@ -43,6 +46,13 @@ export const MESSAGES = {
   // ---- 02 Acquisition and registration ----
   source_thanks: { ids: 'EN-07', approved: true, en: 'Thank you!', am: 'እናመሰግናለን!' },
   fee: { ids: 'EN-08', approved: true, en: 'Your enrollment fee is <b>{fee} ETB</b>.', am: 'የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።' },
+  // 007C WO-210, founder-supplied wording: only after the Bertemios answer, in place of EN-08 (no extra step).
+  fee_discount: {
+    ids: 'WO-210',
+    approved: true,
+    en: 'Original enrollment fee: {standard_fee} ETB\nYour discount: {discount} ETB\nYour enrollment fee: <b>{fee} ETB</b>',
+    am: 'መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\nየተሰጥዎት ቅናሽ፦ {discount} ብር\nየሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
+  },
   registration_closed: { ids: 'EN-09', approved: true, en: 'Registration is not open at the moment. Please check again later.', am: 'ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
   no_campaign: { ids: 'EN-10', approved: true, en: 'No masterclass is open for registration right now.', am: 'በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
   register_needs_source: { ids: 'EN-11', approved: true, en: 'Before you register, how did you hear about our masterclass?', am: 'ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ?' },
@@ -121,8 +131,8 @@ export const MESSAGES = {
   access_granted: {
     ids: 'EN-31',
     approved: true,
-    en: 'Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).',
-    am: 'ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።',
+    en: `Your payment has been verified. Welcome to <b>${CAMPAIGN_TITLE}</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).`,
+    am: `ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>${CAMPAIGN_TITLE}</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።`,
   },
   invite_existing: {
     ids: 'EN-32',
@@ -205,6 +215,23 @@ export const MESSAGES = {
   not_understood: { ids: 'EN-54', approved: true, en: 'Sorry, I did not understand that. Please use the buttons below.', am: 'ይቅርታ፣ ያንን መረዳት አልቻልኩም። እባክዎ ከታች ያሉትን አዝራሮች ይጠቀሙ።' },
   // Isolated test bot only (TELEGRAM_MODE=live outside production), once at /start; never in production.
   test_notice: { ids: 'EN-55', approved: true, en: 'TEST BOT: synthetic testing only. Do not send real money.', am: 'የሙከራ ቦት (TEST BOT)፦ ለሙከራ ብቻ የተዘጋጀ። እውነተኛ ገንዘብ አይላኩ።' },
+
+  // ---- 007C WO-221 customer support conversation (only with SUPPORT_TICKETS_ENABLED=true). Developer-proposed. ----
+  support_prompt: {
+    ids: 'P-SUP-01',
+    approved: false,
+    en: 'Please describe your question or problem in one message. Our support team will reply to you here.',
+    am: 'እባክዎ ጥያቄዎን ወይም ችግርዎን በአንድ መልዕክት ይግለጹ። የድጋፍ ቡድናችን እዚሁ ምላሽ ይሰጥዎታል።',
+  },
+  support_prompt_contact: { ids: 'P-SUP-02', approved: false, en: 'You can also contact {support_contact}.', am: 'እንዲሁም {support_contact}ን ማነጋገር ይችላሉ።' },
+  support_sent: {
+    ids: 'P-SUP-03',
+    approved: false,
+    en: 'Thank you. Your message has been sent to our support team. We will reply to you here.',
+    am: 'እናመሰግናለን። መልዕክትዎ ወደ ድጋፍ ቡድናችን ተልኳል። እዚሁ ምላሽ እንሰጥዎታለን።',
+  },
+  support_reply: { ids: 'P-SUP-04', approved: false, en: '<b>M_S Trading support</b>\n\n{reply}', am: '<b>የ M_S Trading ድጋፍ</b>\n\n{reply}' },
+  support_limit: { ids: 'P-SUP-05', approved: false, en: 'You have sent several messages to support. Please wait for our reply.', am: 'ወደ ድጋፍ ብዙ መልዕክቶችን ልከዋል። እባክዎ ምላሻችንን ይጠብቁ።' },
 } as const satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;
 
@@ -230,6 +257,7 @@ export const BUTTONS = {
   try_again: { ids: 'EN-23', approved: true, en: 'Try Again', am: 'እንደገና ይሞክሩ' },
   community: { ids: 'EN-38', approved: true, en: 'Community Access', am: 'የማህበረሰብ መዳረሻ' },
   language: { ids: 'EN-38', approved: true, en: 'Change Language', am: 'ቋንቋ ይቀይሩ' },
+  support_reply: { ids: 'P-SUP-04', approved: false, en: 'Reply', am: 'ምላሽ ይስጡ' },
 } as const satisfies Record<string, Entry>;
 export type ButtonKey = keyof typeof BUTTONS;
 

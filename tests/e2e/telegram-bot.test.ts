@@ -28,9 +28,9 @@ describe('customer commands', () => {
     expect(q(`SELECT language FROM participants`)).toEqual({ language: null }); // never chosen for the customer
     await tap(env, USER, 'English');
     const text = lastReply(USER);
-    expect(text).toBe('Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?');
+    expect(text).toBe('Welcome to <b>M_S Trading</b>!\n\n<b>2027 The Elite Circle Masterclass</b>\n\nHow did you hear about our masterclass?');
     expect(text).not.toMatch(/ETB|discount|cannot be changed/i);
-    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Influencer 2', 'M_S Trading']);
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']); // 007C WO-209 default name
     await command(env, USER, '/start'); // saved language: no second language prompt
     expect(lastReply(USER)).toContain('How did you hear about our masterclass?');
     expect(count('participants')).toBe(1);
@@ -41,7 +41,7 @@ describe('customer commands', () => {
     await command(env, USER, '/start ref_creator');
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
     await tap(env, USER, 'አማርኛ');
-    expect(lastReply(USER)).toBe('እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።'); // EN-04, founder Amharic
+    expect(lastReply(USER)).toBe('እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>2027 The Elite Circle Masterclass</b>\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።'); // EN-04, founder Amharic
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
     expect(lastReply(USER)).not.toMatch(/CREATOR|3,300|enroll\.example\.test/); // no code, no other price, no website
     // Invalid code: no discount, no code echoed; the question follows (M34).
@@ -74,7 +74,7 @@ describe('customer commands', () => {
     // Status before the queued invitation job ran: the link is created now and sent with EN-31 (no "preparing" message).
     await command(env, USER, '/status');
     const link = inviteLinkFor(USER)!;
-    expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Welcome to the <b>M_S Trading Masterclass<\/b>!/);
+    expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Welcome to <b>2027 The Elite Circle Masterclass<\/b>!/);
     expect(lastReply(USER)).toContain('Your invitation expires on <b>12/12/2026 12:00</b> (Addis Ababa time).'); // 24 h after T0, UTC+3
     expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
     // The queued job finds the link already announced: no second success message, no second link.

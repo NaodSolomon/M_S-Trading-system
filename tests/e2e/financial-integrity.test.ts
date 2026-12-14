@@ -3,7 +3,7 @@
 // docs/evidence/mc-integration-006a/financial-integrity/README.md
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, call, command, enroll, lastReply, makeEnv, processOutbox } from '../helpers/env.ts';
-import { approveWithCredit, tryMatchClaim, onCreditRecorded, reverseCredit } from '../../apps/worker/src/payments/index.ts';
+import { approveFromStatement, approveWithCredit, tryMatchClaim, onCreditRecorded, reverseCredit } from '../../apps/worker/src/payments/index.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
 
 const AUTO = { AUTO_MATCH_CBE_ENABLED: 'true', AUTO_MATCH_TELEBIRR_ENABLED: 'true' };
@@ -22,11 +22,11 @@ async function claim(tgId: string, reference: string, o: { amountMinor?: number;
 }
 
 /** A synthetic merchant credit as the paired device would record it. */
-function credit(reference: string, p: { amount?: number; payer?: string | null; account?: string } = {}) {
+function credit(reference: string, p: { amount?: number; payer?: string | null; account?: string | null } = {}) {
   const at = new Date(T0).toISOString();
   db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
                   VALUES (?, 'device', 'cbe', ?, ?, 'ETB', ?, ?, 'synthetic-cbe-v1', 1, ?, ?)`)
-    .run(`k${++seq}`, reference, p.amount ?? 330000, p.account ?? '1234', p.payer === undefined ? '9876' : p.payer, at, at);
+    .run(`k${++seq}`, reference, p.amount ?? 330000, p.account === undefined ? '1234' : p.account, p.payer === undefined ? '9876' : p.payer, at, at);
   return `k${seq}`;
 }
 const status = (id: string) => q<{ status: string; review_reason: string | null }>('SELECT status, review_reason FROM payment_claims WHERE id = ?', id);
@@ -63,6 +63,22 @@ describe('WO-111 financial integrity (synthetic)', () => {
     const ok = await claim('7300000013', 'FT00F0000013');
     credit('FT00F0000013');
     expect(await tryMatchClaim(env, ok.id)).toBe('approved');
+  });
+
+  it('007C WO-215: a device credit with NO receiving account cannot be /approved; only a statement check allocates it, once, audited', async () => {
+    const c = await claim('7300000020', 'FT00F0000020');
+    const k = credit('FT00F0000020', { account: null });
+    expect(await tryMatchClaim(env, c.id)).toBe('review');
+    expect(status(c.id).review_reason).toContain('wrong_or_unknown_account');
+    expect(await approveWithCredit(env, `admin:${ADMIN}`, c.id, 'reviewer saw the money arrive')).toMatch(/^Not approved: .*no recorded receiving account/);
+    expect(count('allocations')).toBe(0);
+    // A different statement amount is refused (no under/overpayment policy) and nothing is inserted.
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3200', 'statement line 14 Dec, payer checked')).toMatch(/^Not approved: the statement amount/);
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3300', 'statement line 14 Dec, payer checked')).toMatch(/^Approved .* from statement \(device credit/);
+    expect({ allocations: count('allocations'), credits: count('incoming_credits WHERE reference_norm = ?', 'FT00F0000020'), entitlements: count('entitlements') }).toEqual({ allocations: 1, credits: 1, entitlements: 1 });
+    expect(q<{ credit_id: string; reason: string }>('SELECT credit_id, reason FROM allocations').credit_id).toBe(k);
+    expect(count(`audit_log WHERE action = 'payment_allocated' AND detail LIKE '%confirms device credit without account%'`)).toBe(1);
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3300', 'statement line 14 Dec, payer checked')).toBe('Claim not found or not open.');
   });
 
   it('overpayment: never auto-approved, and the allocation guard refuses a manual /approve too', async () => {

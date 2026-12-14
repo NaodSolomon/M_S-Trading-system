@@ -4,6 +4,7 @@ import { alertAdmins, clock, config, nowIso, outboxStmt, type Env } from '../cor
 import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
 import { renderNotice, sendReply } from '../telegram/customer.ts';
+import { deliverStaffReply } from '../support/index.ts';
 
 const MAX_ATTEMPTS = 5;
 const LEASE_MS = 5 * 60_000;
@@ -17,6 +18,8 @@ const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<
   flow_notice: (env, p) => sendNotice(env, p),
   // Retired 6-hour affiliate reports (WO-048/061): a leftover row is marked 'skipped' and never sent; the row stays as history.
   report: async () => 'skipped',
+  // 007C WO-224: staff answers from the dashboard. Notes are skipped by the handler; an unknown outcome is not re-sent.
+  support_reply: (env, p) => deliverStaffReply(env, p),
   document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
 };
 
@@ -63,7 +66,8 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
       failed++;
       const attempts = item.attempts + 1;
       const definite = e instanceof TelegramApiError;
-      const status = item.kind === 'report' && !definite ? 'ambiguous' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
+      // A send that may have reached Telegram is never retried automatically (no duplicate report or staff answer).
+      const status = (item.kind === 'report' || item.kind === 'support_reply') && !definite ? 'ambiguous' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
       const next = new Date(clock.now() + 2 ** attempts * 60_000).toISOString();
       // EN-35: the link could not be created after every retry; tell the customer once (Get New Invitation retries safely).
       const entitlementId = item.kind === 'issue_invite' && status === 'failed' ? (JSON.parse(item.payload) as { entitlementId?: string }).entitlementId : undefined;

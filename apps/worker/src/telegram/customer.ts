@@ -11,6 +11,8 @@ import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type Clai
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
 import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
 import { telegram } from './client.ts';
+import { ABOUT_TEXT } from './about.ts';
+import { customerMessage, endCompose, openCompose, supportEnabled, takeCompose, type Stage } from '../support/index.ts';
 
 export const BRAND = 'M_S Trading';
 const REF_PAYLOAD = /^ref_([A-Za-z0-9_-]{2,32})$/;
@@ -112,9 +114,17 @@ async function askSource(ctx: Ctx, camp: Campaign, key: MessageKey): Promise<Bot
 }
 
 function feeView(ctx: Ctx, camp: Campaign, p: ParticipantRow): BotReply {
-  const fee = birr(priceOf(ctx.env, camp, categoryOfRow(p)));
+  const category = categoryOfRow(p);
+  const price = priceOf(ctx.env, camp, category);
+  const fee = birr(price);
   const affiliate = p.attribution_method === 'affiliate_link';
-  const parts = [msg(ctx, affiliate ? 'affiliate_welcome' : 'fee', { fee })];
+  // WO-210: the Bertemios answer shows the standard fee, the discount and the fee; never before the answer (D-rule).
+  const discounted = category === 'influencer2' && price < camp.direct_price_minor;
+  const parts = [
+    discounted
+      ? msg(ctx, 'fee_discount', { standard_fee: birr(camp.direct_price_minor), discount: birr(camp.direct_price_minor - price), fee })
+      : msg(ctx, affiliate ? 'affiliate_welcome' : 'fee', { fee }),
+  ];
   if (!enrollmentOpen(ctx.env, camp)) parts.push(msg(ctx, 'registration_closed'));
   const rows = [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')]];
   if (affiliate) rows.push(supportRow(ctx));
@@ -151,16 +161,35 @@ async function menuRows(ctx: Ctx): Promise<Button[][]> {
 }
 const menu = async (ctx: Ctx) => view(ctx, msg(ctx, 'help'), await menuRows(ctx));
 
+// 007C WO-218: the founder's bilingual About text, the same for English and Amharic customers (first line = title).
+const [ABOUT_TITLE, ABOUT_BODY] = [ABOUT_TEXT.slice(0, ABOUT_TEXT.indexOf('\n')), ABOUT_TEXT.slice(ABOUT_TEXT.indexOf('\n')).trim()];
+
 async function about(ctx: Ctx): Promise<BotReply> {
   const camp = await getCampaign(ctx.env.DB);
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'));
-  const desc = (ctx.lang === 'am' ? ctx.env.COURSE_DESCRIPTION_AM?.trim() : '') || ctx.env.COURSE_DESCRIPTION?.trim() || msg(ctx, 'course_fallback');
-  return view(ctx, msg(ctx, 'about', { masterclass_title: camp.name, course_description: desc }), [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'menu', 'menu')]]);
+  // shortcut: one Telegram message (limit 4096); tests/unit/about-content.test.ts fails before a longer text ships.
+  return view(ctx, msg(ctx, 'about', { masterclass_title: ABOUT_TITLE, course_description: ABOUT_BODY }), [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'menu', 'menu')]]);
 }
 
-function support(ctx: Ctx): BotReply {
+async function support(ctx: Ctx): Promise<BotReply> {
   const contact = ctx.env.SUPPORT_CONTACT?.trim();
-  return view(ctx, contact ? msg(ctx, 'support', { support_contact: contact }) : msg(ctx, 'support_fallback'), [menuRow(ctx)]);
+  if (!supportEnabled(ctx.env)) return view(ctx, contact ? msg(ctx, 'support', { support_contact: contact }) : msg(ctx, 'support_fallback'), [menuRow(ctx)]);
+  // 007C WO-221: the next text message goes to the support team (the official contact stays as the fallback).
+  await openCompose(ctx.env.DB, ctx.who.id);
+  return view(ctx, [msg(ctx, 'support_prompt'), contact ? msg(ctx, 'support_prompt_contact', { support_contact: contact }) : ''], [[nav(ctx.lang, 'cancel', 'scancel')]]);
+}
+
+async function supportText(ctx: Ctx, text: string): Promise<BotReply> {
+  const p = await participantByTelegram(ctx.env.DB, ctx.who.id);
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  const stage: Stage = !e ? 'registration' : e.status === 'paid' ? 'enrolled' : 'payment';
+  const sent = await customerMessage(ctx.env, ctx.who.id, p?.id ?? null, ctx.lang, stage, text);
+  const note = msg(ctx, sent === 'sent' ? 'support_sent' : 'support_limit');
+  // The enrollment or payment step is untouched: show it again so the customer can carry on.
+  const f = await getFlow(ctx.env.DB, ctx.who.id);
+  if (!f) return view(ctx, note, await menuRows(ctx));
+  const next = (await flowPrompt(ctx, f)) as { text: string };
+  return { ...next, text: `${note}\n\n${next.text}` };
 }
 
 async function paymentInfo(ctx: Ctx): Promise<BotReply> {
@@ -383,7 +412,7 @@ function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
 /** What the receipt said (AUD-01), read-only. Values come from the job result, never from the order: missing stays null. */
 async function claimEvidence(db: D1Database, f: Flow, fromReceipt: boolean): Promise<ClaimEvidence> {
   const read = await jobFields(db, f.job_id);
-  const flags = read ? [read.uncertain && 'uncertain', read.conflict && 'conflict'].filter(Boolean).join(',') : '';
+  const flags = read ? [read.uncertain && 'uncertain', read.conflict && 'conflict', ...(read.reasons ?? []).filter((r) => r !== 'reference_conflict' && r !== 'reference_uncertain')].filter(Boolean).join(',') : '';
   return {
     entryMethod: fromReceipt ? 'receipt' : read ? 'receipt_partial' : 'manual',
     receiptJobId: read ? f.job_id : null,
@@ -533,6 +562,7 @@ export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: stri
 // ---- Free text, buttons, commands ----
 export async function plainText(env: Env, who: Who, text: string): Promise<BotReply> {
   const ctx = await ctxOf(env, who);
+  if (text.trim() && (await takeCompose(env, who.id))) return supportText(ctx, text.trim());
   const f = await getFlow(env.DB, who.id);
   if (f) return flowText(ctx, f, text);
   // Interrupted before answering the question: ask it again (fresh buttons) instead of a dead end.
@@ -569,6 +599,8 @@ const NAV: Record<string, Handler> = {
   cancel,
   continue: (ctx) => home(ctx),
   language: (ctx) => languagePicker(ctx.env, 'm'),
+  sreply: support, // Reply under a support answer
+  scancel: async (ctx) => (await endCompose(ctx.env, ctx.who.id), menu(ctx)),
 };
 
 /**

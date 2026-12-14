@@ -31,17 +31,21 @@
     "AUTO_MATCH_CBE_ENABLED": "false",
     "AUTO_MATCH_TELEBIRR_ENABLED": "false",
     "ALLOWED_TEMPLATES": "",
-    "RECEIVING_ACCOUNTS": "",
+    // 007C WO-214/215: the merchant's receiving accounts as provider:last-4 (CBE 1000547542065 -> 2065, telebirr
+    // +251966318269 -> 8269). Provisional: no genuine incoming SMS has yet confirmed that the phone reports these
+    // suffixes in this form. A credit without a recorded account is never approvable without a statement check.
+    "RECEIVING_ACCOUNTS": "cbe:2065,telebirr:8269",
     // Owner/client-supplied (Decision register). Leave empty until supplied: the bot shows neutral wording.
     "PUBLIC_BASE_URL": "https://REPLACE_WORKER_NAME.REPLACE_ACCOUNT.workers.dev",
     "MASTERCLASS_CHAT_ID": "",
-    "INFLUENCER_1_NAME": "",
-    "INFLUENCER_2_NAME": "",
+    "INFLUENCER_1_NAME": "Kmoney",
+    "INFLUENCER_2_NAME": "Bertemios",
     "SUPPORT_CONTACT": "",
-    "COURSE_DESCRIPTION": "",
-    "COURSE_DESCRIPTION_AM": "",
-    "PAYMENT_INSTRUCTIONS": "",
-    "PAYMENT_INSTRUCTIONS_AM": "",
+    // Founder-supplied official merchant payment details (007C WO-214). Production only: local, QA and demo configs
+    // never carry them (tests/unit/production-config.test.ts), so no tester is ever shown a real account to pay.
+    // The Amharic labels are developer-proposed and await owner approval (docs/reports/MC-INTEGRATION-007C.md).
+    "PAYMENT_INSTRUCTIONS": "Account holder: Milkiyas Sisay\nCBE account: 1000547542065\ntelebirr: +251966318269\nCurrency: ETB",
+    "PAYMENT_INSTRUCTIONS_AM": "የሂሳብ ባለቤት፦ Milkiyas Sisay\nየ CBE ሂሳብ ቁጥር፦ 1000547542065\nቴሌብር (telebirr)፦ +251966318269\nገንዘብ፦ ብር (ETB)",
     "INFLUENCER_REPORT_ENABLED": "true",
     // Email: "disabled" until docs/runbooks/email-production-configuration.md is completed.
     "EMAIL_MODE": "disabled",

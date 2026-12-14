@@ -4,7 +4,7 @@
 // Authorization is re-checked on every request, so removing an ID from configuration revokes access at once.
 import type { Context, Hono, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { audit, clientOf, clock, config, nowIso, overLimit, rateEventStmt, sha256Hex, type Env } from '../core.ts';
+import { audit, can, clientOf, clock, config, nowIso, overLimit, rateEventStmt, roleOf, sha256Hex, type DashboardPerm, type Env } from '../core.ts';
 import { unknownCommand, type BotReply } from '../telegram/customer.ts';
 
 const LOGIN_TTL_MS = 10 * 60_000;
@@ -17,9 +17,9 @@ type C = Context<{ Bindings: Env }>;
 
 const randomHex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
+/** Any dashboard role (owner, finance, support, viewer); what each role may open is checked per route (requirePerm). */
 export function canViewDashboard(env: Env, tgId: string) {
-  const cfg = config(env);
-  return cfg.admins.includes(tgId) || cfg.viewers.includes(tgId);
+  return roleOf(env, tgId) !== null;
 }
 
 /** Creates a single-use sign-in code for an authorized account. Shared by the bot command and local tooling. */
@@ -104,6 +104,18 @@ export async function requireViewer(c: C, next: Next) {
   c.header('cache-control', 'no-store');
   await next();
 }
+
+/** Middleware for API routes: a session whose role holds the permission (007C WO-223); enforced here, not in the page. */
+export const requirePerm = (perm: DashboardPerm) => async (c: C, next: Next) => {
+  const viewer = await sessionViewer(c);
+  if (!viewer) return c.json({ error: 'unauthorized' }, 401);
+  if (!can(c.env, viewer, perm)) {
+    await audit(c.env.DB, `tg:${viewer}`, 'dashboard_forbidden', c.req.path.slice(0, 80));
+    return c.json({ error: 'forbidden' }, 403);
+  }
+  c.header('cache-control', 'no-store');
+  await next();
+};
 
 /** Redeems a single-use code. Failure pages say why (invalid, expired, used, denied) without revealing other accounts. */
 async function signIn(c: C) {

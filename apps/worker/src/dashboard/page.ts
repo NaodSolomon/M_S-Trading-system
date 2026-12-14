@@ -88,6 +88,25 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 .theme button{border:0;background:transparent;min-height:2.25rem;padding:0 .8rem;border-radius:7px;cursor:pointer;font-size:.82rem;font-weight:600;color:var(--muted)}
 .theme button[aria-pressed=true]{background:var(--navy);color:#fff}
 .brand .mark{display:none}
+.sup{display:grid;grid-template-columns:minmax(15rem,21rem) minmax(0,1fr);gap:1rem;align-items:start}
+.sup input,.sup select,.sup textarea{min-height:2.5rem;padding:0 .6rem;border:1px solid #c9ced6;border-radius:8px;background:var(--card);font-size:.9rem;color:var(--ink)}
+.sup textarea{width:100%;min-height:6rem;padding:.6rem;resize:vertical}.sup label{display:flex;flex-direction:column;gap:.25rem;font-size:.75rem;font-weight:600;color:var(--muted)}
+.sup-tools{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem}.sup-tools input{flex:1 1 9rem;min-width:0}
+.tickets{display:flex;flex-direction:column;gap:2px;max-height:70vh;overflow:auto}
+.tk{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:8px;padding:.6rem .7rem;cursor:pointer}
+.tk:hover{background:var(--track)}.tk[aria-current=true]{background:var(--track);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-top{display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.86rem}.tk-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-prev{display:block;font-size:.8rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unread{background:var(--navy);color:#fff;border-radius:999px;font-size:.72rem;font-weight:700;padding:0 .45rem;min-width:1.3rem;text-align:center}
+.tk-head{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;margin-bottom:.75rem}.tk-head h3{margin:0}
+.ctx{display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:.5rem 1rem;margin:0 0 1rem}.ctx dt{font-size:.75rem;color:var(--muted)}.ctx dd{margin:0;font-weight:600;font-size:.9rem}
+.conv{display:flex;flex-direction:column;gap:.6rem;max-height:55vh;overflow:auto;padding:.25rem 0;margin-bottom:1rem}
+.msg{max-width:82%;padding:.6rem .8rem;border-radius:10px;font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.customer{align-self:flex-start;background:var(--track)}.msg.staff{align-self:flex-end;background:var(--okbg)}
+.msg.note{align-self:stretch;max-width:none;background:var(--warnbg);border:1px dashed var(--warn)}
+.msg-meta{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-size:.72rem;color:var(--muted);margin-top:.35rem;white-space:normal}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:flex-end}
+@media (max-width:900px){.sup{grid-template-columns:1fr}.tickets{max-height:40vh}.msg{max-width:92%}}
 html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted:#8f97a3;--line:#262b33;--line2:#343a44;--bg:#0b0d10;--card:#14171c;--raise:#1b1f26;
 --navy:#0f1216;--navy2:#1b1f26;--accent:#c0923a;--gold:#d6ac55;--track:#1f242c;--ok:#4cc38a;--okbg:#17261f;--warn:#e3a948;--warnbg:#2a2214;--bad:#f2817a;--badbg:#2d1b1a;--focus:#d6ac55}
 [data-theme=midnight] a,[data-theme=midnight] summary{color:var(--gold)}
@@ -136,8 +155,9 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <a href="#financial"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5v5M17 9.5v5"/></svg>Financial</a>
 <a href="#operations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Operations</a>
 <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Influencer reports</a>
+<a href="#support" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Customer Support</a>
 </nav>
-<div class="side-foot"><span class="meta">Read-only view. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>SYNTHETIC DATA</span>
+<div class="side-foot"><span class="meta">Analytics are read-only. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>SYNTHETIC DATA</span>
 <form method="post" action="/dashboard/logout"><button class="btn" type="submit">Sign out</button></form></div>
 </aside>
 <div>
@@ -157,6 +177,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <div id="skel" class="kpis" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
 <section id="overview"></section><section id="marketing"></section><section id="funnel"></section>
 <section id="financial"></section><section id="operations"></section><section id="reports"></section>
+<section id="support" hidden></section>
 </main>
 </div>
 </div>
@@ -180,8 +201,10 @@ const etb = (m) => { const s = m < 0 ? '-' : ''; m = Math.abs(m); return s + Mat
 const money = (m) => { const t = etb(m); return el('span', {}, t.slice(0, -4), el('small', {}, 'ETB')); };
 const pct = (v) => v === null || v === undefined ? 'n/a' : v + '%';
 const when = (iso) => iso ? new Date(Date.parse(iso) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' EAT' : 'never';
-const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports'];
-const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports' };
+const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports', 'support'];
+const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports', support: 'Customer Support' };
+let me = { analytics: true, support: false }; // replaced by /dashboard/api/me; the server checks every route again
+const allowed = (p) => p === 'support' ? me.support : me.analytics;
 let labels = {};
 const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
 const METHOD = { influencer1_link: 'Affiliate link', influencer2: 'Self-reported', client_ads: 'Self-reported' };
@@ -345,9 +368,130 @@ function renderReports(r) {
     { h: 'Period (Addis Ababa)', f: (x) => when(x.period_start) + ' → ' + when(x.period_end) }, { h: 'Generated', f: (x) => when(x.generated_at) }, { h: 'Last attempt / next', f: (x) => when(x.next_attempt_at) }], r.reports));
 }
 
+// ---- Customer Support (007C WO-222): lightweight polling, every text set with textContent ----
+const sup = { status: 'active', q: '', open: null, data: null, staff: [], key: null, timer: null };
+async function post(path, data) {
+  const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data || {}) });
+  if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+const ST = { open: ['Open', 'warn'], waiting_customer: ['Waiting for customer', 'neutral'], resolved: ['Resolved', 'ok'] };
+const DELIVERY = { pending: ['Sending', 'neutral'], sent: ['Delivered to Telegram', 'ok'], failed: ['Not delivered', 'bad'], ambiguous: ['Delivery unknown', 'warn'], skipped: ['Not sent', 'bad'] };
+const WROTE = { registration: 'Registering', payment: 'Paying', enrolled: 'Enrolled' };
+const who = (t) => (t.display_name || 'Customer') + ' ··' + t.id_tail;
+const supError = (e) => $('sup-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Customer Support: ' + e.message));
+function supShell() {
+  if ($('sup-list')) return;
+  const search = el('input', { type: 'search', id: 'sup-q', placeholder: 'Search name, message or ID', 'aria-label': 'Search tickets' });
+  const status = el('select', { id: 'sup-status', 'aria-label': 'Ticket status' }, el('option', { value: 'active' }, 'Open and waiting'), el('option', { value: 'open' }, 'Open'), el('option', { value: 'waiting_customer' }, 'Waiting for customer'), el('option', { value: 'resolved' }, 'Resolved'), el('option', { value: 'all' }, 'All tickets'));
+  let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { sup.q = search.value.trim(); supList(); }, 300); });
+  status.addEventListener('change', () => { sup.status = status.value; supList(); });
+  $('support').append(el('div', { id: 'sup-msg' }), el('div', { class: 'sup' },
+    el('div', { class: 'panel' }, el('div', { class: 'sup-tools' }, search, status), el('div', { id: 'sup-list', class: 'tickets', role: 'list' })),
+    el('div', { class: 'panel', id: 'sup-detail' }, el('p', { class: 'empty' }, 'Select a ticket to read the conversation.'))));
+}
+async function supList() {
+  try {
+    const r = await get('/dashboard/api/support/tickets?' + new URLSearchParams({ status: sup.status, q: sup.q }));
+    $('sup-msg').replaceChildren();
+    const list = $('sup-list');
+    if (!r.tickets.length) { list.replaceChildren(el('p', { class: 'empty' }, sup.q ? 'No ticket matches this search.' : 'No tickets here.')); return; }
+    list.replaceChildren(...r.tickets.map((t) => {
+      const b = el('button', { class: 'tk', type: 'button', role: 'listitem', 'aria-current': String(t.id === sup.open) },
+        el('span', { class: 'tk-top' }, el('b', {}, who(t)), t.unread_staff ? el('span', { class: 'unread', 'aria-label': t.unread_staff + ' unread' }, t.unread_staff) : pill(ST[t.status][0], ST[t.status][1])),
+        el('span', { class: 'tk-prev' }, (t.priority === 'high' ? 'High priority · ' : '') + (t.preview || '')), el('span', { class: 'tk-prev' }, when(t.updated_at)));
+      b.addEventListener('click', () => supOpen(t.id));
+      return b;
+    }));
+  } catch (e) { supError(e); }
+}
+async function supOpen(id) {
+  if (sup.open !== id) sup.key = newKey();
+  sup.open = id;
+  try {
+    sup.data = await get('/dashboard/api/support/tickets/' + encodeURIComponent(id));
+    if (sup.data.ticket.unread_staff) await post('/dashboard/api/support/tickets/' + encodeURIComponent(id) + '/read');
+    supList(); // unread count and the selected row
+    supDetail();
+  } catch (e) { supError(e); }
+}
+function supConv() {
+  const d = sup.data, conv = $('sup-conv');
+  conv.replaceChildren(...d.messages.map((m) => {
+    const meta = el('span', { class: 'msg-meta' }, (m.author_kind === 'customer' ? 'Customer' : m.author_kind === 'note' ? 'Internal note · never sent to the customer · ' + m.author_id : 'Staff ' + m.author_id) + ' · ' + when(m.created_at));
+    if (m.author_kind === 'staff') {
+      const st = DELIVERY[m.delivery] || ['Unknown', 'warn']; meta.append(pill(st[0], st[1]));
+      if (m.delivery === 'failed' || m.delivery === 'ambiguous') {
+        const again = el('button', { class: 'btn ghost', type: 'button' }, 'Send again');
+        again.addEventListener('click', async () => {
+          if (m.delivery === 'ambiguous' && !confirm('Telegram may already have delivered this reply. Send it again? The customer could receive it twice.')) return;
+          try { await post('/dashboard/api/support/messages/' + encodeURIComponent(m.id) + '/retry'); supOpen(sup.open); } catch (e) { supError(e); }
+        });
+        meta.append(again);
+      }
+    }
+    return el('div', { class: 'msg ' + m.author_kind }, m.body, meta);
+  }));
+  conv.scrollTop = conv.scrollHeight;
+}
+function supDetail() {
+  const d = sup.data, t = d.ticket, c = d.context, id = encodeURIComponent(t.id);
+  const update = async (change) => { try { await post('/dashboard/api/support/tickets/' + id, change); await supOpen(t.id); } catch (e) { supError(e); } };
+  const prio = el('select', { 'aria-label': 'Priority' }, ...['low', 'normal', 'high'].map((p) => el('option', { value: p }, p[0].toUpperCase() + p.slice(1) + ' priority')));
+  prio.value = t.priority; prio.addEventListener('change', () => update({ priority: prio.value }));
+  const assign = el('select', { 'aria-label': 'Assigned to' }, el('option', { value: '' }, 'Unassigned'), ...sup.staff.map((s) => el('option', { value: s }, 'Staff ' + s)));
+  assign.value = t.assigned_to || ''; assign.addEventListener('change', () => update({ assignedTo: assign.value || null }));
+  const resolved = t.status === 'resolved';
+  const toggle = el('button', { class: 'btn ghost', type: 'button' }, resolved ? 'Reopen ticket' : 'Mark resolved');
+  toggle.addEventListener('click', () => update({ status: resolved ? 'open' : 'resolved' }));
+  const body = el('textarea', { id: 'sup-body', maxlength: '3500' });
+  const send = el('button', { class: 'btn', type: 'button' }, 'Send reply'), note = el('button', { class: 'btn ghost', type: 'button' }, 'Add internal note');
+  if (resolved) send.disabled = true;
+  const submit = (kind) => async () => {
+    if (!body.value.trim()) return body.focus();
+    send.disabled = note.disabled = true;
+    try { await post('/dashboard/api/support/tickets/' + id + '/' + kind, { body: body.value, key: sup.key }); sup.key = newKey(); body.value = ''; await supOpen(t.id); }
+    catch (e) { supError(e); } // same key on the next press: a reply that did arrive is not stored twice
+    finally { send.disabled = resolved; note.disabled = false; }
+  };
+  send.addEventListener('click', submit('reply')); note.addEventListener('click', submit('note'));
+  const fee = c.enrollment ? etb(c.enrollment.feeMinor) : '-';
+  $('sup-detail').replaceChildren(
+    el('div', { class: 'tk-head' }, el('h3', {}, who(t)), pill(ST[t.status][0], ST[t.status][1])),
+    el('dl', { class: 'ctx' },
+      el('div', {}, el('dt', {}, 'Wrote while'), el('dd', {}, WROTE[t.stage] || '-')), el('div', {}, el('dt', {}, 'Language'), el('dd', {}, t.language === 'am' ? 'Amharic' : 'English')),
+      el('div', {}, el('dt', {}, 'Enrollment'), el('dd', {}, c.enrollment ? c.enrollment.id + ' · ' + c.enrollment.status.replace('_', ' ') : 'Not registered')), el('div', {}, el('dt', {}, 'Fee'), el('dd', {}, fee)),
+      el('div', {}, el('dt', {}, 'Latest payment claim'), el('dd', {}, c.latestClaim ? c.latestClaim.status : 'None')), el('div', {}, el('dt', {}, 'Community access'), el('dd', {}, c.access || 'None'))),
+    el('div', { class: 'row' }, prio, assign, toggle),
+    el('h2', { class: 'sec' }, 'Conversation'), el('div', { id: 'sup-conv', class: 'conv', 'aria-live': 'polite' }),
+    el('label', { for: 'sup-body' }, 'Your message (replies are sent to the customer in Telegram; notes stay here)'), body,
+    el('div', { class: 'row' }, send, note),
+    resolved ? el('p', { class: 'note' }, 'Reopen the ticket to reply.') : null);
+  supConv();
+  body.focus();
+}
+async function supLoad() {
+  supShell();
+  if (!sup.staff.length) try { sup.staff = (await get('/dashboard/api/support/staff')).staff; } catch (e) { supError(e); }
+  await supList();
+  if (sup.open && !$('sup-body')) supOpen(sup.open);
+}
+// Every 20 s while the page is open and visible: the list, and the open conversation (the draft is kept).
+setInterval(async () => {
+  if (!me.support || $('support').hidden || document.hidden) return;
+  await supList();
+  if (sup.open && $('sup-conv')) try { sup.data = await get('/dashboard/api/support/tickets/' + encodeURIComponent(sup.open)); supConv(); } catch (e) { supError(e); }
+}, 20000);
+
 function show() {
-  const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  const want = location.hash.slice(1);
+  const page = PAGES.includes(want) && allowed(want) ? want : PAGES.find(allowed) || 'overview';
   for (const p of PAGES) $(p).hidden = p !== page;
+  document.querySelector('.filters').hidden = page === 'support';
+  if (page === 'support') supLoad();
   $('title').textContent = TITLES[page]; document.title = TITLES[page] + ' · M_S Trading analytics';
   for (const a of document.querySelectorAll('.nav a')) { if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
 }
@@ -371,8 +515,12 @@ $('range').addEventListener('change', () => { const c = $('range').value === 'cu
 $('apply').addEventListener('click', load);
 addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
 // Charts are sized in pixels: redraw on a real width change only (phone URL bars resize the height constantly).
-let rw, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; load(); } }, 300); });
-show(); load();
+let rw, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40 && me.analytics) { lastW = innerWidth; load(); } }, 300); });
+get('/dashboard/api/me').then((m) => { me = m; }, () => { /* older Worker: analytics only */ }).finally(() => {
+  for (const a of document.querySelectorAll('.nav a')) a.hidden = !allowed(a.getAttribute('href').slice(1));
+  show();
+  if (me.analytics) load(); else { $('skel').hidden = true; $('loading').textContent = ''; }
+});
 })();`;
 
 /** Runs in <head> before first paint so a saved Midnight choice does not flash the Classic colours. */

@@ -4,6 +4,7 @@ import { audit, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
+import { endCompose } from '../support/index.ts';
 import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, sendReply, sourceRecorded, sourceRefused, unknownCommand, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
@@ -42,6 +43,8 @@ export async function handleUpdate(env: Env, u: Update) {
   const who = { id: from, name: nameOf(m.from) };
   // A forwarded command (or receipt) was written by someone else: never act on it, even for an admin.
   if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, await forwarded(env, who));
+  // Support compose (007C WO-221) holds only for the next plain text; a file or another command ends it.
+  if (m.photo !== undefined || m.document !== undefined || (m.text?.startsWith('/') && !/^\/support(@\w+)?$/i.test(m.text.trim()))) await endCompose(env, from);
   // Receipts: accepted only inside the claim flow; the file is fetched later, by the leased processor job (WO-071).
   if (m.photo !== undefined || m.document !== undefined) return reply(env, from, await attachment(env, who, m));
   if (!m.text?.startsWith('/')) return reply(env, from, await plainText(env, who, m.text ?? ''));
@@ -82,6 +85,7 @@ async function handleCallback(env: Env, cb: NonNullable<Update['callback_query']
     if (result.ok) ({ toast, reply: out } = await sourceRecorded(env, who));
     else out = await sourceRefused(env, who, result.reason);
   } else if (privateOwn) {
+    if (data !== 'n:support' && data !== 'n:sreply') await endCompose(env, from);
     out = await customerCallback(env, who, data, cb.message?.date);
   }
   try {

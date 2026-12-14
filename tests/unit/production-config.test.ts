@@ -27,6 +27,20 @@ describe('production template (wrangler.production.example.jsonc)', () => {
   });
 });
 
+describe('official merchant details (007C WO-214)', () => {
+  const REAL = ['1000547542065', '966318269'];
+  it('the production template carries the founder-supplied details and receiving accounts', () => {
+    expect(tpl.vars.PAYMENT_INSTRUCTIONS).toBe('Account holder: Milkiyas Sisay\nCBE account: 1000547542065\ntelebirr: +251966318269\nCurrency: ETB');
+    expect(tpl.vars.PAYMENT_INSTRUCTIONS_AM).toContain('1000547542065');
+    expect(config(tpl.vars as unknown as Env).receivingAccounts).toEqual(['cbe:2065', 'telebirr:8269']);
+  });
+  it('no local, QA, demo or test configuration can show a real account to a tester', async () => {
+    const { readdirSync } = await import('node:fs');
+    const files = ['apps/worker/wrangler.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
+    for (const f of files) for (const n of REAL) expect(readFileSync(f, 'utf8'), f).not.toContain(n);
+  });
+});
+
 describe('receipt processor container (006B)', () => {
   it('the Dockerfile copies every local module the processor imports (a missing one crashed the 006B image at start)', async () => {
     const { readFileSync } = await import('node:fs');

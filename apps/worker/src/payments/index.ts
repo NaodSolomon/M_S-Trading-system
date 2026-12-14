@@ -47,20 +47,26 @@ export async function autoMatchEnabled(env: Env, provider: string) {
  * so a refused allocation changes nothing. Returns null if the allocation was not created.
  */
 export const WRONG_RECIPIENT = 'wrong_recipient';
+export const UNKNOWN_RECIPIENT = 'unknown_recipient';
+const UNKNOWN_RECIPIENT_TEXT =
+  'Not approved: this device credit has no recorded receiving account, so it cannot be shown to be the merchant\'s. Check the merchant\'s own statement or app, then /approve_statement <claimId> <amount seen> <reason> (recorded in the audit log).';
 const WRONG_RECIPIENT_TEXT =
   'Not approved: the credit was received on an account that is not a configured receiving account (wrong recipient). This cannot be approved; /reject the claim. If the account really is the merchant\'s, add it to RECEIVING_ACCOUNTS first.';
 
 export async function allocate(
   env: Env,
-  a: { claimId: string; creditId: string; method: 'auto' | 'manual'; actor: string; reason: string },
+  a: { claimId: string; creditId: string; method: 'auto' | 'manual'; actor: string; reason: string; statementVerified?: boolean },
   before: D1PreparedStatement[] = [],
 ) {
   const db = env.DB;
   // WO-163: a credit recorded on an account that is not a configured receiving account is a wrong-recipient payment.
   // No path (auto, /approve, /link_credit) may allocate it. A credit without a recorded account (statement entry) is
   // not affected; the reviewer checked the merchant's own statement for it.
-  const cr = await db.prepare('SELECT provider, account_ref FROM incoming_credits WHERE id = ?').bind(a.creditId).first<{ provider: string; account_ref: string | null }>();
+  // WO-215 (007C): a DEVICE credit without a recorded account is unknown, not merchant: only a reviewer who checked the
+  // merchant statement (/approve_statement, /link_credit: statementVerified, reason audited) may allocate it.
+  const cr = await db.prepare('SELECT source, provider, account_ref FROM incoming_credits WHERE id = ?').bind(a.creditId).first<{ source: string; provider: string; account_ref: string | null }>();
   if (cr?.account_ref && !config(env).receivingAccounts.includes(`${cr.provider}:${cr.account_ref}`)) throw new Error(WRONG_RECIPIENT);
+  if (cr?.source === 'device' && !cr.account_ref && !a.statementVerified) throw new Error(UNKNOWN_RECIPIENT);
   const allocationId = randomId('a_');
   const entitlementId = randomId('t_');
   const now = nowIso();
@@ -188,6 +194,7 @@ export async function approveWithCredit(env: Env, actor: string, claimId: string
     return r ? `Approved ${claimId}. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
   } catch (e) {
     if ((e as Error).message === WRONG_RECIPIENT) return WRONG_RECIPIENT_TEXT;
+    if ((e as Error).message === UNKNOWN_RECIPIENT) return UNKNOWN_RECIPIENT_TEXT;
     return 'Refused by allocation guard: credit already used/reversed, or amount/reference/provider differ from the order.';
   }
 }
@@ -208,6 +215,19 @@ export async function approveFromStatement(env: Env, actor: string, claimId: str
   if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
   if (seen !== claim.price_minor)
     return `Not approved: the statement amount (${seen / 100} ETB) differs from the order price (${claim.price_minor / 100} ETB). There is no approved under/overpayment policy; leave the claim in review or /reject it.`;
+  // WO-215: the phone already recorded this credit but without a receiving account. The statement check confirms it.
+  const device = await env.DB.prepare(`SELECT id, amount_minor, status FROM incoming_credits WHERE provider = ? AND reference_norm = ? AND source = 'device' AND account_ref IS NULL`)
+    .bind(claim.provider, claim.reference_norm)
+    .first<{ id: string; amount_minor: number; status: string }>();
+  if (device) {
+    if (device.status !== 'available' || device.amount_minor !== seen) return 'Refused: the recorded device credit is already used/reversed, or its amount differs from the statement amount you typed.';
+    try {
+      const r = await allocate(env, { claimId, creditId: device.id, method: 'manual', actor, reason: `statement ${seen / 100} ETB confirms device credit without account: ${reason}`, statementVerified: true });
+      return r ? `Approved ${claimId} from statement (device credit ${device.id}). Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
+    } catch {
+      return 'Refused by allocation guard: credit already used/reversed, or amount/reference/provider differ from the order.';
+    }
+  }
   const creditId = randomId('k_');
   const now = nowIso();
   const insertCredit = env.DB.prepare(
@@ -237,7 +257,7 @@ export async function linkCredit(env: Env, actor: string, claimId: string, credi
     `UPDATE incoming_credits SET reference_norm = ? WHERE id = ? AND status = 'available' AND provider = ? AND amount_minor = ? AND reference_norm LIKE 'RCPTX%'`,
   ).bind(claim.reference_norm, creditId, claim.provider, claim.price_minor);
   try {
-    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `linked unresolved credit: ${reason}` }, [resolve]);
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `linked unresolved credit: ${reason}`, statementVerified: true }, [resolve]);
     return r ? `Linked ${creditId} to ${claimId} and approved. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
   } catch (e) {
     if ((e as Error).message === WRONG_RECIPIENT) return WRONG_RECIPIENT_TEXT;

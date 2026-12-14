@@ -26,7 +26,7 @@ function claimEvidenceLines(env: Env, c: NonNullable<Awaited<ReturnType<typeof l
   if (c.receipt_status && !['completed', 'complete', 'successful', 'success'].includes(c.receipt_status)) warn.push(`receipt status is ${c.receipt_status.toUpperCase()}`);
   if (c.receipt_receiver_suffix && !config(env).receivingAccounts.some((a) => a.endsWith(`:${c.receipt_receiver_suffix}`))) warn.push(`receipt recipient …${c.receipt_receiver_suffix} is not a configured receiving account`);
   if (c.edited_fields) warn.push(`customer changed: ${c.edited_fields}`);
-  if (c.receipt_flags) warn.push(`reader flagged the read reference: ${c.receipt_flags}`);
+  if (c.receipt_flags) warn.push(`reader flags: ${c.receipt_flags}`);
   if (c.receipt_reference && c.receipt_reference !== c.reference_norm) warn.push('the claimed reference was typed by the customer and differs from the one read on the receipt');
   const read = c.receipt_job_id
     ? `; receipt read: amount ${v(c.receipt_amount_minor)}, reference ${c.receipt_reference ?? 'not read'}, printed provider ${c.receipt_provider ?? 'not read'}, payer ${c.receipt_payer_suffix ? `…${c.receipt_payer_suffix} (not ownership proof)` : 'not read'}, recipient ${c.receipt_receiver_suffix ? `…${c.receipt_receiver_suffix}` : 'not read'}, status ${c.receipt_status ?? 'not read'}`

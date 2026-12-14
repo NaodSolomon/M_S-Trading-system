@@ -1,7 +1,7 @@
 // First-touch marketing attribution and the acquisition questionnaire (WO-040/041/042).
 // The first recorded source is final (DB trigger). Only an admin correction, with a reason and an append-only
 // correction row, can change it, and a correction never changes an existing enrollment's price.
-import { categoryOf, priceForCategory, SELF_REPORT_SOURCES, type Category, type SelfReportSource } from '@mc/domain';
+import { categoryOf, priceForCategory, SELF_REPORT_SOURCES, type CampaignPrices, type Category, type SelfReportSource } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, type Env } from '../core.ts';
 
 export interface ParticipantRow {
@@ -43,7 +43,7 @@ export async function recordFirstTouch(db: D1Database, participantId: string, so
 
 export const categoryOfRow = (p: Pick<ParticipantRow, 'acquisition_source' | 'attribution_method'> | null): Category => categoryOf(p?.acquisition_source, p?.attribution_method);
 
-export function priceOf(env: Env, camp: { direct_price_minor: number; referral_price_minor: number }, category: Category) {
+export function priceOf(env: Env, camp: CampaignPrices, category: Category) {
   return priceForCategory(camp, category, config(env).discountCategories);
 }
 
