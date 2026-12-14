@@ -1,0 +1,593 @@
+{
+  "note": "vitest JSON reporter output, trimmed to test names/status/duration. Mock Worker, mock reader, fake clock unless stated in the test name.",
+  "numPassedTests": 109,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "files": [
+    {
+      "file": "tests/e2e/device-reconciliation.test.ts",
+      "tests": [
+        {
+          "name": "device authentication > pairing code is single-use and expires",
+          "status": "passed",
+          "ms": 58
+        },
+        {
+          "name": "device authentication > SEC-04: pairing failures are limited per visitor and never leave a device_paired audit row",
+          "status": "passed",
+          "ms": 44
+        },
+        {
+          "name": "device authentication > accepts a valid signed batch and acks deterministically on retry",
+          "status": "passed",
+          "ms": 33
+        },
+        {
+          "name": "device authentication > rejects tampered body",
+          "status": "passed",
+          "ms": 19
+        },
+        {
+          "name": "device authentication > rejects stale timestamp",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "device authentication > rejects wrong key",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "device authentication > rejects replayed nonce, revoked and unknown devices",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "device authentication > validates payload, size, event age and synthetic policy",
+          "status": "passed",
+          "ms": 43
+        },
+        {
+          "name": "device authentication > heartbeat feeds /devices health without transaction details; silence is \"unknown\"",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "device authentication > signature DER parser rejects malformed input",
+          "status": "passed",
+          "ms": 14
+        },
+        {
+          "name": "automated reconciliation (synthetic) > receipt-first: exact, payer-bound credit auto-approves and queues invite",
+          "status": "passed",
+          "ms": 32
+        },
+        {
+          "name": "automated reconciliation (synthetic) > SMS-first: credit waits, claim later auto-approves (telebirr, referral price)",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > auto-match disabled by env (default) -> review, never entitlement",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > wrong receiving account -> review, never entitlement",
+          "status": "passed",
+          "ms": 22
+        },
+        {
+          "name": "automated reconciliation (synthetic) > payer not bound -> review, never entitlement",
+          "status": "passed",
+          "ms": 19
+        },
+        {
+          "name": "automated reconciliation (synthetic) > unverified template -> review, never entitlement",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > stale credit -> review, never entitlement",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > underpayment -> review, never entitlement",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "automated reconciliation (synthetic) > runtime /automatch off forces review; reviewer can then /approve the recorded credit",
+          "status": "passed",
+          "ms": 39
+        },
+        {
+          "name": "automated reconciliation (synthetic) > underpaid credit cannot be manually approved either",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > device outage: manual statement approval, then the late SMS does not double-count",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "automated reconciliation (synthetic) > reversal of an allocated credit alerts admins and changes nothing automatically",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "automated reconciliation (synthetic) > unparsed allowlisted message alerts without content",
+          "status": "passed",
+          "ms": 12
+        },
+        {
+          "name": "automated reconciliation (synthetic) > ENVIRONMENT=\"production\" ignores synthetic templates and refuses synthetic events (SEC-05)",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "automated reconciliation (synthetic) > ENVIRONMENT=\"\" ignores synthetic templates and refuses synthetic events (SEC-05)",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "automated reconciliation (synthetic) > ENVIRONMENT=\"prod\" ignores synthetic templates and refuses synthetic events (SEC-05)",
+          "status": "passed",
+          "ms": 20
+        },
+        {
+          "name": "automated reconciliation (synthetic) > ENVIRONMENT=\"staging\" ignores synthetic templates and refuses synthetic events (SEC-05)",
+          "status": "passed",
+          "ms": 19
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > M1: overlapping outbox runs handle each row once",
+          "status": "passed",
+          "ms": 17
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > M2: a non-conflict DB failure is not acked as duplicate; the retry records the credit",
+          "status": "passed",
+          "ms": 15
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > M3: cron re-matches a pending claim whose credit already exists",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > L5: rejecting an already-approved claim sends nothing and audits nothing",
+          "status": "passed",
+          "ms": 20
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > L6: payer hints with spaces normalize identically on both sides",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "review regressions (MC-OVERNIGHT-001 reviewer findings) > L8: invalid base64 signature is a 401, not a 500",
+          "status": "passed",
+          "ms": 15
+        }
+      ]
+    },
+    {
+      "file": "tests/e2e/enrollment-access.test.ts",
+      "tests": [
+        {
+          "name": "direct enrollment with manual statement approval > runs end to end and admits only the right account",
+          "status": "passed",
+          "ms": 79
+        },
+        {
+          "name": "referral attribution and identity > prices referral at 300000 and freezes first-touch attribution",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "referral attribution and identity > a cookie only ever reaches its own enrollment",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "claim validation and payment safety > rejects wrong amount, bad reference, duplicates; allows resubmission after rejection",
+          "status": "passed",
+          "ms": 26
+        },
+        {
+          "name": "claim validation and payment safety > stolen receipt: two registrants, one reference -> both to review, only one can ever be paid",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "claim validation and payment safety > a referral claim cannot be approved against a direct-priced credit (exact amount)",
+          "status": "passed",
+          "ms": 15
+        },
+        {
+          "name": "admin authorization, pause and webhook hygiene > non-admin cannot invoke admin commands",
+          "status": "passed",
+          "ms": 19
+        },
+        {
+          "name": "admin authorization, pause and webhook hygiene > empty admin list denies everyone",
+          "status": "passed",
+          "ms": 29
+        },
+        {
+          "name": "admin authorization, pause and webhook hygiene > pause blocks new enrollment and claims; resume restores",
+          "status": "passed",
+          "ms": 17
+        },
+        {
+          "name": "admin authorization, pause and webhook hygiene > payment flow flag off -> customer endpoints refuse",
+          "status": "passed",
+          "ms": 20
+        },
+        {
+          "name": "admin authorization, pause and webhook hygiene > webhook requires the secret and processes each update_id once",
+          "status": "passed",
+          "ms": 14
+        },
+        {
+          "name": "access edge cases > invite creation failure retries; ambiguous approve leaves link usable",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "access edge cases > bot lacking invite rights: bounded retries, then failed with an admin alert; no access granted",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "access edge cases > expired, refunded and wrong-chat requests are not approved; /link reissues only for the owner",
+          "status": "passed",
+          "ms": 20
+        },
+        {
+          "name": "access edge cases > already-participant answer counts as admitted",
+          "status": "passed",
+          "ms": 16
+        }
+      ]
+    },
+    {
+      "file": "tests/e2e/financial-integrity.test.ts",
+      "tests": [
+        {
+          "name": "WO-111 financial integrity (synthetic) > correct amount and reference with the WRONG payer digits never auto-approves; it goes to a human",
+          "status": "passed",
+          "ms": 58
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > a credit with no payer digits at all is never enough on its own",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > credit to a receiving account that is not the merchant's goes to review",
+          "status": "passed",
+          "ms": 15
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > overpayment: never auto-approved, and the allocation guard refuses a manual /approve too",
+          "status": "passed",
+          "ms": 15
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > a claim the customer typed with a different amount than the fee is refused before it exists",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > pending/failed payment (no merchant credit): waits, cannot be approved against a credit, grants nothing",
+          "status": "passed",
+          "ms": 28
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > duplicate approval requests: the second /approve changes nothing; one allocation, one entitlement, one audit row",
+          "status": "passed",
+          "ms": 22
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > a rejected claim can never be approved afterwards (claim state machine)",
+          "status": "passed",
+          "ms": 19
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > a reversed credit cannot be allocated, and an allocated one cannot be reused for a second enrollment",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > a second identical credit (same provider reference, new device event) is refused by the database",
+          "status": "passed",
+          "ms": 13
+        },
+        {
+          "name": "WO-111 financial integrity (synthetic) > concurrent automatic and manual approvals of one claim: exactly one allocation",
+          "status": "passed",
+          "ms": 15
+        }
+      ]
+    },
+    {
+      "file": "tests/e2e/receipt-queue.test.ts",
+      "tests": [
+        {
+          "name": "receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 800 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth",
+          "status": "passed",
+          "ms": 963
+        },
+        {
+          "name": "receipt queue orchestration (mock reader, simulated reading time) > 100 queued receipts at 2500 ms each: a busy healthy processor keeps waiting jobs up to 10 min; nothing read twice; every customer told the truth",
+          "status": "passed",
+          "ms": 790
+        },
+        {
+          "name": "receipt queue orchestration (mock reader, simulated reading time) > processor down: waiting jobs fail after 3 minutes with a notice, and new receipts are not queued at all",
+          "status": "passed",
+          "ms": 134
+        },
+        {
+          "name": "receipt queue orchestration (mock reader, simulated reading time) > processor healthy but busy: a job waiting 5 minutes is kept (the old rule failed it at 3)",
+          "status": "passed",
+          "ms": 30
+        },
+        {
+          "name": "receipt queue orchestration (mock reader, simulated reading time) > WO-120: a result from an expired lease is refused (409), even before anyone re-leases; the new holder's result is stored once",
+          "status": "passed",
+          "ms": 30
+        }
+      ]
+    },
+    {
+      "file": "tests/e2e/telegram-native.test.ts",
+      "tests": [
+        {
+          "name": "language selection and persistence (WO-065/066) > first contact gets the bilingual welcome with two equal buttons; nothing else, no language pre-selected",
+          "status": "passed",
+          "ms": 25
+        },
+        {
+          "name": "language selection and persistence (WO-065/066) > Amharic and English selection; the saved language survives a backend restart and is not asked again",
+          "status": "passed",
+          "ms": 21
+        },
+        {
+          "name": "language selection and persistence (WO-065/066) > /language and the menu button change the language, confirm it, and return to the same step",
+          "status": "passed",
+          "ms": 39
+        },
+        {
+          "name": "language selection and persistence (WO-065/066) > invalid, expired, foreign and group language presses change nothing",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "affiliate link, pricing and attribution across language changes (WO-065/067) > a valid link is recorded before the language step, skips the question, shows only 3,000 ETB, and survives language changes",
+          "status": "passed",
+          "ms": 25
+        },
+        {
+          "name": "affiliate link, pricing and attribution across language changes (WO-065/067) > direct entry: exactly two choices, no price or discount before the answer, then only the matching fee",
+          "status": "passed",
+          "ms": 16
+        },
+        {
+          "name": "affiliate link, pricing and attribution across language changes (WO-065/067) > an invalid link gives the two-option question (no discount from the link itself)",
+          "status": "passed",
+          "ms": 12
+        },
+        {
+          "name": "message catalogue coverage (WO-064/068) > every message exists in both languages with the same placeholders, and renders without leftovers",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "message catalogue coverage (WO-064/068) > buttons exist in both languages; Amharic labels carry no English explanations in parentheses",
+          "status": "passed",
+          "ms": 11
+        },
+        {
+          "name": "message catalogue coverage (WO-064/068) > a missing placeholder value is an error, never a visible {placeholder}",
+          "status": "passed",
+          "ms": 10
+        },
+        {
+          "name": "message catalogue coverage (WO-064/068) > HTML in variables is escaped; Unicode passes through",
+          "status": "passed",
+          "ms": 10
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > screenshot: received -> read -> details shown -> Confirm -> canonical claim for the fee; never \"verified\"",
+          "status": "passed",
+          "ms": 1534
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > PDF (text layer + QR) and telebirr: read, payer digits asked when the receipt has none, then claimed",
+          "status": "passed",
+          "ms": 1030
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > flagged reference: compare line shown until the customer edits it; status in Amharic; example amount is the own fee",
+          "status": "passed",
+          "ms": 33
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > correction: Edit Details -> reference and amount, then confirm with the corrected values",
+          "status": "passed",
+          "ms": 653
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > OCR/QR disagreement and unreadable receipts ask for another receipt or manual entry; manual entry works",
+          "status": "passed",
+          "ms": 660
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > unsupported, oversized and malformed files: clear message, no download of unsupported ones",
+          "status": "passed",
+          "ms": 26
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > processor down: nothing queued, customer offered manual entry; processor timeout: job fails and the customer is told",
+          "status": "passed",
+          "ms": 104
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > duplicates: the same file while reading is refused, after reading it reuses the result; daily limit applies",
+          "status": "passed",
+          "ms": 609
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > wrong state: files outside the flow are not queued; cancelling during processing drops the result silently",
+          "status": "passed",
+          "ms": 129
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > SEC-06: a stale lease holder cannot read or post; an expired lease nobody renews fails and the customer is told",
+          "status": "passed",
+          "ms": 81
+        },
+        {
+          "name": "native receipt conversation (WO-071..076) > a language change mid-flow keeps the step, the pending job and the claim; the notice comes in the new language",
+          "status": "passed",
+          "ms": 612
+        },
+        {
+          "name": "processor routes, privacy and website retirement (WO-070/072/077) > receipt routes: off without a token, 401 with a wrong one, strict result schema, file only while leased",
+          "status": "passed",
+          "ms": 47
+        },
+        {
+          "name": "processor routes, privacy and website retirement (WO-070/072/077) > only permitted fields are stored; no file bytes are kept; old jobs are deleted after 7 days",
+          "status": "passed",
+          "ms": 578
+        },
+        {
+          "name": "processor routes, privacy and website retirement (WO-070/072/077) > the bot token and Telegram file URLs never reach a customer message or an API response body",
+          "status": "passed",
+          "ms": 588
+        },
+        {
+          "name": "processor routes, privacy and website retirement (WO-070/072/077) > mock file/call routes exist only in local mock mode on loopback with the webhook secret",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "processor routes, privacy and website retirement (WO-070/072/077) > the customer website is removed in every environment; the dashboard and brand assets stay (WO-098)",
+          "status": "passed",
+          "ms": 31
+        }
+      ]
+    },
+    {
+      "file": "tests/e2e/unresolved-credit.test.ts",
+      "tests": [
+        {
+          "name": "credit without a provider reference > is stored under a hash placeholder, alerts admins and is never auto-matched",
+          "status": "passed",
+          "ms": 81
+        },
+        {
+          "name": "credit without a provider reference > contract: exactly one of reference / receiptKey; a placeholder cannot be sent as a reference",
+          "status": "passed",
+          "ms": 29
+        },
+        {
+          "name": "credit without a provider reference > customers cannot claim a placeholder reference",
+          "status": "passed",
+          "ms": 20
+        },
+        {
+          "name": "credit without a provider reference > admin links it to a claim with a reason; amount must match; it cannot be linked twice",
+          "status": "passed",
+          "ms": 60
+        },
+        {
+          "name": "credit without a provider reference > wrong amount or provider is refused atomically",
+          "status": "passed",
+          "ms": 22
+        }
+      ]
+    },
+    {
+      "file": "tests/integration/receipt-processor.test.ts",
+      "tests": [
+        {
+          "name": "receipt processor service > leases, downloads, reads and posts one job, then exits with --once; logs carry no token or receipt values",
+          "status": "passed",
+          "ms": 2379
+        },
+        {
+          "name": "receipt processor service > WO-088: Worker outage and a lost acknowledgement: bounded retries, the job is read once, one notice",
+          "status": "passed",
+          "ms": 13400
+        },
+        {
+          "name": "receipt processor service > WO-088: a processor killed mid-job: the lease expires, a restarted processor finishes it once",
+          "status": "passed",
+          "ms": 1448
+        },
+        {
+          "name": "receipt processor service > stops at once on a rejected token (configuration error, --once exits 1), refuses plain http to a remote host, and refuses a short token",
+          "status": "passed",
+          "ms": 208
+        }
+      ]
+    },
+    {
+      "file": "tests/integration/receipt-reader.test.ts",
+      "tests": [
+        {
+          "name": "receipt reader (synthetic fixtures) > screenshot OCR: principal amount, not total debited / fees; QR reference used; PNG, JPEG, WebP",
+          "status": "passed",
+          "ms": 3659
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > Telegram-compressed (small) and rotated photos are still read",
+          "status": "passed",
+          "ms": 1293
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > OCR and QR disagreeing on the reference is flagged as a conflict (customer must correct)",
+          "status": "passed",
+          "ms": 612
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > a receipt without a reference or amount gives partial fields (customer fills the rest)",
+          "status": "passed",
+          "ms": 579
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > PDF: text layer read directly, QR decoded from the rendered page; scanned PDF goes through OCR",
+          "status": "passed",
+          "ms": 955
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > MC-REC-003: an OCR-only reference that may be misread is flagged, never silently shown or rewritten",
+          "status": "passed",
+          "ms": 1979
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > refuses unsafe or unsupported files with a specific error, without throwing",
+          "status": "passed",
+          "ms": 48
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > a job over its time limit returns timeout and the reader keeps working",
+          "status": "passed",
+          "ms": 3567
+        },
+        {
+          "name": "receipt reader (synthetic fixtures) > output carries only permitted fields: no names, balances or raw text",
+          "status": "passed",
+          "ms": 1
+        }
+      ]
+    }
+  ]
+}

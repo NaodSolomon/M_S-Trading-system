@@ -1,6 +1,6 @@
 # Decision register
 
-Updated 2026-12-14 (MC-INTEGRATION-006A; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
+Updated 2026-12-14 (MC-INTEGRATION-006B, after MC-INTEGRATION-006A; first updated 2026-12-10). Status values: CONFIRMED · PROPOSED (provisional default in code, needs client sign-off) · OPEN · BLOCKED.
 Overall go/no-go for collecting real payments: **NO-GO** (D01, D04, D05 blocked). Local synthetic development: GO (owner authorization MC-OVERNIGHT-001).
 
 ## Consolidated outstanding decisions (MC-OVERNIGHT-002, 2026-12-13)
@@ -50,6 +50,19 @@ One list of everything still waiting on the owner or client. **Recommendations a
 | D-34 | Midnight palette (near-black surfaces, warm gold accent #d6ac55, chart series #c0923a) is developer-chosen (the supplied logo is monochrome and brand-info names no colours); deliberately unlike the reference image's cyan/violet | PROVISIONAL (not the client's final brand colours) | same |
 | D-35 | Midnight uses a temporary "M_S" text mark until a licensed dark-mode logo is supplied | PROVISIONAL (MC-BRAND-002) | same |
 | D-36 | Receipt queue: jobs wait up to 10 min while the processor is polling; 3 min while it is down | PROVISIONAL (developer; confirm the customer wait) | MC-REC-004 |
+
+## MC-INTEGRATION-006B decisions (2026-12-14)
+
+| ID | Decision | Status | Evidence |
+|---|---|---|---|
+| D-37 | Receipt processor retries transient Worker/network failures after a fixed 4 s (from the end of the failed attempt); no exponential backoff, no give-up count | **CONFIRMED (owner)** | `poller.mjs`, MC-REC-005 |
+| D-38 | Rejected processor token (401/403): stop polling, stay up reporting `configuration_error` on `/health` (no container restart loop); `--once` exits 1 | PROVISIONAL (developer) | `poller.mjs` |
+| D-39 | 429 waits for Retry-After, clamped to 4 s .. 5 min | PROVISIONAL (developer) | `poller.mjs` |
+| D-40 | The Worker refuses a receipt result whose lease has expired, even if nobody re-leased the job yet | CONFIRMED (developer; safety, follows WO-120) | `apps/worker/src/receipts/index.ts` |
+| D-41 | Two different FT references in one receipt, or a QR naming another provider, are a conflict the customer must correct | CONFIRMED (developer; follows WO-124 "no silent selection") | MC-REC-007 |
+| D-42 | Midnight dashboard refinement deferred; Classic stays default (D-33) | **CONFIRMED (owner)** | — |
+| D-43 | Queue wait limits (D-36: 10 min busy / 3 min down) unchanged in 006B; no new customer "keep waiting" choice added | PROVISIONAL (owner to approve limits) | `queue-regression-results.md` |
+| D-44 | R1-R5 payer-ownership options reviewed again; none adopted; automatic genuine matching stays off; manual review stays | BLOCKED on owner (D-16) | `financial-integrity-results.md` |
 
 ## Implementation decisions (developer, MC-OVERNIGHT-002)
 | ID | Decision | Rationale |

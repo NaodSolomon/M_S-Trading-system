@@ -98,6 +98,31 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-006B (2026-12-14; synthetic fixtures; mock Worker/reader on a fake clock; owner results as reported)
+
+Owner results below are as reported by the owner on 2026-12-14 and are not re-run by the agent. Earlier rows are kept as they were.
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| 6B-OWN-01 | Smoke on the owner's restarted 8787 (supersedes SMOKE-02 "NOT RUN" rows) | **PASS 31/31 (owner-confirmed)**; MC-REPORT-001 closed | owner report |
+| 6B-OWN-02 | Gmail inbox receipt of the 006A Resend test email (6A-EML-02) | **PASS (owner-confirmed)**; no further email sent | owner report |
+| 6B-OWN-03 | Email appearance approval | NOT CONFIRMED (separate from delivery) | — |
+| 6B-OWN-04 | Classic dashboard | ACCEPTED (owner) | — |
+| 6B-OWN-05 | Midnight dashboard | Inspected, NOT ACCEPTED as final; refinement DEFERRED (owner) | — |
+| 6B-PRC-01 | Fixed 4 s retry for unreachable/timeout/5xx; no give-up; 429 Retry-After; 401/403 stops without restart loop; no overlapping requests; shutdown cancels the wait | PASS (22 fake-clock tests) + real container: polls 4 s apart, `/ready` 503, 0 restarts | `retry-timing-results.json`, `container/run-unreachable.txt` |
+| 6B-PRC-02 | Download interruption: before/during download, recovery, cancellation (409), lease ending, 413/unsupported not re-downloaded, reader crash survived | PASS (mock Worker) | `processor-recovery-results.json` |
+| 6B-PRC-03 | Result submission: Worker down after OCR then back (OCR once, same body), lost ack then 409, cancelled/superseded 409, rejected 400, lease ending; Worker refuses an expired-lease result and a stale holder | PASS (mock + real Worker routes) | `result-submission-recovery.md` |
+| 6B-PRC-04 | Health: liveness vs readiness; starting/reconnecting/disconnected/busy/operational/configuration_error; no token/lease/reference in health | PASS (unit + container) | `processor-health-results.md` |
+| 6B-RCP-01 | Synthetic extraction acceptance, 32 cases (R01-R17 incl. variants + 7 PDF/QR cases), production isolated reader | 9 exact, 5 flagged, 13 safe fallback, 5 rejected as expected, **0 incorrect unflagged** after MC-REC-007 fix (2 before), 0 unexpected failures | `receipt-acceptance-summary.md` |
+| 6B-RCP-02 | Genuine CBE / telebirr receipts (G01-G03) | NOT RUN (owner-supplied authorized evidence needed) | — |
+| 6B-RCP-03 | Amharic-script receipts | NOT RUN; OCR has the English model only | — |
+| 6B-Q-01 | Queue regression: 100/250/500 waiting jobs (mock reader), busy vs down, cancellation, late result | see `queue-regression-results.md` | `queue-staged-run.txt` |
+| 6B-FIN-01 | Targeted financial/receipt regression after the processor and Worker changes | PASS 109/109 | `financial-integrity-results.md` |
+| 6B-VER-01 | `npm run verify` | PASS (see report for counts) | `verify-full.txt` |
+| 6B-CTR-01 | Linux amd64 image rebuilt with the 006B code and run | PASS after MC-CTR-001 fix | `container/` |
+| 6B-SMOKE-01 | Isolated Worker smoke on this batch's code | NOT RUN (time budget) | — |
+| LIVE-* | Live Telegram, physical phones, genuine payments | NOT RUN | — |
+
 ## MC-INTEGRATION-006A (2026-12-14; synthetic; mock Telegram; one real email)
 
 Levels: **auto** = automated test; **local** = real `wrangler dev` + local D1; **sim** = simulated clock or mock reader; **real** = a real external service. Nothing here is live-Telegram, physical-device or genuine-provider acceptance. WO-109/110 (new receipt fixtures, expanded OCR/PDF/QR acceptance) are **DEFERRED BY OWNER**, neither passed nor failed: `docs/runbooks/receipt-acceptance-testing.md`.

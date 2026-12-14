@@ -1,0 +1,123 @@
+{
+  "note": "vitest JSON reporter output, trimmed to test names/status/duration. Mock Worker, mock reader, fake clock unless stated in the test name.",
+  "numPassedTests": 22,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "files": [
+    {
+      "file": "tests/unit/receipt-poller.test.ts",
+      "tests": [
+        {
+          "name": "WO-118 fixed 4-second reconnection > Worker unavailable for several polls: retries every 4 s, then resumes automatically",
+          "status": "passed",
+          "ms": 18
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > every transient class waits exactly 4 s: refused, timeout, 500, 502, 503, 504",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > the 4 s starts after the failed attempt finishes (a 30 s timeout is followed by a request 4 s later)",
+          "status": "passed",
+          "ms": 0
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > extended outage (500 failed polls): never gives up, recovers, logs stay bounded",
+          "status": "passed",
+          "ms": 3
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > health: reconnecting -> disconnected after the threshold (not ready), busy while reading (ready), back to operational",
+          "status": "passed",
+          "ms": 2
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > never two requests at once",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > invalid token: explicit configuration error, one request, no retry; --once exits 1",
+          "status": "passed",
+          "ms": 2
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > invalid token without --once: stays up reporting configuration_error (no restart loop) until stopped",
+          "status": "passed",
+          "ms": 24
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > 429 respects Retry-After (seconds or date), at least 4 s, at most 5 min",
+          "status": "passed",
+          "ms": 4
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > graceful shutdown while waiting to retry: the wait is cancelled and run() returns at once",
+          "status": "passed",
+          "ms": 9
+        },
+        {
+          "name": "WO-118 fixed 4-second reconnection > empty healthy queue keeps the 2 s idle poll",
+          "status": "passed",
+          "ms": 15
+        },
+        {
+          "name": "WO-119 download interruption recovery > network down before the download: retried every 4 s, file read once, result posted once",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-119 download interruption recovery > connection lost during the download: retried, recovered",
+          "status": "passed",
+          "ms": 0
+        },
+        {
+          "name": "WO-119 download interruption recovery > Worker cannot fetch from Telegram (502): retried; Worker 409 (customer cancelled during the outage): stop, nothing read or posted",
+          "status": "passed",
+          "ms": 0
+        },
+        {
+          "name": "WO-119 download interruption recovery > outage longer than the lease: gives up before the lease ends, posts nothing, keeps polling",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-119 download interruption recovery > too large (413) and unsupported files: one failure result, never downloaded again",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-119 download interruption recovery > a reader crash does not stop the processor: the next job is still processed",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-120 result submission recovery > Worker down right after OCR, back before the lease ends: same result posted every 4 s, OCR not repeated",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-120 result submission recovery > lost acknowledgement then 409 (already stored): stops, one read, no further posts",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-120 result submission recovery > cancelled or superseded by manual entry (409) and rejected body (400): one post, no retry",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-120 result submission recovery > Worker down until the lease ends: stops posting before expiry (post 0), never re-reads",
+          "status": "passed",
+          "ms": 1
+        },
+        {
+          "name": "WO-120 result submission recovery > health carries no token, lease, reference or amount",
+          "status": "passed",
+          "ms": 0
+        }
+      ]
+    }
+  ]
+}

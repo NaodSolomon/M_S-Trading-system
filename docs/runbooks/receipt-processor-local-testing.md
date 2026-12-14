@@ -23,7 +23,7 @@ All commands are PowerShell, run from the repository root.
 |---|---|
 | Worker (mock Telegram, 8787) | `npm run dev` |
 | Processor for 8787 | `npm run receipt:processor` |
-| Processor for the live-test Worker (8788) | `npm run receipt:processor -- --worker http://127.0.0.1:8788 --vars apps/worker/.dev.vars.live` |
+| Processor for the live-test Worker (8788) | `npm run receipt:processor -- --worker http://127.0.0.1:8788` (006B correction: `dev:live` takes `RECEIPT_PROCESSOR_TOKEN` from `.dev.vars`; `.dev.vars.live` has none, so the old `--vars apps/worker/.dev.vars.live` form fails with "token not set") |
 | Health | `Invoke-RestMethod http://127.0.0.1:8790/health` |
 | Process the queue once, then exit | `npm run receipt:processor -- --once` |
 | Stop | Ctrl+C in the processor window (finishes the current job first) |
@@ -98,3 +98,25 @@ Images above 25 megapixels are refused before decoding (was 40 MP before MC-OVER
 ## 6. Limits
 
 Accuracy on **genuine** CBE and telebirr receipts is unknown: only synthetic layouts were tested (MC-REC-003). OCR can still confuse O and 0 (for example `TBSYNO00042` for `TBSYN00042`); such references are now flagged for the customer to check (MC-REC-003 mitigated, not solved). Amounts were correct in every synthetic load-test read. The owner's laptop must not be the production host (see the hosting section of the architecture document).
+
+
+## 006B: retry, health and readiness (current behaviour)
+
+Authoritative for the processor as of MC-INTEGRATION-006B; older notes above about exponential backoff or giving up after 20 failed polls are **superseded**.
+
+- Worker down, network error, timeout, HTTP 500/502/503/504: retry after **4 s**, counted from the end of the failed attempt, indefinitely (owner decision D-37). Logged for the first 3 failures, then once a minute; `reconnected after N failed poll(s)` when it is back.
+- HTTP 429: waits for `Retry-After` (4 s to 5 min).
+- Token rejected (401/403): `configuration error: token rejected ... not retrying`; the processor stays up (no restart loop) until Ctrl+C. With `--once` it exits 1.
+- Download and result post retry every 4 s while the job's lease lasts; the result is kept in memory, the receipt is not read twice.
+- Ctrl+C during a retry wait stops at once; during a read it finishes the current job first.
+
+```powershell
+# Normal (8787) and live-test (8788) processors: one at a time (both use health port 8790)
+npm run receipt:processor
+npm run receipt:processor -- --worker http://127.0.0.1:8788
+# Liveness (always 200) and readiness (200 only when polling works, 503 while reconnecting)
+Invoke-RestMethod http://127.0.0.1:8790/health
+try { (Invoke-WebRequest http://127.0.0.1:8790/ready).StatusCode } catch { $_.Exception.Response.StatusCode.value__ }
+# Synthetic receipt acceptance (writes fixtures + results; no network, no Worker needed)
+node services/receipt-processor/acceptance.mjs
+```

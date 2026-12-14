@@ -1,5 +1,8 @@
 # Morning acceptance checklist after MC-INTEGRATION-006A
 
+> **006B update (2026-12-14):** owner reported part A (8787 smoke 31/31, MC-REPORT-001 closed) and the Gmail receipt in part B as PASS. Classic accepted; Midnight not accepted (refinement deferred). The receipt processor now retries every 4 s and has `/ready` (see `receipt-processor-local-testing.md`).
+
+
 Work top to bottom. Each line says what to run, what you should see, and what to record. **Engineering work is done; everything below is owner or client acceptance.** Nothing here is marked passed until you run it.
 
 Open PowerShell in `C:\Users\naods\Documents\Projects\Masterclass-enrollment`.

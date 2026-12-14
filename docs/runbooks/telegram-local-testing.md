@@ -101,7 +101,7 @@ Wait for `Ready on http://127.0.0.1:8788`. Stop it with `Ctrl+C`.
 
 Terminal 2, the receipt processor (only for receipt scenarios; one instance at a time):
 ```powershell
-npm run receipt:processor -- --worker http://127.0.0.1:8788
+npm run receipt:processor -- --worker http://127.0.0.1:8788   # token comes from apps/worker/.dev.vars (dev:live loads it too); do not pass --vars .dev.vars.live
 ```
 Wait for `receipt processor polling http://127.0.0.1:8788`. Health check from any terminal: `Invoke-RestMethod http://127.0.0.1:8790/health`. Stop it with `Ctrl+C` (it finishes the current receipt first). It uses about 70 MB idle plus a reader child of about 220–390 MB per receipt (measured in MC-OVERNIGHT-002; the child is replaced past 450 MB).
 

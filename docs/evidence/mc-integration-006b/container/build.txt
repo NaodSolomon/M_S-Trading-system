@@ -1,0 +1,5 @@
+#18 exporting manifest list sha256:e5c2f1ba612c32fe645b9228189500d49c8d69383c5ffff1a53acc4c9cae1a5a done
+#18 naming to docker.io/ms-trading/receipt-processor:006b-test done
+#18 unpacking to docker.io/ms-trading/receipt-processor:006b-test 0.0s done
+#18 DONE 0.1s
+BUILD EXIT 0

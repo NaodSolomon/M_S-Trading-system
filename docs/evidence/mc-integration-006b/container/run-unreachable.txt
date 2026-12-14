@@ -1,0 +1,12 @@
+# 006B image, Worker URL unreachable on purpose (http://127.0.0.1:9 inside the container), synthetic token
+## /health after ~11 s
+{"ok":true,"alive":true,"ready":false,"status":"reconnecting","busy":false,"startedAt":"2026-12-14T05:56:36.559Z","lastPollOk":null,"consecutiveFailures":3,"lastFailureCategory":"worker_unreachable","nextRetryAt":"2026-12-14T05:56:48.585Z","processed":0,"failed":0}
+## /ready HTTP status
+503
+## container state
+status=running restarts=0
+## logs
+05:56:36 receipt processor polling http://127.0.0.1:9 (health http://127.0.0.1:8790/health, readiness /ready)
+05:56:36 poll failed: Worker unreachable (TypeError); retry in 4 s (failure 1)
+05:56:40 poll failed: Worker unreachable (TypeError); retry in 4 s (failure 2)
+05:56:44 poll failed: Worker unreachable (TypeError); retry in 4 s (failure 3)

@@ -30,6 +30,8 @@ Accuracy on genuine receipts is unknown (**MC-REC-003, open, release gate**).
 
 ## 3. Continuation tasks (from the package; run when the owner authorizes)
 
+**006B status (2026-12-14):** R1, R3, R4, R5 EXECUTED automatically on synthetic fixtures (`node services/receipt-processor/acceptance.mjs`; results `docs/evidence/mc-integration-006b/receipt-acceptance-summary.md`). R2 (owner visual check of `docs/evidence/receipt-qa/synthetic/`), R6 (manual corrections through the bot), R7-R9 (genuine evidence) and R10 (VPS throughput) are still NOT RUN.
+
 | # | Task | How | Evidence |
 |---|---|---|---|
 | R1 | Generate the new synthetic image fixtures named in the revised spec | Extend `services/receipt-processor/fixtures.mjs` (generator), then `node services/receipt-processor/cli.mjs --write-fixtures <folder>` | fixture list + one image of each kind |
