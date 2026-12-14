@@ -26,3 +26,20 @@ describe('production template (wrangler.production.example.jsonc)', () => {
     expect(missingConfig(env)).toEqual(expect.arrayContaining(['ADMIN_TELEGRAM_IDS', 'RECEIPT_PROCESSOR_TOKEN (32+ characters)', 'TELEGRAM_WEBHOOK_SECRET (32+ random characters)']));
   });
 });
+
+describe('receipt processor container (006B)', () => {
+  it('the Dockerfile copies every local module the processor imports (a missing one crashed the 006B image at start)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const dir = 'services/receipt-processor/';
+    const docker = readFileSync(`${dir}Dockerfile`, 'utf8');
+    const seen = new Set<string>();
+    const walk = (f: string) => {
+      if (seen.has(f)) return;
+      seen.add(f);
+      for (const m of readFileSync(dir + f, 'utf8').matchAll(/from '\.\/([\w-]+\.mjs)'|import\('\.\/([\w-]+\.mjs)'\)|new URL\('\.\/([\w-]+\.mjs)'/g)) walk(m[1] ?? m[2] ?? m[3]!);
+    };
+    walk('server.mjs');
+    walk('reader-child.mjs');
+    expect([...seen].filter((f) => !docker.includes(`${dir}${f}`))).toEqual([]);
+  });
+});

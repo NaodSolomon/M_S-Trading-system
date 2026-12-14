@@ -63,6 +63,11 @@ export function combine(text, qr) {
     else fields.reference = fromQr.reference; // exact where OCR may be noisy
   }
   fields.provider ??= fromQr.provider;
+  // 006B (WO-124): never pick silently between conflicting values. Two different CBE FT references on one receipt,
+  // or a QR naming another provider than the text, send the customer to correct it.
+  // shortcut: only FT references are counted; extend to labelled telebirr references if genuine samples show two.
+  if (new Set(((text ?? '').match(/\bFT(?=[A-Z0-9]{0,9}\d)[A-Z0-9]{10}(?![A-Z])/g) ?? []).map(confusable)).size > 1) fields.conflict = true;
+  if (fromQr.provider && fromText.provider && fromQr.provider !== fromText.provider) fields.conflict = true;
   return permittedFields(fields);
 }
 

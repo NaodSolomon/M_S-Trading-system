@@ -26,7 +26,7 @@ COPY --from=deps --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root packages/domain/package.json packages/domain/
 COPY --chown=root:root packages/domain/src packages/domain/src
 COPY --chown=root:root services/receipt-processor/package.json services/receipt-processor/
-COPY --chown=root:root services/receipt-processor/server.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/
+COPY --chown=root:root services/receipt-processor/server.mjs services/receipt-processor/poller.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/
 # Code and dependencies are owned by root and read-only to the service user.
 USER node
 # The health server listens on 127.0.0.1 inside the container only.

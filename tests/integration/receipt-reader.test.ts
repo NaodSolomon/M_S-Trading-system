@@ -37,6 +37,10 @@ describe('receipt reader (synthetic fixtures)', () => {
     expect(f.qrReference).toBe('FT26OTHER999');
     // O/0 and I/1 OCR confusions alone are not a conflict; the exact QR value wins.
     expect(combine('Reference No: FT26SYNOOO1A\nAmount: 3,000.00 ETB', 'FT26SYN0001A')).toMatchObject({ reference: 'FT26SYN0001A' });
+    // 006B: two different FT references in the text, or a QR naming another provider, are conflicts too.
+    expect(combine('Provider: CBE\nReference No: FT26SYN3001A\nRelated reference: FT26SYN3002B\nAmount: 3,000.00 ETB', null).conflict).toBe(true);
+    expect(combine('Reference No: FT26SYN0001A\nCopy: FT26SYNOOO1A\nAmount: 3,000.00 ETB', null).conflict).toBeUndefined(); // OCR variant of the same
+    expect(combine('Provider: CBE\nReference No: FT26SYN4001Q\nAmount: 3,000.00 ETB', 'telebirr TBSYN4001Q').conflict).toBe(true);
   }, 30_000);
 
   it('a receipt without a reference or amount gives partial fields (customer fills the rest)', async () => {
