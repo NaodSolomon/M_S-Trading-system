@@ -175,7 +175,7 @@ Secrets: `secrets:check` OK. No tokens, pairing codes or login links appear in c
 - `3760863` wrong-recipient guard (WO-163)
 - One final docs commit (this report, registers, runbook, evidence)
 
-**Migration:** `apps/worker/migrations/0007_commission_channels_final_flow.sql`. It was **not applied** to any of your existing databases: they run 007A code. It is applied to new databases (unified, smoke). Backups taken before the batch are in `apps/worker/.wrangler/backups/pre-007b-20261214/` in the main checkout.
+**Migration:** `apps/worker/migrations/0007_commission_channels_final_flow.sql`. It was **not applied** to any of your existing databases: they run 007A code. It was applied to a fresh smoke database (8799, since removed from use) and is applied to `state-unified` when you run the runbook's first-time step; that database does not exist yet. Backups taken before the batch are in `apps/worker/.wrangler/backups/pre-007b-20261214/` in the main checkout.
 
 **APKs** (`C:\Users\naods\Documents\Projects\Masterclass-enrollment\artifacts\mc-integration-007b\`, git-ignored):
 
