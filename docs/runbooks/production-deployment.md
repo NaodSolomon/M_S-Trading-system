@@ -108,6 +108,18 @@ npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc
 npx wrangler d1 migrations list DB --remote --config wrangler.production.jsonc      # "No migrations to apply"
 ```
 
+**The campaign (007C).** Migrations 0008 (Bertemios price column) and 0009 (support tables) are part of the set above.
+Then create the campaign and Kmoney's affiliate row from the template, after replacing every `REPLACE_…` value
+(opening and closing times, Kmoney's affiliate code: none of them is known yet, MC-CFG-002):
+
+```powershell
+copy seed\production-campaign.example.sql seed\production-campaign.sql   # git-ignored copy; edit the REPLACE_ values
+npx wrangler d1 execute DB --remote --config wrangler.production.jsonc --env staging --file seed/production-campaign.sql
+npx wrangler d1 execute DB --remote --config wrangler.production.jsonc --file seed/production-campaign.sql
+```
+
+It sets "2027 The Elite Circle Masterclass" with 330000 / 300000 (Kmoney) / 315000 (Bertemios) minor units.
+
 **Every later migration** (migrations are additive; never edit one that is already applied):
 1. Export production and note the time (`docs/runbooks/backup-and-recovery.md`, "Before every migration").
 2. Apply to staging, deploy the new code to staging, and test it.
@@ -124,6 +136,7 @@ npx wrangler secret put TELEGRAM_WEBHOOK_SECRET  --config wrangler.production.js
 npx wrangler secret put RECEIPT_PROCESSOR_TOKEN  --config wrangler.production.jsonc   # 32+ random characters
 npx wrangler secret put ADMIN_TELEGRAM_IDS       --config wrangler.production.jsonc   # comma-separated numeric IDs
 npx wrangler secret put DASHBOARD_VIEWER_IDS     --config wrangler.production.jsonc   # client viewer IDs (Decision D-22)
+npx wrangler secret put DASHBOARD_ROLES          --config wrangler.production.jsonc   # optional (007C): id:role,… with owner|finance|support|viewer
 npx wrangler secret list --config wrangler.production.jsonc                           # names only, never values
 ```
 
@@ -203,6 +216,11 @@ reports are still generated and wait as `pending`. The one-off owner-authorized 
 ## 9. Dashboard access
 
 - Viewer Telegram IDs go in the `DASHBOARD_VIEWER_IDS` secret.
+- Roles (007C): admins are `owner` and viewers are `viewer` unless `DASHBOARD_ROLES` says otherwise, for example
+  `111:finance,222:support`. Finance and viewer see analytics only; support sees only Customer Support; only owner
+  sees both. The server enforces this on every route.
+- Customer Support appears only with `SUPPORT_TICKETS_ENABLED="true"` (keep `"false"` until the support staff are
+  named and the support wording is approved, MC-SUP-001).
 - A viewer sends `/dashboard` to the bot in a private chat, then opens the single-use link within 10 minutes. Sessions
   last 8 hours.
 - To remove access, update the secret without that ID. The viewer's next request is refused.
@@ -265,7 +283,9 @@ Until the owner's release decision is recorded in `docs/decisions/REGISTER.md` (
 | `PAYMENT_FLOW_ENABLED` | `"false"` | Payment collection |
 | `AUTO_MATCH_CBE_ENABLED`, `AUTO_MATCH_TELEBIRR_ENABLED` | `"false"` | Automatic matching |
 | `ALLOWED_TEMPLATES` | `""` | Genuine SMS templates (also empty in the Android production flavour) |
-| `RECEIVING_ACCOUNTS` | `""` | Genuine receiving accounts |
+| `RECEIVING_ACCOUNTS` | `"cbe:2065,telebirr:8269"` (007C, provisional) | Founder-supplied accounts. Not yet seen in a genuine SMS: confirm the suffix format with the first genuine credit (MC-AND-005) |
+| `SUPPORT_TICKETS_ENABLED` | `"false"` | Two-way support (needs staff ids and approved wording) |
+| `PAYMENT_INSTRUCTIONS`, `PAYMENT_INSTRUCTIONS_AM` | the official merchant details (007C) | Shown only to registered customers, and registering needs `PAYMENT_FLOW_ENABLED`; the Amharic labels await approval |
 | `EMAIL_MODE` / `EMAIL_LIVE_ENABLED` | `"disabled"` / `"false"` | Real report email (separate email approval) |
 | `ALLOW_SYNTHETIC_EVENTS` | unset | Never in production |
 | `ENVIRONMENT` | `"production"` | Keeps synthetic data refused |

@@ -41,6 +41,9 @@
     "INFLUENCER_1_NAME": "Kmoney",
     "INFLUENCER_2_NAME": "Bertemios",
     "SUPPORT_CONTACT": "",
+    // Two-way support tickets (007C): keep "false" until the owner names the support staff (DASHBOARD_ROLES secret)
+    // and approves the proposed support wording (P-SUP-01..05).
+    "SUPPORT_TICKETS_ENABLED": "false",
     // Founder-supplied official merchant payment details (007C WO-214). Production only: local, QA and demo configs
     // never carry them (tests/unit/production-config.test.ts), so no tester is ever shown a real account to pay.
     // The Amharic labels are developer-proposed and await owner approval (docs/reports/MC-INTEGRATION-007C.md).
@@ -53,5 +56,5 @@
     "EMAIL_FROM": ""
   }
   // Secrets (wrangler secret put): TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET (32+ random characters),
-  // RECEIPT_PROCESSOR_TOKEN (32+), ADMIN_TELEGRAM_IDS, DASHBOARD_VIEWER_IDS, INFLUENCER_1_EMAIL, RESEND_API_KEY.
+  // RECEIPT_PROCESSOR_TOKEN (32+), ADMIN_TELEGRAM_IDS, DASHBOARD_VIEWER_IDS, DASHBOARD_ROLES, INFLUENCER_1_EMAIL, RESEND_API_KEY.
 }

@@ -151,11 +151,11 @@ const nonce = promptNonce(T);
 await press(T, `src:${nonce}:other`); // a removed / tampered answer: refused
 check('removed questionnaire answers rejected', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === null);
 await press(T, `src:${nonce}:i2`);
-check('questionnaire answer recorded (Influencer 2)', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === 'influencer2');
+check('questionnaire answer recorded (Bertemios = influencer2)', d1(`SELECT acquisition_source FROM participants WHERE telegram_user_id = '${T}'`)[0]?.acquisition_source === 'influencer2');
 await press(T, 'n:register');
 for (const t of ['/pay', 'telebirr', `TB${run}`.slice(0, 12), '4821']) await say(t);
 const tgClaim = d1(`SELECT e.price_minor, e.pricing_basis, c.amount_minor, c.provider, c.status FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN payment_claims c ON c.enrollment_id = e.id WHERE p.telegram_user_id = '${T}'`)[0];
-check('bot-only registration and claim at 300000', tgClaim?.price_minor === 300000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 300000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
+check('bot-only Bertemios registration and claim at 315000 (007C price)', tgClaim?.price_minor === 315000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 315000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
 
 // Receipt processor routes (WO-072): closed without the token; with it, a lease answers (204 when idle).
 if (vars.RECEIPT_PROCESSOR_TOKEN) {

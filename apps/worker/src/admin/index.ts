@@ -50,10 +50,10 @@ export const commands: Record<string, Command> = {
       '/devices  /paircode  /revoke_device <id>',
       '/participant <telegramUserId|participantId>  /enrollment <enrollmentId or the last 4+ characters the customer sees>',
       '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
-      '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: Influencer 1 needs their link',
-      '/resend_report <reportId> <reason>: re-queue a daily influencer email',
+      '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: influencer2 = Bertemios, client_ads = M_S Trading; Kmoney needs their link',
+      '/resend_report <reportId> <reason>: re-queue a daily Kmoney report email',
       '/dashboard: client dashboard sign-in link',
-      '/affiliate_links: the Influencer 1 link to share, built from the active affiliate code',
+      '/affiliate_links: the Kmoney link to share, built from the active affiliate code',
       '/health  /report  /retry <outboxId>  /export',
     ].join('\n');
   },

@@ -160,7 +160,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     push(['period_activity', 'all_selected', 'Events in period', t.newUsers, t.registrationStarted, t.registrationCompleted, t.claimsSubmitted, t.verifiedPayments, etb(t.verifiedRevenueMinor), etb(t.discountMinor), t.admissions, '', etb(a.finance.commissionMinor), etb(a.finance.companyShareMinor)]);
     for (const [p, v] of Object.entries(t.providers)) push(['provider', p, p.toUpperCase(), '', '', '', '', v.count, etb(v.revenueMinor)]);
     const f = a.affiliate;
-    push(['affiliate_commission', 'influencer1_link', 'Influencer 1 link: 500 ETB per verified paying customer (earned, not paid)', '', '', '', '', f.verifiedPayments, etb(f.grossRevenueMinor), '', '', '', etb(f.commissionMinor), etb(f.companyShareMinor)]);
+    push(['affiliate_commission', 'influencer1_link', 'Kmoney link: 500 ETB per verified paying customer (earned, not paid)', '', '', '', '', f.verifiedPayments, etb(f.grossRevenueMinor), '', '', '', etb(f.commissionMinor), etb(f.companyShareMinor)]);
     push(['range', a.range.startDate, `to ${a.range.endDateInclusive} (Addis Ababa)`]);
     await audit(c.env.DB, `tg:${(await sessionViewer(c)) ?? 'unknown'}`, 'dashboard_export', null, { range: a.range.startDate + '..' + a.range.endDateInclusive });
     return c.body(lines.join('\r\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="ms-trading-analytics-${a.range.startDate}-${a.range.endDateInclusive}.csv"`, 'cache-control': 'no-store' });

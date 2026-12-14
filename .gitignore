@@ -42,3 +42,6 @@ apps/worker/wrangler.production.jsonc
 
 # Built APKs and other local handoff binaries (MC-INTEGRATION-007A): never committed.
 artifacts/
+
+# Filled-in production campaign seed (from seed/production-campaign.example.sql)
+apps/worker/seed/production-campaign.sql

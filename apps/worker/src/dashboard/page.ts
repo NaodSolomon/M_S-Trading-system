@@ -278,17 +278,17 @@ function renderOverview(a) {
     kpi('Conversion (verified ÷ registrations)', pct(a.conversion.verifiedPerRegistration), 'users first seen in the period')));
   s.append(sec('Affiliate commission'), commissionKpis(a));
 }
-const COMMISSION_NOTE = 'Influencer 1 earns 500 ETB for each payment verified in the period from their validated link. Earned is not paid: payouts are recorded outside this system. Pending, rejected, failed and duplicate payments earn nothing.';
+const COMMISSION_NOTE = 'Kmoney earns 500 ETB for each payment verified in the period from their validated link. Earned is not paid: payouts are recorded outside this system. Pending, rejected, failed and duplicate payments earn nothing.';
 function commissionKpis(a) {
   const f = a.affiliate, n = a.finance;
   return el('div', { class: 'kpis' },
-    kpi('Influencer 1 commission earned', money(f.commissionMinor), f.verifiedPayments + ' verified link payment' + (f.verifiedPayments === 1 ? '' : 's') + ' × 500 ETB' + (f.commissionOnHoldMinor ? ' · ' + etb(f.commissionOnHoldMinor) + ' on hold (refund or reversal)' : '')),
-    kpi('Influencer 1 link revenue', money(f.grossRevenueMinor), 'M_S Trading share ' + etb(f.companyShareMinor)),
+    kpi('Kmoney commission earned', money(f.commissionMinor), f.verifiedPayments + ' verified link payment' + (f.verifiedPayments === 1 ? '' : 's') + ' × 500 ETB' + (f.commissionOnHoldMinor ? ' · ' + etb(f.commissionOnHoldMinor) + ' on hold (refund or reversal)' : '')),
+    kpi('Kmoney link revenue', money(f.grossRevenueMinor), 'M_S Trading share ' + etb(f.companyShareMinor)),
     kpi('Verified revenue after commission', money(n.companyShareMinor), 'all sources, before other expenses; not profit'));
 }
 function renderMarketing(a) {
   const s = $('marketing'); s.replaceChildren();
-  s.append(el('p', { class: 'lede' }, 'Acquisition cohort: users first seen ' + scope(a) + ', by first-touch source, and what they have done since. Each user is in exactly one source. Influencer 1 is counted only from their affiliate link. Influencer 2 and M_S Trading are the customer\'s own answer to the bot question (self-reported, not commission evidence).'));
+  s.append(el('p', { class: 'lede' }, 'Acquisition cohort: users first seen ' + scope(a) + ', by first-touch source, and what they have done since. Each user is in exactly one source. Kmoney is counted only from their affiliate link. Bertemios and M_S Trading are the customer\'s own answer to the bot question (self-reported, not commission evidence).'));
   const rows = a.byCategory.filter((r) => ACTIVE.includes(r.category));
   s.append(el('div', { class: 'grid g3' }, ...rows.map((r) => el('div', { class: 'panel source' },
     el('div', { class: 'source-head' }, el('span', { class: 'source-name' }, (labels[r.category] || r.category).replace(/ \(.*\)$/, '')), el('span', { class: 'tag' }, METHOD[r.category])),
@@ -304,7 +304,7 @@ function renderMarketing(a) {
   if (pending) s.append(el('p', { class: 'note' }, 'Not yet attributed: ' + pending.users + ' users started the bot in the period and have not answered the question. They are not counted as M_S Trading and cannot register until they answer.'));
   const legacy = a.byCategory.filter((r) => r.category.startsWith('legacy') && r.users > 0);
   if (legacy.length) s.append(sec('Legacy records (not active channels)'), table(cols, legacy, 'Recorded before the current two-answer question. Kept exactly as recorded; never moved into an active source.'));
-  s.append(sec('Influencer 1 commission (payments verified ' + scope(a) + ')'), commissionKpis(a), el('p', { class: 'note' }, COMMISSION_NOTE + ' Influencer 2 has no approved commission rule.'));
+  s.append(sec('Kmoney commission (payments verified ' + scope(a) + ')'), commissionKpis(a), el('p', { class: 'note' }, COMMISSION_NOTE + ' Bertemios earns no commission.'));
   s.append(sec('Comparison'), el('div', { class: 'grid g2' },
     hbars('Acquired users by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.users })), String),
     hbars('Verified revenue by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.verifiedRevenueMinor })), etb)));
@@ -359,7 +359,7 @@ function renderOperations(o) {
 }
 function renderReports(r) {
   const s = $('reports'); s.replaceChildren();
-  s.append(el('p', { class: 'lede' }, 'One report per Addis Ababa day, for Influencer 1 only. "Simulated" means the mock transport recorded it: no email was sent.'));
+  s.append(el('p', { class: 'lede' }, 'One report per Addis Ababa day, for Kmoney only. "Simulated" means the mock transport recorded it: no email was sent.'));
   if (!r.reports.length) { s.append(el('div', { class: 'panel empty' }, 'No reports generated yet. The first one is created after the first full Addis Ababa day.')); return; }
   const cls = (st) => st === 'sent' ? 'ok' : st === 'simulated' || st === 'pending' || st === 'skipped' ? 'warn' : 'bad';
   s.append(table([{ h: 'Report date', f: (x) => x.report_date }, { h: 'Delivery', f: (x) => pill(x.status, cls(x.status)) },

@@ -3,7 +3,8 @@
 // Usage:
 //   npm run dashboard:login -- --user <telegram id>      normal Worker (8787, .wrangler/state, .dev.vars)
 //   npm run dashboard:login:demo                          demo Worker (8789, .wrangler/state-demo2, user 9000001)
-//   node scripts/dashboard-login.mjs --user <id> --persist <dir> --base http://127.0.0.1:<port> [--vars <file>]
+//   node scripts/dashboard-login.mjs --user <id> --persist <dir> --base http://127.0.0.1:<port> [--vars <file>]...
+//   (--vars may be repeated, in the same order as the Worker's --env-file flags; later files win, as in wrangler)
 // Before issuing a link it checks that the Worker answers, that the database has every migration (MC-INTEGRATION-006A:
 // the demo database missing 0005 made sign-in fail with internal_error) and that the user may view the dashboard.
 import { createHash, randomBytes } from 'node:crypto';
@@ -13,13 +14,13 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadVars } from './telegram-lib.mjs';
 
-const { values } = parseArgs({ options: { user: { type: 'string' }, persist: { type: 'string' }, base: { type: 'string' }, vars: { type: 'string' }, demo: { type: 'boolean', default: false } } });
+const { values } = parseArgs({ options: { user: { type: 'string' }, persist: { type: 'string' }, base: { type: 'string' }, vars: { type: 'string', multiple: true }, demo: { type: 'boolean', default: false } } });
 const workerDir = join(import.meta.dirname, '..', 'apps', 'worker');
 const demo = values.demo;
 const user = values.user ?? process.env.DASHBOARD_USER ?? (demo ? '9000001' : undefined);
 const base = values.base ?? (demo ? 'http://127.0.0.1:8789' : 'http://127.0.0.1:8787');
 const persist = values.persist ?? (demo ? '.wrangler/state-demo2' : undefined);
-const varsFile = values.vars ?? join(workerDir, demo ? '.dev.vars.example' : '.dev.vars');
+const varsFiles = values.vars ?? [join(workerDir, demo ? '.dev.vars.example' : '.dev.vars')];
 const startCmd = demo ? 'npm run dev:demo' : 'npm run dev';
 const migrateCmd = values.persist ? `npx wrangler d1 migrations apply DB --local --persist-to ${persist}  (in apps/worker)` : demo ? 'npm run db:migrate:demo' : 'npm run db:migrate:local';
 
@@ -59,11 +60,13 @@ try {
 const missing = files.filter((f) => !applied.includes(f));
 if (missing.length) fail(`This database is missing migrations: ${missing.join(', ')}.\nApply them (additive), then run this again: ${migrateCmd}`);
 
-// 3. The user must be an admin or viewer of that instance (read from its vars file; values are never printed).
-if (existsSync(varsFile)) {
-  const v = loadVars(varsFile);
-  const ids = `${v.ADMIN_TELEGRAM_IDS ?? ''},${v.DASHBOARD_VIEWER_IDS ?? ''}`.split(',').map((s) => s.trim());
-  if (!ids.includes(user)) fail(`User ${user} is not in ADMIN_TELEGRAM_IDS or DASHBOARD_VIEWER_IDS of ${varsFile.split(/[\\/]/).pop()}; sign-in would be refused.`);
+// 3. The user must have a dashboard role on that instance (read from its vars files; values are never printed).
+const present = varsFiles.filter((f) => existsSync(f));
+if (present.length) {
+  const v = loadVars(...present);
+  const roleIds = (v.DASHBOARD_ROLES ?? '').split(',').map((e) => e.split(':')[0]?.trim()); // 007C WO-223
+  const ids = [...`${v.ADMIN_TELEGRAM_IDS ?? ''},${v.DASHBOARD_VIEWER_IDS ?? ''}`.split(',').map((s) => s.trim()), ...roleIds];
+  if (!ids.includes(user)) fail(`User ${user} is not in ADMIN_TELEGRAM_IDS, DASHBOARD_VIEWER_IDS or DASHBOARD_ROLES of ${present.map((f) => f.split(/[\\/]/).pop()).join(' + ')}; sign-in would be refused.`);
 }
 
 // 4. The demo should show data.

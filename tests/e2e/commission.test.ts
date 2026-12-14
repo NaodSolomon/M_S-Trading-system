@@ -25,11 +25,13 @@ beforeEach(() => {
 });
 
 type Kind = 'influencer1_link' | 'influencer2' | 'client_ads';
-const PRICE: Record<Kind, number> = { influencer1_link: 300000, influencer2: 300000, client_ads: 330000 };
+// 007C WO-208: Kmoney (link) 3,000, Bertemios (questionnaire) 3,150, M_S Trading 3,300.
+const PRICE: Record<Kind, number> = { influencer1_link: 300000, influencer2: 315000, client_ads: 330000 };
 let seq = 0;
 
 /** n open claims of one kind, each with an exact-amount merchant credit; returns [claimId, creditId] pairs. */
-function seedOpen(kind: Kind, n: number, opts: { creditAmount?: number } = {}): [string, string][] {
+function seedOpen(kind: Kind, n: number, opts: { creditAmount?: number; price?: number } = {}): [string, string][] {
+  const price = opts.price ?? PRICE[kind];
   const out: [string, string][] = [];
   const src = kind === 'influencer1_link' ? 'influencer1' : kind;
   const at = '2026-12-12T06:00:00.000Z';
@@ -38,11 +40,11 @@ function seedOpen(kind: Kind, n: number, opts: { creditAmount?: number } = {}): 
     db.raw.prepare(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method, attribution_affiliate_id, source_selected_at, registration_started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(`p${k}`, String(8100000000 + seq), at, src, kind === 'influencer1_link' ? 'affiliate_link' : 'self_reported', kind === 'influencer1_link' ? 'aff1' : null, at, at);
     db.raw.prepare(`INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, status, web_key_hash, created_at, pricing_basis) VALUES (?, 'mc1', ?, ?, ?, 'ETB', 'pending_payment', ?, ?, ?)`)
-      .run(`e${k}`, `p${k}`, kind === 'influencer1_link' ? 'aff1' : null, PRICE[kind], `h${k}`, at, kind);
+      .run(`e${k}`, `p${k}`, kind === 'influencer1_link' ? 'aff1' : null, price, `h${k}`, at, kind);
     const ref = `FT26COM${String(seq).padStart(5, '0')}`;
-    db.raw.prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, status, created_at) VALUES (?, ?, 'cbe', ?, ?, 'pending', ?)`).run(`c${k}`, `e${k}`, ref, PRICE[kind], at);
+    db.raw.prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, status, created_at) VALUES (?, ?, 'cbe', ?, ?, 'pending', ?)`).run(`c${k}`, `e${k}`, ref, price, at);
     db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, synthetic, occurred_at, received_at) VALUES (?, 'manual_statement', 'cbe', ?, ?, 'ETB', 1, ?, ?)`)
-      .run(`k${k}`, ref, opts.creditAmount ?? PRICE[kind], at, at);
+      .run(`k${k}`, ref, opts.creditAmount ?? price, at, at);
     out.push([`c${k}`, `k${k}`]);
   }
   return out;
@@ -88,7 +90,7 @@ describe('commission ledger through the real allocation path', () => {
     expect(ledger().n).toBe(1);
   });
 
-  it('direct (M_S Trading, 3,300) and Influencer 2 (3,000) payments earn no commission', async () => {
+  it('direct (M_S Trading, 3,300) and Bertemios (3,150) payments earn no commission', async () => {
     expect(await approveAll([...seedOpen('client_ads', 3), ...seedOpen('influencer2', 3)])).toBe(6);
     expect(ledger()).toEqual({ n: 0, gross: null, commission: null, company: null });
   });
@@ -143,26 +145,55 @@ describe('commission ledger through the real allocation path', () => {
   });
 });
 
-describe('mixed campaign: dashboard figures and the Influencer 1 email reconcile', () => {
-  it('100 Influencer 1 + 50 Influencer 2 + 100 direct → gross 780,000, commission 50,000, company 730,000 ETB', async () => {
-    expect(await approveAll([...seedOpen('influencer1_link', 100), ...seedOpen('influencer2', 50), ...seedOpen('client_ads', 100)])).toBe(250);
+describe('mixed campaign: dashboard figures and the Kmoney email reconcile (007C WO-211..213)', () => {
+  it('100 Kmoney + 100 Bertemios + 100 direct → revenue 945,000, commission 50,000, company share 895,000 ETB', async () => {
+    expect(await approveAll([...seedOpen('influencer1_link', 100), ...seedOpen('influencer2', 100), ...seedOpen('client_ads', 100)])).toBe(300);
     const ds = (await loadDataset(env.DB))!;
     const x = computeAnalytics(ds, DAY, {}, clock.now());
-    expect(x.finance).toEqual({ verifiedRevenueMinor: 78_000_000, affiliateRevenueMinor: 30_000_000, nonAffiliateRevenueMinor: 48_000_000, commissionMinor: 5_000_000, companyShareMinor: 73_000_000 });
+    expect(x.finance).toEqual({ verifiedRevenueMinor: 94_500_000, affiliateRevenueMinor: 30_000_000, nonAffiliateRevenueMinor: 64_500_000, commissionMinor: 5_000_000, companyShareMinor: 89_500_000 });
     expect(x.affiliate).toEqual({ verifiedPayments: 100, grossRevenueMinor: 30_000_000, commissionPerPaymentMinor: 50000, commissionMinor: 5_000_000, commissionOnHoldMinor: 0, companyShareMinor: 25_000_000 });
-    // Filtering the dashboard to other sources shows no commission.
-    expect(computeAnalytics(ds, DAY, { categories: ['influencer2', 'client_ads'] }, clock.now()).finance.commissionMinor).toBe(0);
+    const by = Object.fromEntries(x.byCategory.map((r) => [r.category, r]));
+    // Collected revenue is the frozen fee actually paid; the discount is shown apart and never subtracted again.
+    expect(by.influencer1_link).toMatchObject({ verified: 100, verifiedRevenueMinor: 30_000_000, discountMinor: 3_000_000 });
+    expect(by.influencer2).toMatchObject({ verified: 100, verifiedRevenueMinor: 31_500_000, discountMinor: 1_500_000 });
+    expect(by.client_ads).toMatchObject({ verified: 100, verifiedRevenueMinor: 33_000_000, discountMinor: 0 });
+    // Bertemios and direct: no commission liability, company share = collected revenue.
+    const others = computeAnalytics(ds, DAY, { categories: ['influencer2'] }, clock.now()).finance;
+    expect(others).toMatchObject({ verifiedRevenueMinor: 31_500_000, commissionMinor: 0, companyShareMinor: 31_500_000 });
+    expect(computeAnalytics(ds, DAY, { categories: ['client_ads'] }, clock.now()).finance).toMatchObject({ verifiedRevenueMinor: 33_000_000, commissionMinor: 0, companyShareMinor: 33_000_000 });
+    expect(ledger()).toEqual({ n: 100, gross: 30_000_000, commission: 5_000_000, company: 25_000_000 });
 
     const camp = q<{ name: string; opens_at: string }>(`SELECT name, opens_at FROM campaigns WHERE id = 'mc1'`);
-    const snap = buildSnapshot(ds, camp, 'Creator One (SYNTHETIC)', DAY, DAY.end + 300_000);
+    const snap = buildSnapshot(ds, camp, 'Kmoney', DAY, DAY.end + 300_000);
     expect(snap.link.period).toMatchObject({ verifiedPayments: 100, verifiedRevenueMinor: 30_000_000, commissionPerPaymentMinor: 50000, commissionMinor: 5_000_000, companyShareMinor: 25_000_000 });
     expect(snap.link.period.commissionMinor).toBe(x.affiliate.commissionMinor);
     expect(snap.link.toDate).toMatchObject({ verifiedPayments: 100, commissionMinor: 5_000_000, companyShareMinor: 25_000_000 });
     const mail = renderReportEmail(snap);
+    expect(mail.subject).toBe('M_S Trading daily report for Kmoney: 2026-12-12');
+    expect(mail.html).toContain('2027 The Elite Circle Masterclass');
     expect(mail.text).toContain('- Your commission earned: 50,000.00 ETB');
     expect(mail.text).toContain('- M_S Trading share of these payments: 250,000.00 ETB');
     expect(mail.text).toContain('- Commission per verified paying customer: 500.00 ETB');
-    expect(mail.text).not.toMatch(/780,000|730,000|Influencer 2|Creator Two/); // the influencer sees only their own link
+    expect(mail.text).not.toMatch(/945,000|895,000|315,000|Bertemios|M_S Trading \(questionnaire\)/); // Kmoney sees only their own link
+  });
+
+  it('historical prices stay as charged; repeated and concurrent approvals change nothing', async () => {
+    // A Bertemios customer who enrolled at the old 3,000 keeps 3,000: revenue is never recalculated at the new price.
+    const old = seedOpen('influencer2', 1, { price: 300000 });
+    const fresh = seedOpen('influencer2', 1);
+    const kmoney = seedOpen('influencer1_link', 2);
+    expect(await approveAll([...old, ...fresh, ...kmoney])).toBe(4);
+    // The same administrator action again: each one is refused (false or the database guard's error), nothing changes.
+    const again = await Promise.allSettled([...old, ...fresh, ...kmoney].map(([claimId, creditId]) => allocate(env, { claimId, creditId, method: 'manual', actor: `admin:${ADMIN}`, reason: 'synthetic repeat' })));
+    expect(again.filter((r) => r.status === 'fulfilled' && r.value).length).toBe(0);
+    const [k] = seedOpen('influencer1_link', 1);
+    const once = () => allocate(env, { claimId: k![0], creditId: k![1], method: 'manual', actor: `admin:${ADMIN}`, reason: 'synthetic concurrent approval' });
+    expect((await Promise.allSettled([once(), once(), once()])).filter((r) => r.status === 'fulfilled' && r.value).length).toBe(1);
+    const x = computeAnalytics((await loadDataset(env.DB))!, DAY, {}, clock.now());
+    expect(x.finance).toMatchObject({ verifiedRevenueMinor: 300000 + 315000 + 3 * 300000, commissionMinor: 3 * 50000, companyShareMinor: 300000 + 315000 + 3 * 250000 });
+    expect(ledger()).toEqual({ n: 3, gross: 900000, commission: 150000, company: 750000 });
+    // Outside the reporting period nothing is counted (Addis Ababa day boundaries).
+    expect(computeAnalytics((await loadDataset(env.DB))!, { start: DAY.end, end: DAY.end + 86_400_000 }, {}, clock.now()).finance.verifiedRevenueMinor).toBe(0);
   });
 });
 
