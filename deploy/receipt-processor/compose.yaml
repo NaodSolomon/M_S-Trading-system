@@ -1,5 +1,7 @@
 # Receipt processor on one Linux VM (WO-092). Owner-run, after separate authorization:
 #   docker compose -f deploy/receipt-processor/compose.yaml up -d --build
+# This file alone runs the Tesseract-only image. For the hybrid OCR engine (recommended in MC-INTEGRATION-007C),
+# add -f deploy/receipt-processor/compose.hybrid.yaml.
 # Secrets come from processor.env next to this file (chmod 600, never committed; see processor.env.example).
 services:
   receipt-processor:

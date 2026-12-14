@@ -4,7 +4,7 @@ Downloads the pinned PaddleOCR models through paddlex (public model files only; 
 copies them to ./models/<name>/ and writes models.lock.json with the SHA-256 of every file. The sidecar then runs
 offline and refuses to start when a file differs from the lock.
 
-    paddle/.venv/Scripts/python.exe -I paddle/fetch_models.py [--models PP-OCRv5_mobile_det,en_PP-OCRv5_mobile_rec]
+    paddle/.venv/Scripts/python.exe -I paddle/fetch_models.py [--models PP-OCRv5_mobile_det,en_PP-OCRv5_mobile_rec] [--check]
 """
 import argparse
 import hashlib
@@ -30,6 +30,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", default=DEFAULT)
     ap.add_argument("--out", default=str(HERE / "models"))
+    ap.add_argument("--check", action="store_true", help="verify a fresh download against models.lock.json; never rewrite it")
     args = ap.parse_args()
     os.environ.setdefault("PADDLE_PDX_CACHE_HOME", str(HERE / ".cache"))
     from paddlex.inference.utils.official_models import official_models  # noqa: E402 (after the cache env)
@@ -44,9 +45,20 @@ def main() -> int:
         if dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(src, dst)
-        files = {str(p.relative_to(dst)).replace(os.sep, "/"): sha256(p) for p in sorted(dst.rglob("*")) if p.is_file()}
-        lock["models"][name] = {"files": files, "bytes": sum(p.stat().st_size for p in dst.rglob("*") if p.is_file())}
+        # .cache/ holds the download tool's bookkeeping (timestamps): not model content, never locked.
+        files = {r: sha256(p) for p in sorted(dst.rglob("*")) if p.is_file() and not (r := str(p.relative_to(dst)).replace(os.sep, "/")).startswith(".cache/")}
+        if args.check:
+            # Container build (WO-201): a fresh download must match the committed lock exactly.
+            expected = lock["models"].get(name, {}).get("files")
+            if files != expected:
+                print(f"{name}: downloaded files do not match models.lock.json", file=sys.stderr)
+                return 1
+            print(f"{name}: {len(files)} files match models.lock.json", flush=True)
+            continue
+        lock["models"][name] = {"files": files, "bytes": sum((dst / r).stat().st_size for r in files)}
         print(f"{name}: {len(files)} files, {lock['models'][name]['bytes'] / 1e6:.1f} MB", flush=True)
+    if args.check:
+        return 0
     import paddle  # noqa: E402
     import paddleocr  # noqa: E402
 

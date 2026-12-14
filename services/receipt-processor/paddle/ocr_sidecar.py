@@ -64,9 +64,9 @@ def main() -> None:
             text_recognition_model_dir=str(models / rec),
             device="cpu",
             cpu_threads=threads,
-            # oneDNN fails on paddlepaddle 3.3.1 for Windows (NotImplementedError in onednn_instruction.cc, 007C);
-            # default on only where it was measured to work (Linux container).
-            enable_mkldnn=os.environ.get("PADDLE_MKLDNN", "0" if os.name == "nt" else "1") == "1",
+            # oneDNN fails on paddlepaddle 3.3.1 on Windows AND in the Linux container (NotImplementedError in
+            # onednn_instruction.cc, MC-OCR-001, 007C): off everywhere unless explicitly re-enabled for a test.
+            enable_mkldnn=os.environ.get("PADDLE_MKLDNN", "0") == "1",
             # Detection resolution: the longest side is scaled to this many px (measured trade-off in the benchmark).
             text_det_limit_type=os.environ.get("PADDLE_DET_LIMIT_TYPE", "max"),
             text_det_limit_side_len=int(os.environ.get("PADDLE_DET_LIMIT", "960")),

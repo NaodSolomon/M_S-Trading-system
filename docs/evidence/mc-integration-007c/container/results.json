@@ -1,0 +1,114 @@
+{
+  "measuredAt": "2026-12-15 (Africa/Addis_Ababa)",
+  "host": "Windows 11 laptop, Docker Desktop (WSL2). NOT the OVHcloud VPS.",
+  "limits": "--cpus 2 --memory 4g --pids-limit 64 --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true --network none",
+  "fixtures": "20 synthetic set-S stress receipts (tests/bench/stress.mjs)",
+  "sampling": "docker stats about once per 2 s: peaks are sampled, short spikes can be missed",
+  "runs": [
+    {
+      "image": "ms-trading/receipt-processor:007c-test",
+      "exit": "0 oom=false",
+      "peakMemMiB": 266,
+      "peakCpuPct": 141.66,
+      "meanCpuPct": 101,
+      "peakPids": 14,
+      "run": {
+        "summary": true,
+        "engine": "tesseract",
+        "parallel": 1,
+        "files": 20,
+        "coldMs": 0,
+        "wallMs": 21836,
+        "medianMs": 934,
+        "p95Ms": 3283,
+        "maxMs": 3283,
+        "automaticReferences": 12,
+        "receiptsPerMinute": 55
+      }
+    },
+    {
+      "image": "ms-trading/receipt-processor:007c-test",
+      "exit": "0 oom=false",
+      "peakMemMiB": 380,
+      "peakCpuPct": 201.59,
+      "meanCpuPct": 171,
+      "peakPids": 15,
+      "run": {
+        "summary": true,
+        "engine": "tesseract",
+        "parallel": 2,
+        "files": 20,
+        "coldMs": 0,
+        "wallMs": 15009,
+        "medianMs": 1228,
+        "p95Ms": 4384,
+        "maxMs": 4384,
+        "automaticReferences": 12,
+        "receiptsPerMinute": 80
+      }
+    },
+    {
+      "image": "ms-trading/receipt-processor:007c-paddle-test",
+      "exit": "0 oom=false",
+      "peakMemMiB": 726,
+      "peakCpuPct": 215.02,
+      "meanCpuPct": 146,
+      "peakPids": 38,
+      "run": {
+        "summary": true,
+        "engine": "hybrid",
+        "parallel": 1,
+        "files": 20,
+        "coldMs": 1,
+        "wallMs": 52400,
+        "medianMs": 1295,
+        "p95Ms": 9707,
+        "maxMs": 9707,
+        "automaticReferences": 19,
+        "receiptsPerMinute": 22.9
+      }
+    },
+    {
+      "image": "ms-trading/receipt-processor:007c-paddle-test",
+      "exit": "0 oom=false",
+      "peakMemMiB": 1363,
+      "peakCpuPct": 214.7,
+      "meanCpuPct": 169,
+      "peakPids": 64,
+      "run": {
+        "summary": true,
+        "engine": "hybrid",
+        "parallel": 2,
+        "files": 20,
+        "coldMs": 1,
+        "wallMs": 52857,
+        "medianMs": 1972,
+        "p95Ms": 23386,
+        "maxMs": 23386,
+        "automaticReferences": 18,
+        "receiptsPerMinute": 22.7
+      }
+    },
+    {
+      "image": "ms-trading/receipt-processor:007c-paddle-test",
+      "exit": "0 oom=false",
+      "peakMemMiB": 795,
+      "peakCpuPct": 201.06,
+      "meanCpuPct": 187,
+      "peakPids": 38,
+      "run": {
+        "summary": true,
+        "engine": "paddle",
+        "parallel": 1,
+        "files": 20,
+        "coldMs": 2,
+        "wallMs": 85141,
+        "medianMs": 3460,
+        "p95Ms": 9210,
+        "maxMs": 9210,
+        "automaticReferences": 19,
+        "receiptsPerMinute": 14.1
+      }
+    }
+  ]
+}

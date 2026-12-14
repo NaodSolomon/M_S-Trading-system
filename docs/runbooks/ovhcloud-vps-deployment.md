@@ -1,7 +1,10 @@
 # Receipt processor on OVHcloud VPS-1 (Ubuntu, Docker)
 
-**Do not order or run any of this without separate written authorization from the owner.** Nothing here has been run
-against a real server. No server, account or payment exists for this project yet. Never paste a secret into chat, into
+**Do not run any of this without separate written authorization from the owner.** Nothing here has been run
+against a real server. **Status (MC-INTEGRATION-007C, 2026-12-15):** the client has purchased the VPS. Nobody on the
+development side has had access to it, so its specification (expected: VPS-1, 2 vCores, 4 GB RAM, 40 GB, Ubuntu,
+x86-64) is **not verified**. Check it first with `nproc`, `free -h`, `df -h /`, `uname -m` and `lsb_release -a`, and
+compare the result with §9. Do not upgrade or buy anything else: the measured need fits VPS-1 (§9). Never paste a secret into chat, into
 a file in the repository or into a command line that gets logged. Placeholders: `<VPS_IP>`, `<WORKER_URL>`,
 `<VERSION>`, `<HC_UUID>`.
 
@@ -15,6 +18,8 @@ Overall deployment order and the Worker side: `docs/runbooks/production-deployme
 `docs/research/production-hosting-cost-analysis.md` §7.
 
 ## 1. Ordering checklist
+
+The VPS is already purchased. Keep this section for checking the order, and for ordering a replacement server (§14).
 
 Prices were checked on 2026-12-14 in OVHcloud's public order catalogue for the World site (subsidiary `WE`, USD) and
 on https://www.ovhcloud.com/en/vps/. **The checkout total is what counts.** Check it before paying.
@@ -182,15 +187,25 @@ systemctl is-enabled docker            # enabled: Docker, and so the container, 
 
 This runbook runs Docker with `sudo`. Do not add `msadmin` to the `docker` group: that group is equivalent to root.
 
-## 9. Memory: VPS-1 fits with the default settings
+## 9. Memory and OCR engine: VPS-1 fits
 
-Measured in MC-OVERNIGHT-002 (`docs/evidence/mc-overnight-002/processor-load.md`): the parent process uses about
-70 MB. The reader child peaks at 260–390 MB for one file, and briefly up to about 535 MB before it is replaced. In
-MC-INTEGRATION-006A the container used about 191 MiB after two receipts.
+Measured in MC-INTEGRATION-007C in a container limited to 2 vCPU and 4 GB, on the laptop, not on the VPS
+(`docs/evidence/mc-integration-007c/container/README.md`), on 20 hard synthetic receipts:
 
-VPS-1 has **4 GB**. Use `compose.yaml` **unchanged**: `mem_limit: 1g`, `cpus: 1.0`. Leave `RECEIPT_RECYCLE_MB`
-**unset** in `processor.env`, so the image default of 450 applies. Do **not** use the 1 GB settings
-(`mem_limit: 768m`, `RECEIPT_RECYCLE_MB=350`, swap). Those are only for a 1 GB server (see §15). No swap is needed.
+| OCR engine | Image | Automatic references | Peak memory | Peak processes | Receipts per minute |
+|---|---|---|---|---|---|
+| tesseract | default (523 MB) | 12/20 | 266 MiB | 14 | 55 |
+| **hybrid** (recommended) | `--target paddle` (2.69 GB) | 19/20 | 726 MiB | 38 | 23 |
+| paddle | `--target paddle` | 19/20 | 795 MiB | 38 | 14 |
+
+VPS-1 has **4 GB** and 40 GB of disk, so both images fit.
+- **Hybrid (recommended):** `compose.yaml` **plus** `compose.hybrid.yaml`, which sets `OCR_ENGINE=hybrid`,
+  `mem_limit: 2g`, `cpus: 2.0` and `pids_limit: 128`.
+- **Tesseract only (rollback):** `compose.yaml` **unchanged**: `mem_limit: 1g`, `cpus: 1.0`.
+- Run **one** processor. A second reader gave no extra throughput on 2 vCPUs.
+- Leave `RECEIPT_RECYCLE_MB` **unset** in `processor.env`, so the image default of 450 applies.
+- Do **not** use the 1 GB settings (`mem_limit: 768m`, `RECEIPT_RECYCLE_MB=350`, swap). Those are only for a 1 GB
+  server (see §15). No swap is needed.
 
 ## 10. Install the receipt processor
 
@@ -232,9 +247,12 @@ sudo tar -xzf ~/ms-trading-$V.tar.gz -C /opt/ms-trading/releases/$V
 sudo ln -s /opt/ms-trading/shared/.env           /opt/ms-trading/releases/$V/deploy/receipt-processor/.env
 sudo ln -s /opt/ms-trading/shared/processor.env  /opt/ms-trading/releases/$V/deploy/receipt-processor/processor.env
 cd /opt/ms-trading/releases/$V
-sudo docker build -f services/receipt-processor/Dockerfile -t ms-trading/receipt-processor:$V .
+# Hybrid OCR (recommended, §9). The build downloads nothing at runtime; it checks the PaddleOCR models against
+# services/receipt-processor/paddle/models.lock.json and fails if they differ.
+sudo docker build -f services/receipt-processor/Dockerfile --target paddle -t ms-trading/receipt-processor:$V .
 sudo docker tag ms-trading/receipt-processor:$V ms-trading/receipt-processor:local   # the tag compose.yaml runs
-sudo docker compose -f deploy/receipt-processor/compose.yaml up -d --no-build --force-recreate
+sudo docker compose -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.hybrid.yaml up -d --no-build --force-recreate
+# Tesseract only (rollback): build without --target paddle, and leave out the -f …compose.hybrid.yaml part.
 sudo ln -sfn /opt/ms-trading/releases/$V /opt/ms-trading/current
 ```
 
@@ -242,7 +260,7 @@ Check:
 
 ```bash
 cd /opt/ms-trading/current
-sudo docker compose -f deploy/receipt-processor/compose.yaml ps            # STATUS: Up … (healthy) after about 20 s
+sudo docker compose -f deploy/receipt-processor/compose.yaml ps            # STATUS: Up … (healthy): about 20 s for Tesseract only, up to about 60 s for the paddle image
 sudo docker compose -f deploy/receipt-processor/compose.yaml logs --tail 20
 ```
 
@@ -257,9 +275,11 @@ server.
 
 - `restart: unless-stopped`, together with Docker being enabled at boot, brings the container back after a crash or a
   reboot. Test once: `sudo reboot`, then run the `ps` command above.
-- The processor **exits on purpose** after 20 failed polls in a row, or at once when the Worker rejects its token
-  (401). Docker then restarts it with a growing delay. A wrong token therefore shows as `Restarting` in `ps`, with
-  `giving up: token rejected (401)` in the logs. Fix `processor.env`, then run `up -d --no-build --force-recreate`.
+- While the Worker cannot be reached, the processor **keeps running** and retries every 4 seconds (fixed, MC-INTEGRATION-006B).
+  It does not give up.
+- When the Worker rejects its token (401 or 403), the processor **stops polling but stays up**, so there is no restart
+  loop. `/ready` answers 503 with `lastFailureCategory: auth_rejected`, and the log says `token rejected`. Fix
+  `processor.env`, then run the same `up -d --no-build --force-recreate` command as in §10.
 - Docker does **not** restart a container just because it is `unhealthy`. The health status is for monitoring. The
   restart happens when the process exits.
 - Stopping sends SIGTERM and waits up to 75 s (`stop_grace_period`), so a receipt in progress finishes first.
@@ -345,7 +365,7 @@ sudo docker image rm ms-trading/receipt-processor:<OLD_VERSION> && sudo rm -rf /
 P=<PREVIOUS_VERSION>
 sudo docker tag ms-trading/receipt-processor:$P ms-trading/receipt-processor:local
 cd /opt/ms-trading/releases/$P
-sudo docker compose -f deploy/receipt-processor/compose.yaml up -d --no-build --force-recreate
+sudo docker compose -f deploy/receipt-processor/compose.yaml up -d --no-build --force-recreate   # add -f deploy/receipt-processor/compose.hybrid.yaml if that version ran hybrid
 sudo ln -sfn /opt/ms-trading/releases/$P /opt/ms-trading/current
 ```
 
@@ -386,3 +406,8 @@ The image was built from `services/receipt-processor/Dockerfile` (linux/amd64, t
 smoke-tested locally in MC-INTEGRATION-006A. The test ran the hardening flags from `compose.yaml` and two synthetic
 receipts, and covered the health check, graceful stop, the wrong-token restart loop, and a log check for secrets.
 Results and limits: `docs/evidence/mc-integration-006a/container/README.md`. It has not been run on a real VPS-1.
+
+MC-INTEGRATION-007C rebuilt both images (Tesseract-only and `--target paddle`) and ran them under 2 vCPU / 4 GB with the
+same hardening. That run found and fixed MC-OCR-001: PaddleOCR failed in the Linux container while oneDNN was on. The
+hybrid processor was healthy against an isolated local Worker. Results:
+`docs/evidence/mc-integration-007c/container/README.md`. Still not run on the real VPS.

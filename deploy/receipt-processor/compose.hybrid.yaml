@@ -1,0 +1,16 @@
+# Hybrid OCR (Tesseract first, PaddleOCR only when Tesseract's result is not safe), MC-INTEGRATION-007C.
+#   docker compose -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.hybrid.yaml up -d --no-build
+# Image: docker build -f services/receipt-processor/Dockerfile --target paddle -t ms-trading/receipt-processor:local .
+# Limits measured in a 2 vCPU / 4 GB container: docs/evidence/mc-integration-007c/container/README.md
+# (peak 795 MiB and 38 processes with one reader; 64 processes were reached with two readers, so run one processor).
+# Rollback: drop this file from the command (or set OCR_ENGINE=tesseract) and recreate.
+services:
+  receipt-processor:
+    build:
+      target: paddle
+    environment:
+      OCR_ENGINE: hybrid
+      PADDLE_THREADS: "2"
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 128

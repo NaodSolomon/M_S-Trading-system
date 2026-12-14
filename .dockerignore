@@ -13,3 +13,10 @@ tests
 .impeccable
 **/*.zip
 **/*.apk
+# PaddleOCR: the local venv, model copies and caches never enter the build context (the image downloads and verifies its own).
+services/receipt-processor/paddle/.venv
+services/receipt-processor/paddle/.cache
+services/receipt-processor/paddle/models
+# Receipt QA data and build outputs never enter the build context.
+private-qa
+artifacts
