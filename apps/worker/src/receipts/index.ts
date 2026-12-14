@@ -223,12 +223,14 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const db = c.env.DB;
     const id = c.req.param('id');
     const lease = c.req.header('x-receipt-lease') ?? '';
-    const job = await db.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_token = ?`).bind(id, lease).first<{ telegram_user_id: string }>();
+    // WO-120: an expired lease cannot post, even if nobody has re-leased the job yet.
+    const now = nowIso();
+    const job = await db.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_token = ? AND lease_expires_at > ?`).bind(id, lease, now).first<{ telegram_user_id: string }>();
     if (!job) return c.json({ error: 'not_leased' }, 409);
     const r = body.data;
     const upd = await db
-      .prepare(`UPDATE receipt_jobs SET status = ?, result = ?, error = ?, finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'processing' AND lease_token = ?`)
-      .bind(r.ok ? 'done' : 'failed', r.ok ? JSON.stringify(r.fields) : null, r.ok ? null : r.error, nowIso(), id, lease)
+      .prepare(`UPDATE receipt_jobs SET status = ?, result = ?, error = ?, finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'processing' AND lease_token = ? AND lease_expires_at > ?`)
+      .bind(r.ok ? 'done' : 'failed', r.ok ? JSON.stringify(r.fields) : null, r.ok ? null : r.error, now, id, lease, now)
       .run();
     if (upd.meta.changes !== 1) return c.json({ error: 'not_leased' }, 409);
     await onReceiptFinished(c.env, job.telegram_user_id, id);

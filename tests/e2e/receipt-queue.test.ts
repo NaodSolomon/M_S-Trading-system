@@ -122,4 +122,19 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status = 'queued'`)[0]!.n).toBe(1);
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status = 'failed'`)[0]!.n).toBe(0);
   });
+
+  it('WO-120: a result from an expired lease is refused (409), even before anyone re-leases; the new holder\'s result is stored once', async () => {
+    const [u] = await queueBacklog(2); // #2 cancels (helper), #1 is leased
+    const r = await lease();
+    const { id, lease: l } = r.json as { id: string; lease: string };
+    const ok = { ok: true, fields: { provider: 'cbe', reference: 'FT26SYN1001A', amountMinor: 330000 } };
+    clock.now = () => T0 + 2 * 60_000 + 1_000; // first lease expired
+    expect((await post(id, l, ok)).status).toBe(409);
+    const again = (await lease()).json as { id: string; lease: string };
+    expect(again.id).toBe(id);
+    expect((await post(id, l, ok)).status).toBe(409); // stale holder, new token exists
+    expect((await post(id, again.lease, ok)).status).toBe(200);
+    expect((await post(id, again.lease, ok)).status).toBe(409); // duplicate acknowledgement
+    expect(rows(`SELECT status, attempts FROM receipt_jobs WHERE telegram_user_id = '${u}'`)).toEqual([{ status: 'done', attempts: 2 }]);
+  });
 });

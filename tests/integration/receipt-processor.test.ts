@@ -131,10 +131,10 @@ describe('receipt processor service', () => {
     expect(notices(U)).toBe(1);
   }, 90_000);
 
-  it('gives up at once on a rejected token, refuses plain http to a remote host, and refuses a short token', async () => {
+  it('stops at once on a rejected token (configuration error, --once exits 1), refuses plain http to a remote host, and refuses a short token', async () => {
     const { env } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const worker = await forwarder(env);
-    const wrong = await runProcessor(worker, 'x'.repeat(40));
+    const wrong = await runProcessor(worker, 'x'.repeat(40), '--once');
     expect(wrong.code).toBe(1);
     expect(wrong.out).toMatch(/token rejected \(401\)/);
     expect(wrong.out).not.toContain('x'.repeat(40));
