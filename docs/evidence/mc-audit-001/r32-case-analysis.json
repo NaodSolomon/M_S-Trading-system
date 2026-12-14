@@ -1,0 +1,371 @@
+{
+ "counts": {
+  "EXACT EXTRACTION": 14,
+  "SAFE FALLBACK": 9,
+  "FLAGGED FOR CUSTOMER CORRECTION": 4,
+  "REJECTED AS EXPECTED": 5
+ },
+ "cases": [
+  {
+   "case": "R01-std",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 2506,
+   "passes": [
+    "page(psm3):717",
+    "rows(psm4):795"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R01-dense",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 1570,
+   "passes": [
+    "page(psm3):606",
+    "rows(psm4):600"
+   ],
+   "fields": "provider,reference,status,occurredAt,amountMinor",
+   "missing": [
+    "payerSuffix"
+   ],
+   "wrong": []
+  },
+  {
+   "case": "R02-std",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 1708,
+   "passes": [
+    "page(psm3):645",
+    "rows(psm4):767"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R02-dense",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 1383,
+   "passes": [
+    "page(psm3):536",
+    "rows(psm4):558"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R03",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 899,
+   "passes": [],
+   "fields": "provider,reference,payerSuffix,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R04",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 2640,
+   "passes": [
+    "page(psm3):806",
+    "rows(psm4):803"
+   ],
+   "fields": "provider,reference,payerSuffix,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R05",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 924,
+   "passes": [
+    "page(psm3):543"
+   ],
+   "fields": "provider,reference,payerSuffix,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R06",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 1669,
+   "passes": [
+    "page(psm3):540",
+    "rows(psm4):577"
+   ],
+   "fields": "provider,reference,payerSuffix,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R07",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 856,
+   "passes": [
+    "page(psm3):575"
+   ],
+   "fields": "provider,reference,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R08",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 823,
+   "passes": [
+    "page(psm3):508"
+   ],
+   "fields": "provider,reference,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R09",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 2657,
+   "passes": [
+    "page(psm3):474",
+    "rows(psm4):538",
+    "rot90(psm3):577",
+    "rot270(psm3):472",
+    "rot180(psm3):487"
+   ],
+   "fields": "provider,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R10",
+   "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+   "wallMs": 783,
+   "passes": [
+    "page(psm3):546"
+   ],
+   "fields": "provider,reference,status,amountMinor,uncertain",
+   "missing": [],
+   "wrong": [
+    "reference"
+   ]
+  },
+  {
+   "case": "R11",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 1581,
+   "passes": [
+    "page(psm3):746",
+    "rows(psm4):640"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R12-rot",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 3311,
+   "passes": [
+    "page(psm3):708",
+    "rows(psm4):261",
+    "rot90(psm3):879",
+    "rot270(psm3):733",
+    "rot180(psm3):873"
+   ],
+   "fields": "provider,status,occurredAt",
+   "missing": [
+    "reference",
+    "amountMinor",
+    "payerSuffix"
+   ],
+   "wrong": []
+  },
+  {
+   "case": "R12-crop",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 2017,
+   "passes": [
+    "page(psm3):405",
+    "rows(psm4):356",
+    "rot90(psm3):344",
+    "rot270(psm3):331",
+    "rot180(psm3):328"
+   ],
+   "fields": "provider,status",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R13-24mp",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 3592,
+   "passes": null,
+   "fields": "error:unreadable",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R13-26mp",
+   "classification": "REJECTED AS EXPECTED",
+   "wallMs": 456,
+   "passes": null,
+   "fields": "error:too_large",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R13-3pages",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 636,
+   "passes": [],
+   "fields": "error:unreadable",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R13-11pages",
+   "classification": "REJECTED AS EXPECTED",
+   "wallMs": 3,
+   "passes": [],
+   "fields": "error:unsupported",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R14-text",
+   "classification": "REJECTED AS EXPECTED",
+   "wallMs": 0,
+   "passes": null,
+   "fields": "error:unsupported",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R14-corrupt",
+   "classification": "REJECTED AS EXPECTED",
+   "wallMs": 3,
+   "passes": [],
+   "fields": "error:malformed",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R14-encrypted",
+   "classification": "REJECTED AS EXPECTED",
+   "wallMs": 6,
+   "passes": [],
+   "fields": "error:encrypted",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R15",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 1414,
+   "passes": [
+    "page(psm3):735",
+    "rows(psm4):773"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,qrReference,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R16",
+   "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+   "wallMs": 921,
+   "passes": [
+    "page(psm3):752",
+    "rows(psm4):816"
+   ],
+   "fields": "provider,reference,payerSuffix,status,occurredAt,qrReference,amountMinor,conflict",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "R17",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 3334,
+   "passes": [
+    "page(psm3):592",
+    "rows(psm4):559",
+    "rot90(psm3):617",
+    "rot270(psm3):553",
+    "rot180(psm3):529"
+   ],
+   "fields": "error:unreadable",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "P-page2",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 340,
+   "passes": [],
+   "fields": "provider,reference,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "P-page4",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 306,
+   "passes": [],
+   "fields": "error:unreadable",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "P-tworefs",
+   "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+   "wallMs": 276,
+   "passes": [],
+   "fields": "provider,reference,status,amountMinor,conflict",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "P-twoamounts",
+   "classification": "SAFE FALLBACK",
+   "wallMs": 303,
+   "passes": [],
+   "fields": "provider,reference",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "Q-I1L",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 655,
+   "passes": [
+    "page(psm3):695"
+   ],
+   "fields": "provider,reference,status,qrReference,amountMinor",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "Q-provider",
+   "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+   "wallMs": 569,
+   "passes": [
+    "page(psm3):575"
+   ],
+   "fields": "provider,reference,status,amountMinor,conflict",
+   "missing": [],
+   "wrong": []
+  },
+  {
+   "case": "Q-unsupported",
+   "classification": "EXACT EXTRACTION",
+   "wallMs": 725,
+   "passes": [
+    "page(psm3):609"
+   ],
+   "fields": "provider,reference,status,amountMinor",
+   "missing": [],
+   "wrong": []
+  }
+ ]
+}

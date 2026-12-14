@@ -1,0 +1,1179 @@
+{
+ "note": "Fictional audited dataset, 19 eligible files. Opaque ids. No OCR text, references or expected outcomes.",
+ "cases": [
+  {
+   "id": "0c19a427",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 2,
+   "kb": 27,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 136,
+    "renderQrMs": 485
+   },
+   "productionWallMs": 473,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "139a2376",
+   "type": "png",
+   "layout": "screenshot, label/value rows",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1242,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1391,
+     "encodeMs": 447,
+     "recognizeMs": 944,
+     "confidence": 87,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1255,
+     "encodeMs": 430,
+     "recognizeMs": 825,
+     "confidence": 87,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1263,
+     "encodeMs": 457,
+     "recognizeMs": 806,
+     "confidence": 87,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1330,
+     "encodeMs": 431,
+     "recognizeMs": 899,
+     "confidence": 30,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1206,
+     "encodeMs": 408,
+     "recognizeMs": 798,
+     "confidence": 29,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 27,
+    "qrMs": 223
+   },
+   "productionWallMs": 6930,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": false,
+   "referenceInOcrTextExact": null,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 87,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: A, not printed on this fixture",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "373ea615",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 2,
+   "kb": 13,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 23,
+    "renderQrMs": 495
+   },
+   "productionWallMs": 366,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "4878987b",
+   "type": "png",
+   "layout": "screenshot, label/value rows",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 963,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 899,
+     "encodeMs": 274,
+     "recognizeMs": 625,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 922,
+     "encodeMs": 240,
+     "recognizeMs": 682,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1007,
+     "encodeMs": 319,
+     "recognizeMs": 688,
+     "confidence": 87,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1049,
+     "encodeMs": 312,
+     "recognizeMs": 737,
+     "confidence": 31,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 942,
+     "encodeMs": 256,
+     "recognizeMs": 686,
+     "confidence": 29,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 18,
+    "qrMs": 187
+   },
+   "productionWallMs": 5432,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": false,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 88,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: B (OCR_MODEL_LIMITATION) one character misread at production scale, then J (hyphenated format)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "584d7bef",
+   "type": "png",
+   "layout": "screenshot, label/value rows",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1000,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 988,
+     "encodeMs": 237,
+     "recognizeMs": 751,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1124,
+     "encodeMs": 283,
+     "recognizeMs": 841,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1225,
+     "encodeMs": 275,
+     "recognizeMs": 950,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1179,
+     "encodeMs": 315,
+     "recognizeMs": 864,
+     "confidence": 33,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1156,
+     "encodeMs": 317,
+     "recognizeMs": 839,
+     "confidence": 33,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 13,
+    "qrMs": 196
+   },
+   "productionWallMs": 6364,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 88,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "5b5ed519",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1481,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1982,
+     "encodeMs": 605,
+     "recognizeMs": 1377,
+     "confidence": 86,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1850,
+     "encodeMs": 537,
+     "recognizeMs": 1313,
+     "confidence": 86,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1982,
+     "encodeMs": 525,
+     "recognizeMs": 1457,
+     "confidence": 86,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1956,
+     "encodeMs": 580,
+     "recognizeMs": 1376,
+     "confidence": 44,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 2035,
+     "encodeMs": 533,
+     "recognizeMs": 1502,
+     "confidence": 44,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 19,
+    "qrMs": 248
+   },
+   "productionWallMs": 11047,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "missing",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": false,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 86,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "status: E (STATUS_PARSER) read correctly by OCR; the word wraps to the line after \"status is\"",
+    "reference: B (OCR_MODEL_LIMITATION) one character misread at production scale, then J (hyphenated format)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "688bd5e2",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 1,
+   "kb": 13,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 34,
+    "renderQrMs": 398
+   },
+   "productionWallMs": 446,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "7be36965",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 2,
+   "kb": 3,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 16,
+    "renderQrMs": 356
+   },
+   "productionWallMs": 447,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "864cdb63",
+   "type": "pdf",
+   "layout": "PDF, image only (scanned)",
+   "px": null,
+   "pages": 1,
+   "kb": 159,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1183,
+     "encodeMs": 185,
+     "recognizeMs": 998,
+     "confidence": 92,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1027,
+     "encodeMs": 164,
+     "recognizeMs": 863,
+     "confidence": 92,
+     "fieldCount": 3
+    }
+   ],
+   "stagesMs": {
+    "pdfTextMs": 15,
+    "renderQrMs": 555
+   },
+   "productionWallMs": 2727,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 92,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "874bd14e",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1435,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1982,
+     "encodeMs": 704,
+     "recognizeMs": 1278,
+     "confidence": 80,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1715,
+     "encodeMs": 579,
+     "recognizeMs": 1136,
+     "confidence": 80,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1830,
+     "encodeMs": 637,
+     "recognizeMs": 1193,
+     "confidence": 81,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1755,
+     "encodeMs": 645,
+     "recognizeMs": 1110,
+     "confidence": 38,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1805,
+     "encodeMs": 595,
+     "recognizeMs": 1210,
+     "confidence": 39,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 24,
+    "qrMs": 315
+   },
+   "productionWallMs": 9370,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "missing",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 80,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "status: E (STATUS_PARSER) read correctly by OCR; the word wraps to the line after \"status is\"",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "93503218",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1495,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1756,
+     "encodeMs": 563,
+     "recognizeMs": 1193,
+     "confidence": 90,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1794,
+     "encodeMs": 571,
+     "recognizeMs": 1223,
+     "confidence": 90,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1890,
+     "encodeMs": 615,
+     "recognizeMs": 1275,
+     "confidence": 90,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1858,
+     "encodeMs": 676,
+     "recognizeMs": 1182,
+     "confidence": 38,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1651,
+     "encodeMs": 516,
+     "recognizeMs": 1135,
+     "confidence": 38,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 21,
+    "qrMs": 225
+   },
+   "productionWallMs": 8595,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 90,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "a2c1556b",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 1,
+   "kb": 27,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 26,
+    "renderQrMs": 385
+   },
+   "productionWallMs": 412,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "ada2f70b",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1523,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1908,
+     "encodeMs": 611,
+     "recognizeMs": 1297,
+     "confidence": 86,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1918,
+     "encodeMs": 590,
+     "recognizeMs": 1328,
+     "confidence": 86,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 2098,
+     "encodeMs": 659,
+     "recognizeMs": 1439,
+     "confidence": 89,
+     "fieldCount": 1
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1958,
+     "encodeMs": 630,
+     "recognizeMs": 1328,
+     "confidence": 47,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1876,
+     "encodeMs": 564,
+     "recognizeMs": 1312,
+     "confidence": 47,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 22,
+    "qrMs": 215
+   },
+   "productionWallMs": 9749,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "missing",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 86,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "status: E (STATUS_PARSER) read correctly by OCR; the word wraps to the line after \"status is\"",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "ce2382db",
+   "type": "pdf",
+   "layout": "PDF, text layer",
+   "px": null,
+   "pages": 1,
+   "kb": 13,
+   "ocrPasses": [],
+   "stagesMs": {
+    "pdfTextMs": 11,
+    "renderQrMs": 400
+   },
+   "productionWallMs": 409,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": null,
+   "passThatSetResult": "text layer",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "d9d9bb0a",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1526,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1557,
+     "encodeMs": 607,
+     "recognizeMs": 950,
+     "confidence": 92,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1552,
+     "encodeMs": 603,
+     "recognizeMs": 949,
+     "confidence": 92,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1542,
+     "encodeMs": 601,
+     "recognizeMs": 941,
+     "confidence": 92,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1488,
+     "encodeMs": 603,
+     "recognizeMs": 885,
+     "confidence": 44,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1491,
+     "encodeMs": 567,
+     "recognizeMs": 924,
+     "confidence": 44,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 28,
+    "qrMs": 196
+   },
+   "productionWallMs": 7537,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 92,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "e3ef244d",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1115,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1660,
+     "encodeMs": 322,
+     "recognizeMs": 1338,
+     "confidence": 88,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1632,
+     "encodeMs": 337,
+     "recognizeMs": 1295,
+     "confidence": 88,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1672,
+     "encodeMs": 355,
+     "recognizeMs": 1317,
+     "confidence": 88,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1648,
+     "encodeMs": 364,
+     "recognizeMs": 1284,
+     "confidence": 40,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1555,
+     "encodeMs": 354,
+     "recognizeMs": 1201,
+     "confidence": 42,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 22,
+    "qrMs": 241
+   },
+   "productionWallMs": 10010,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 88,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "e4c49f2e",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1408,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1818,
+     "encodeMs": 591,
+     "recognizeMs": 1227,
+     "confidence": 85,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1695,
+     "encodeMs": 522,
+     "recognizeMs": 1173,
+     "confidence": 85,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1787,
+     "encodeMs": 546,
+     "recognizeMs": 1241,
+     "confidence": 85,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1829,
+     "encodeMs": 630,
+     "recognizeMs": 1199,
+     "confidence": 41,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1783,
+     "encodeMs": 624,
+     "recognizeMs": 1159,
+     "confidence": 41,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 25,
+    "qrMs": 264
+   },
+   "productionWallMs": 9922,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "missing",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 85,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "status: E (STATUS_PARSER) read correctly by OCR; the word wraps to the line after \"status is\"",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "ead5cbd9",
+   "type": "png",
+   "layout": "screenshot, message-style sentence",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 1461,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1573,
+     "encodeMs": 554,
+     "recognizeMs": 1019,
+     "confidence": 90,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 1612,
+     "encodeMs": 544,
+     "recognizeMs": 1068,
+     "confidence": 92,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 2051,
+     "encodeMs": 694,
+     "recognizeMs": 1357,
+     "confidence": 90,
+     "fieldCount": 2
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1827,
+     "encodeMs": 674,
+     "recognizeMs": 1153,
+     "confidence": 43,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1591,
+     "encodeMs": 538,
+     "recognizeMs": 1053,
+     "confidence": 43,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 26,
+    "qrMs": 213
+   },
+   "productionWallMs": 8568,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt"
+   ],
+   "amount": "missing",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 90,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "structured extraction (parser), after correct OCR",
+   "rootCauses": [
+    "amount: E (AMOUNT_PARSER) read correctly by OCR; sentence has no principal label and the fee/VAT/levy words switch off unlabeled ETB amounts",
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format, and the \"reference is ...\" sentence form is not a supported label (E)",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  },
+  {
+   "id": "f47827b5",
+   "type": "png",
+   "layout": "screenshot, label/value rows",
+   "px": "916x1717",
+   "pages": null,
+   "kb": 985,
+   "ocrPasses": [
+    {
+     "pass": "page(psm3)",
+     "ms": 1084,
+     "encodeMs": 284,
+     "recognizeMs": 800,
+     "confidence": 91,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rows(psm4)",
+     "ms": 963,
+     "encodeMs": 228,
+     "recognizeMs": 735,
+     "confidence": 91,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot90(psm3)",
+     "ms": 1142,
+     "encodeMs": 274,
+     "recognizeMs": 868,
+     "confidence": 88,
+     "fieldCount": 3
+    },
+    {
+     "pass": "rot270(psm3)",
+     "ms": 1173,
+     "encodeMs": 276,
+     "recognizeMs": 897,
+     "confidence": 33,
+     "fieldCount": 0
+    },
+    {
+     "pass": "rot180(psm3)",
+     "ms": 1216,
+     "encodeMs": 303,
+     "recognizeMs": 913,
+     "confidence": 32,
+     "fieldCount": 0
+    }
+   ],
+   "stagesMs": {
+    "decodeScaleMs": 21,
+    "qrMs": 203
+   },
+   "productionWallMs": 6292,
+   "traceMatchesProduction": true,
+   "extracted": [
+    "status",
+    "occurredAt",
+    "amountMinor"
+   ],
+   "amount": "exact",
+   "status": "exact",
+   "referencePrinted": true,
+   "referenceInOcrTextExact": true,
+   "referenceExtracted": false,
+   "providerExtracted": false,
+   "firstPassConfidence": 91,
+   "passThatSetResult": "page(psm3)",
+   "earliestLossStage": "reference and provider only: structured extraction (format unsupported by design)",
+   "rootCauses": [
+    "reference: J (REFERENCE_PARSER by design) read correctly by OCR; hyphenated fictional format",
+    "provider: J (PROVIDER_CLASSIFICATION) fictional provider, unsupported by design",
+    "payer/receiver digits: A, the fixture prints names, not account digits"
+   ],
+   "overall": "manual entry (reference never extracted)"
+  }
+ ]
+}

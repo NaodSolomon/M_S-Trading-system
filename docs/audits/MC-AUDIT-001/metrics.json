@@ -1,0 +1,467 @@
+{
+ "audit": "MC-AUDIT-001",
+ "commit": "9bc8c6e",
+ "measuredOn": "Windows 11 laptop, Intel i7-12700H, Node 22.19.0 (not the target VPS)",
+ "newDataset": {
+  "eligible": 19,
+  "screenshots": 12,
+  "pdfs": 7,
+  "extraction": {
+   "provider": "0/19",
+   "reference": "0/19",
+   "amountExact": "13/19",
+   "amountWrong": 0,
+   "amountExactScreenshots": "6/12",
+   "amountExactPdfs": "7/7",
+   "statusExact": "15/19",
+   "statusWrong": 0,
+   "manualEntryRequired": "19/19"
+  },
+  "ocrTextLevelScreenshots": {
+   "amountPresentCorrect": "12/12",
+   "statusPresentCorrect": "12/12",
+   "referencePrinted": 11,
+   "referenceCorrectAtProductionScale": 9,
+   "referenceCorrectAtHalfScale": 11
+  },
+  "timingMs": {
+   "screenshotProductionMedian": 8595,
+   "screenshotProductionMax": 11047,
+   "screenshotFirstPassMedian": 1660,
+   "screenshotExtraPassesMedian": 7081,
+   "extraPassesShareOfTotalMedian": 0.74,
+   "passesThatChangedTheResult": "0/12",
+   "pngReencodePerPassMedian": 538,
+   "recognizePerPassMedian": 1136,
+   "decodeMedian": 22,
+   "qrMedian": 223,
+   "textPdfMedian": 446,
+   "scannedPdf": 2727
+  },
+  "confidence": {
+   "uprightMin": 80,
+   "wrongRotationMax": 47
+  }
+ },
+ "olderSuite": {
+  "total": 32,
+  "counts": {
+   "EXACT EXTRACTION": 14,
+   "SAFE FALLBACK": 9,
+   "FLAGGED FOR CUSTOMER CORRECTION": 4,
+   "REJECTED AS EXPECTED": 5
+  },
+  "incorrectUnflagged": 0
+ },
+ "experiments": {
+  "v3_screenshots": {
+   "n": 12,
+   "rows": [
+    {
+     "variant": "A_psm3",
+     "medianMs": 1916,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 9,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 9,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "A_psm4",
+     "medianMs": 1887,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 9,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 9,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "A_psm6",
+     "medianMs": 1934,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 9,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 9,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "A_psm11",
+     "medianMs": 2000,
+     "referenceAndAmountFound": 0,
+     "amountExact": 5,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 11,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 11,
+     "tolerantParserReference": 11,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "B_psm3_rows_from_boxes",
+     "medianMs": 1916,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 9,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 9,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "C_scale0.75",
+     "medianMs": 1423,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 11,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 11,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "C_scale0.5",
+     "medianMs": 1012,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 11,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 11,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "E_gray_otsu",
+     "medianMs": 1118,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 11,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 11,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "E_upscale2x",
+     "medianMs": 3304,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": 12,
+     "ocrTextHasReferenceExact": 9,
+     "ocrTextHasStatus": 12,
+     "tolerantParserAmount": 12,
+     "tolerantParserReference": 9,
+     "tolerantParserStatus": 12
+    },
+    {
+     "variant": "D_tgphoto1280_q87",
+     "medianMs": 5507,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": null,
+     "ocrTextHasReferenceExact": null,
+     "ocrTextHasStatus": null,
+     "tolerantParserAmount": null,
+     "tolerantParserReference": null,
+     "tolerantParserStatus": null
+    },
+    {
+     "variant": "D_tgphoto800_q80",
+     "medianMs": 5467,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": null,
+     "ocrTextHasReferenceExact": null,
+     "ocrTextHasStatus": null,
+     "tolerantParserAmount": null,
+     "tolerantParserReference": null,
+     "tolerantParserStatus": null
+    },
+    {
+     "variant": "D_original_file",
+     "medianMs": 9451,
+     "referenceAndAmountFound": 0,
+     "amountExact": 6,
+     "amountWrong": 0,
+     "statusExact": 8,
+     "statusWrong": 0,
+     "ocrTextHasAmount": null,
+     "ocrTextHasReferenceExact": null,
+     "ocrTextHasStatus": null,
+     "tolerantParserAmount": null,
+     "tolerantParserReference": null,
+     "tolerantParserStatus": null
+    }
+   ]
+  },
+  "r32_screenshots": {
+   "n": 19,
+   "rows": [
+    {
+     "variant": "A_psm3",
+     "medianMs": 644,
+     "referenceAndAmountFound": 7
+    },
+    {
+     "variant": "A_psm4",
+     "medianMs": 637,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "A_psm6",
+     "medianMs": 665,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "A_psm11",
+     "medianMs": 632,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "B_psm3_rows_from_boxes",
+     "medianMs": 644,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "C_scale0.75",
+     "medianMs": 516,
+     "referenceAndAmountFound": 6
+    },
+    {
+     "variant": "C_scale0.5",
+     "medianMs": 377,
+     "referenceAndAmountFound": 7
+    },
+    {
+     "variant": "E_gray_otsu",
+     "medianMs": 626,
+     "referenceAndAmountFound": 5
+    },
+    {
+     "variant": "E_upscale2x",
+     "medianMs": 1326,
+     "referenceAndAmountFound": 4
+    },
+    {
+     "variant": "D_tgphoto1280_q87",
+     "medianMs": 1685,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "D_tgphoto800_q80",
+     "medianMs": 1489,
+     "referenceAndAmountFound": 15
+    },
+    {
+     "variant": "D_original_file",
+     "medianMs": 1807,
+     "referenceAndAmountFound": 15
+    }
+   ]
+  }
+ },
+ "capacity": {
+  "capacity-v3-png-slots1": {
+   "host": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalMemMb": 16088,
+    "freeMemMbAtEnd": 1406,
+    "node": "v22.19.0",
+    "platform": "win32"
+   },
+   "dir": "private-qa (fictional v3 fixtures)",
+   "slots": 1,
+   "files": 12,
+   "coldStartFirstReadMs": 8506,
+   "sameFileWarmMs": 6419,
+   "firstOk": true,
+   "wallMs": 90989,
+   "throughputPerMinute": 7.9,
+   "perFileMs": {
+    "median": 8240,
+    "p95": 9756,
+    "max": 9756,
+    "min": 4978
+   },
+   "cpuMsAllChildren": 91842,
+   "cpuCoresBusyAverage": 1.01,
+   "childPeakRssMb": [
+    242
+   ],
+   "jobs": 12
+  },
+  "capacity-v3-png-slots2": {
+   "host": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalMemMb": 16088,
+    "freeMemMbAtEnd": 1550,
+    "node": "v22.19.0",
+    "platform": "win32"
+   },
+   "dir": "private-qa (fictional v3 fixtures)",
+   "slots": 2,
+   "files": 12,
+   "coldStartFirstReadMs": 7336,
+   "sameFileWarmMs": 6552,
+   "firstOk": true,
+   "wallMs": 49297,
+   "throughputPerMinute": 14.6,
+   "perFileMs": {
+    "median": 8649,
+    "p95": 10255,
+    "max": 10255,
+    "min": 5308
+   },
+   "cpuMsAllChildren": 99546,
+   "cpuCoresBusyAverage": 2.02,
+   "childPeakRssMb": [
+    237,
+    237
+   ],
+   "jobs": 12
+  },
+  "capacity-v3-pdf-slots1": {
+   "host": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalMemMb": 16088,
+    "freeMemMbAtEnd": 1639,
+    "node": "v22.19.0",
+    "platform": "win32"
+   },
+   "dir": "private-qa (fictional v3 fixtures)",
+   "slots": 1,
+   "files": 7,
+   "coldStartFirstReadMs": 1132,
+   "sameFileWarmMs": 500,
+   "firstOk": true,
+   "wallMs": 6106,
+   "throughputPerMinute": 68.8,
+   "perFileMs": {
+    "median": 417,
+    "p95": 2934,
+    "max": 2934,
+    "min": 373
+   },
+   "cpuMsAllChildren": 7952,
+   "cpuCoresBusyAverage": 1.3,
+   "childPeakRssMb": [
+    354
+   ],
+   "jobs": 7
+  },
+  "capacity-container-2cpu-4g-slots1": {
+   "host": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalMemMb": 7793,
+    "freeMemMbAtEnd": 6382,
+    "node": "v22.19.0",
+    "platform": "linux"
+   },
+   "dir": "private-qa (fictional v3 fixtures)",
+   "slots": 1,
+   "files": 12,
+   "coldStartFirstReadMs": 6532,
+   "sameFileWarmMs": 5754,
+   "firstOk": true,
+   "wallMs": 79413,
+   "throughputPerMinute": 9.1,
+   "perFileMs": {
+    "median": 7209,
+    "p95": 8582,
+    "max": 8582,
+    "min": 4302
+   },
+   "cpuMsAllChildren": 81398,
+   "cpuCoresBusyAverage": 1.02,
+   "childPeakRssMb": [
+    336
+   ],
+   "jobs": 12
+  },
+  "capacity-container-2cpu-4g-slots2": {
+   "host": {
+    "cpus": 20,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "totalMemMb": 7793,
+    "freeMemMbAtEnd": 6380,
+    "node": "v22.19.0",
+    "platform": "linux"
+   },
+   "dir": "private-qa (fictional v3 fixtures)",
+   "slots": 2,
+   "files": 12,
+   "coldStartFirstReadMs": 6218,
+   "sameFileWarmMs": 5604,
+   "firstOk": true,
+   "wallMs": 46825,
+   "throughputPerMinute": 15.4,
+   "perFileMs": {
+    "median": 8322,
+    "p95": 9654,
+    "max": 9654,
+    "min": 4833
+   },
+   "cpuMsAllChildren": 91623,
+   "cpuCoresBusyAverage": 1.96,
+   "childPeakRssMb": [
+    319,
+    347
+   ],
+   "jobs": 12
+  }
+ },
+ "verification": {
+  "verify": "303 passed, 2 skipped, 0 failed (exit 0)",
+  "fixtureIntegrity": "13/13 checks, 20/20 hashes",
+  "auditReproductions": "12/12 passed"
+ }
+}

@@ -1,0 +1,13 @@
+label/value row                {"reference":"TBSYN12345","amountMinor":300000,"currency":"ETB","status":"completed"}
+sentence, "number is"          {"amountMinor":300000,"currency":"ETB"}
+sentence + fee sentence        {"amountMinor":300000,"currency":"ETB"}
+sentence, "payment of"         {"reference":"TBSYN12345","amountMinor":300000,"currency":"ETB"}
+sentence, "payment of" + fee   {"reference":"TBSYN12345"}
+status wraps                   {"reference":"TBSYN12345","status":"completed"}
+status same line               {"status":"completed"}
+hyphenated reference           {"amountMinor":300000,"currency":"ETB"}
+amount without decimals, Birr  {"reference":"TBSYN12345","amountMinor":300000,"currency":"ETB"}
+OCR letter O in amount         {"reference":"TBSYN12345","amountMinor":300000,"currency":"ETB"}
+total only                     {"reference":"TBSYN12345"}
+principal + total              {"amountMinor":300000,"currency":"ETB"}
+two labelled amounts           {}

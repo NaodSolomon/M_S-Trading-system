@@ -1,0 +1,252 @@
+{
+ "v3_screenshots": {
+  "n": 12,
+  "rows": [
+   {
+    "variant": "A_psm3",
+    "medianMs": 1916,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 9,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 9,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "A_psm4",
+    "medianMs": 1887,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 9,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 9,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "A_psm6",
+    "medianMs": 1934,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 9,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 9,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "A_psm11",
+    "medianMs": 2000,
+    "referenceAndAmountFound": 0,
+    "amountExact": 5,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 11,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 11,
+    "tolerantParserReference": 11,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "B_psm3_rows_from_boxes",
+    "medianMs": 1916,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 9,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 9,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "C_scale0.75",
+    "medianMs": 1423,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 11,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 11,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "C_scale0.5",
+    "medianMs": 1012,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 11,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 11,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "E_gray_otsu",
+    "medianMs": 1118,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 11,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 11,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "E_upscale2x",
+    "medianMs": 3304,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": 12,
+    "ocrTextHasReferenceExact": 9,
+    "ocrTextHasStatus": 12,
+    "tolerantParserAmount": 12,
+    "tolerantParserReference": 9,
+    "tolerantParserStatus": 12
+   },
+   {
+    "variant": "D_tgphoto1280_q87",
+    "medianMs": 5507,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": null,
+    "ocrTextHasReferenceExact": null,
+    "ocrTextHasStatus": null,
+    "tolerantParserAmount": null,
+    "tolerantParserReference": null,
+    "tolerantParserStatus": null
+   },
+   {
+    "variant": "D_tgphoto800_q80",
+    "medianMs": 5467,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": null,
+    "ocrTextHasReferenceExact": null,
+    "ocrTextHasStatus": null,
+    "tolerantParserAmount": null,
+    "tolerantParserReference": null,
+    "tolerantParserStatus": null
+   },
+   {
+    "variant": "D_original_file",
+    "medianMs": 9451,
+    "referenceAndAmountFound": 0,
+    "amountExact": 6,
+    "amountWrong": 0,
+    "statusExact": 8,
+    "statusWrong": 0,
+    "ocrTextHasAmount": null,
+    "ocrTextHasReferenceExact": null,
+    "ocrTextHasStatus": null,
+    "tolerantParserAmount": null,
+    "tolerantParserReference": null,
+    "tolerantParserStatus": null
+   }
+  ]
+ },
+ "r32_screenshots": {
+  "n": 19,
+  "rows": [
+   {
+    "variant": "A_psm3",
+    "medianMs": 644,
+    "referenceAndAmountFound": 7
+   },
+   {
+    "variant": "A_psm4",
+    "medianMs": 637,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "A_psm6",
+    "medianMs": 665,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "A_psm11",
+    "medianMs": 632,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "B_psm3_rows_from_boxes",
+    "medianMs": 644,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "C_scale0.75",
+    "medianMs": 516,
+    "referenceAndAmountFound": 6
+   },
+   {
+    "variant": "C_scale0.5",
+    "medianMs": 377,
+    "referenceAndAmountFound": 7
+   },
+   {
+    "variant": "E_gray_otsu",
+    "medianMs": 626,
+    "referenceAndAmountFound": 5
+   },
+   {
+    "variant": "E_upscale2x",
+    "medianMs": 1326,
+    "referenceAndAmountFound": 4
+   },
+   {
+    "variant": "D_tgphoto1280_q87",
+    "medianMs": 1685,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "D_tgphoto800_q80",
+    "medianMs": 1489,
+    "referenceAndAmountFound": 15
+   },
+   {
+    "variant": "D_original_file",
+    "medianMs": 1807,
+    "referenceAndAmountFound": 15
+   }
+  ]
+ }
+}
