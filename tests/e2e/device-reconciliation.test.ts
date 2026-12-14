@@ -104,9 +104,33 @@ describe('device authentication', () => {
     expect(r1.json.acks).toEqual([{ eventId: ev.eventId, status: 'accepted' }]);
     const r2 = await signed(d, '/device/events', { events: [ev] });
     expect(r2.json.acks).toEqual([{ eventId: ev.eventId, status: 'duplicate' }]);
-    const r3 = await signed(d, '/device/events', { events: [credit()] }); // same reference, new event id
-    expect(r3.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
+    const r3 = await signed(d, '/device/events', { events: [credit()] }); // same reference and facts, new event id
+    expect(r3.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'corroborated' });
+    const r4 = await signed(d, '/device/events', { events: [credit({ amountMinor: 1000 })] }); // same reference, different amount
+    expect(r4.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
     expect(count('incoming_credits')).toBe(1);
+    expect(q('SELECT amount_minor FROM incoming_credits')).toEqual({ amount_minor: 330000 }); // the first record is kept
+  });
+
+  it('WO-162: one credit seen by SMS and by notification is one credit with two observations; a mismatch alerts, a match does not', async () => {
+    const sms = credit({ reference: 'FT26CHAN001A' });
+    const ntf = credit({ reference: 'FT26CHAN001A', channel: 'notification' });
+    expect((await signed(d, '/device/events', { events: [sms] })).json.acks?.[0]?.status).toBe('accepted');
+    expect((await signed(d, '/device/events', { events: [ntf] })).json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'corroborated' });
+    expect((await signed(d, '/device/events', { events: [ntf] })).json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'corroborated' }); // phone retry: idempotent
+    expect(count('incoming_credits')).toBe(1);
+    expect(q('SELECT channel FROM incoming_credits')).toEqual({ channel: 'sms' });
+    expect(db.raw.prepare('SELECT channel, event_id FROM credit_observations ORDER BY observed_at, channel DESC').all()).toEqual([
+      { channel: 'sms', event_id: sms.eventId },
+      { channel: 'notification', event_id: ntf.eventId },
+    ]);
+    expect(count(`outbox WHERE dedupe_key LIKE 'alert:dupref:%'`)).toBe(0); // no alert for the same facts
+    // Notification first, then a conflicting SMS (other receiving account): kept as the first record, alert raised.
+    expect((await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN002B', channel: 'notification' })] })).json.acks?.[0]?.status).toBe('accepted');
+    expect((await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN002B', accountRef: '9999' })] })).json.acks?.[0]).toMatchObject({ reason: 'reference_already_recorded' });
+    expect(q(`SELECT channel, account_ref FROM incoming_credits WHERE reference_norm = 'FT26CHAN002B'`)).toEqual({ channel: 'notification', account_ref: '1234' });
+    expect(count(`outbox WHERE dedupe_key LIKE 'alert:dupref:cbe:FT26CHAN002B:%'`)).toBe(1);
+    expect((await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN003C', channel: 'push' })] })).status).toBe(400); // unknown channel
   });
 
   it.each([
@@ -157,6 +181,16 @@ describe('device authentication', () => {
     await command(env, ADMIN, '/devices');
     expect(lastReply(ADMIN)).toMatch(/status unknown, not evidence of no payments/);
     expect(lastReply(ADMIN)).not.toMatch(/FT00/);
+  });
+
+  it('WO-160: heartbeat stage counts (counts only) tell "no SMS reached the app" apart from "not recognised"', async () => {
+    await signed(d, '/device/heartbeat', { smsPermission: true, queueDepth: 0, appVersion: '0.3.0', lastSmsAt: null, stages: { received: 0, ignored: 0, unparsed: 0, parsed: 0 } });
+    await command(env, ADMIN, '/devices');
+    expect(lastReply(ADMIN)).toContain('messages seen 0 (ignored 0, unrecognised bank format 0, recognised 0)');
+    await signed(d, '/device/heartbeat', { smsPermission: true, queueDepth: 0, appVersion: '0.3.0', lastSmsAt: null, stages: { received: 7, ignored: 6, unparsed: 1, parsed: 0, notifications: 2 } });
+    await command(env, ADMIN, '/devices');
+    expect(lastReply(ADMIN)).toContain('messages seen 7 (ignored 6, unrecognised bank format 1, recognised 0); notifications recognised 2');
+    expect((await signed(d, '/device/heartbeat', { smsPermission: true, queueDepth: 0, appVersion: '0.3.0', lastSmsAt: null, stages: { received: 1, ignored: 0, unparsed: 0, parsed: 1, body: 'x' } })).status).toBe(400); // no content fields
   });
 
   it('signature DER parser rejects malformed input', () => {

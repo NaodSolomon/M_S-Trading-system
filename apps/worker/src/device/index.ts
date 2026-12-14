@@ -108,19 +108,34 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
     await onCreditRecorded(env, ev.provider, ref); // idempotent; completes matching if a previous attempt died midway
     return ack('duplicate');
   }
+  const channel = ev.channel ?? 'sms';
+  const creditId = randomId('k_');
+  const observe = (id: string) =>
+    db.prepare(`INSERT OR IGNORE INTO credit_observations (id, credit_id, device_id, event_id, channel, observed_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(randomId('o_'), id, deviceId, ev.eventId, channel, nowIso());
   try {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at, time_source)
-           VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at, time_source, channel)
+           VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(randomId('k_'), deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, normalizePayerHint(ev.payerHint), ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso(), ev.timeSource ?? null),
+        .bind(creditId, deviceId, ev.eventId, ev.provider, ref, ev.amountMinor, ev.currency, ev.accountRef, normalizePayerHint(ev.payerHint), ev.templateId, ev.synthetic ? 1 : 0, ev.occurredAt, nowIso(), ev.timeSource ?? null, channel),
+      observe(creditId),
       db.prepare('UPDATE devices SET last_credit_at = ? WHERE id = ?').bind(nowIso(), deviceId),
     ]);
   } catch (e) {
     // Only a genuine reference conflict is a duplicate; anything else must fail so the phone keeps and retries the event.
-    if (!(await db.prepare('SELECT 1 FROM incoming_credits WHERE provider = ? AND reference_norm = ?').bind(ev.provider, ref).first())) throw e;
+    const first = await db
+      .prepare('SELECT id, amount_minor, currency, account_ref, synthetic FROM incoming_credits WHERE provider = ? AND reference_norm = ?')
+      .bind(ev.provider, ref)
+      .first<{ id: string; amount_minor: number; currency: string; account_ref: string | null; synthetic: number }>();
+    if (!first) throw e;
+    // The same credit seen again (SMS and notification, or a second receiver): identical facts corroborate the first
+    // record and change nothing else. Any difference is a conflict for a human (below).
+    if (first.amount_minor === ev.amountMinor && first.currency === ev.currency && first.account_ref === ev.accountRef && first.synthetic === (ev.synthetic ? 1 : 0)) {
+      await db.batch([observe(first.id), auditStmt(db, `device:${deviceId}`, 'credit_corroborated', ev.eventId, { provider: ev.provider, channel })]);
+      return ack('duplicate', 'corroborated');
+    }
     await db.batch([
       auditStmt(db, `device:${deviceId}`, 'credit_reference_duplicate', ev.eventId, { provider: ev.provider }),
       ...alertAdmins(db, env, `dupref:${ev.provider}:${ref}`, `A second ${ev.provider} credit with reference …${ref.slice(-4)} was received; the first record was kept. Verify in the merchant statement.`),

@@ -136,6 +136,8 @@ class MainActivity : Activity() {
         settings.addView(text("Pairing creates a new device key. If this phone was already paired, the old pairing stops working.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
         permissionButton = button("Grant SMS permission", false) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) }
         settings.addView(permissionButton)
+        // QA build only: second channel for messages that arrive as chat (RCS) notifications instead of SMS (WO-161).
+        if (BuildConfig.SYNTHETIC) settings.addView(button("Notification access (test build)", false) { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         setup.addView(settings)
         root.addView(setup)
 
@@ -255,6 +257,12 @@ class MainActivity : Activity() {
         row("SMS permission", if (granted) "Granted" else "Missing", if (granted) OK else BAD)
         row("Device pairing", prefs.deviceId?.let { "Paired · device …${it.takeLast(6)}" } ?: "Not paired", if (paired) INK else BAD)
         row("Last recognized payment message", if (prefs.lastSmsAt == 0L) "None yet" else "${rel(prefs.lastSmsAt)} · ${abs(prefs.lastSmsAt)}")
+        // Counts only: "0 SMS seen" means no SMS broadcast reached this app at all (e.g. the message came by chat/RCS).
+        row("Messages checked", "${prefs.stage("received")} SMS seen · ${prefs.stage("parsed")} recognized · ${prefs.stage("unparsed")} bank format not recognized")
+        if (BuildConfig.SYNTHETIC) {
+            val listening = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
+            row("Notification access (test build)", if (listening) "On · ${prefs.stage("notifications")} recognized" else "Off", if (listening) INK else MUTED)
+        }
         row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)

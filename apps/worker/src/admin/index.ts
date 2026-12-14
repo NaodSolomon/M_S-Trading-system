@@ -232,12 +232,16 @@ export const commands: Record<string, Command> = {
     if (!rows.results.length) return 'No paired devices. Use /paircode.';
     return rows.results
       .map((d) => {
-        const s = d.last_status ? (JSON.parse(d.last_status) as { smsPermission: boolean; queueDepth: number; appVersion: string }) : null;
+        type Stages = { received: number; ignored: number; unparsed: number; parsed: number; notifications?: number };
+        const s = d.last_status ? (JSON.parse(d.last_status) as { smsPermission: boolean; queueDepth: number; appVersion: string; lastSmsAt?: string | null; stages?: Stages }) : null;
+        const g = s?.stages;
         const stale = !d.last_seen_at || clock.now() - Date.parse(d.last_seen_at) > 30 * 60_000;
         return [
           `${d.id} "${d.label}" [${d.status}]${stale && d.status === 'active' ? ' ⚠ NO RECENT CONTACT: status unknown, not evidence of no payments' : ''}`,
           `  last contact ${when(d.last_seen_at)}; last credit ${when(d.last_credit_at)}`,
           s ? `  SMS permission ${s.smsPermission ? 'granted' : 'MISSING'}, queue ${s.queueDepth}, app ${s.appVersion}` : '  no heartbeat yet',
+          // Counts only. received 0 = the phone delivered no SMS broadcast to the app (RCS, default-app or permission issue).
+          ...(g ? [`  messages seen ${g.received} (ignored ${g.ignored}, unrecognised bank format ${g.unparsed}, recognised ${g.parsed})${g.notifications === undefined ? '' : `; notifications recognised ${g.notifications}`}`] : []),
         ].join('\n');
       })
       .join('\n');

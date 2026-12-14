@@ -41,8 +41,10 @@ describe('WO-141: receiving-event backend, direct checks (no QA adapter in betwe
     const ev = creditEvent({ reference: 'FT26REC0001A', amountMinor: 300000 });
     expect((await signed(d, { events: [ev] })).json.acks).toEqual([{ eventId: ev.eventId, status: 'accepted' }]);
     expect((await signed(d, { events: [ev] })).json.acks).toEqual([{ eventId: ev.eventId, status: 'duplicate' }]);
-    // A different event id carrying the same provider reference is also refused as a second credit.
-    expect((await signed(d, { events: [{ ...ev, eventId: 'other-event-0001' }] })).json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
+    // A different event id carrying the same provider reference is never a second credit: identical facts corroborate
+    // the first record (WO-162), different facts are a conflict kept for a human.
+    expect((await signed(d, { events: [{ ...ev, eventId: 'other-event-0001' }] })).json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'corroborated' });
+    expect((await signed(d, { events: [{ ...ev, eventId: 'other-event-0002', amountMinor: ev.amountMinor + 100 }] })).json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
     expect(n(`incoming_credits WHERE reference_norm = 'FT26REC0001A'`)).toBe(1);
   });
 

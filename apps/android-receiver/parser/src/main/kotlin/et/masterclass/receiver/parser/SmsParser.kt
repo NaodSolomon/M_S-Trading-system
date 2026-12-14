@@ -121,8 +121,9 @@ fun eventId(sender: String, timestampMillis: Long, body: String): String {
 /**
  * Wire JSON for the Worker /device/events contract, or null if the message must not leave the phone.
  * occurredAtMillis is the SMS receive time; a credit uses its message time instead when it has one (timeSource).
+ * channel: "sms" (omitted on the wire, as older builds send it) or "notification" (credits only; WO-161/162).
  */
-fun toEventJson(result: ParseResult, eventId: String, occurredAtMillis: Long, synthetic: Boolean): String? {
+fun toEventJson(result: ParseResult, eventId: String, occurredAtMillis: Long, synthetic: Boolean, channel: String = "sms"): String? {
     val occurredAt = Instant.ofEpochMilli(occurredAtMillis).toString()
     val fields: Map<String, Any?> = when (result) {
         is ParseResult.Credit -> buildMap {
@@ -134,6 +135,7 @@ fun toEventJson(result: ParseResult, eventId: String, occurredAtMillis: Long, sy
             put("templateId", result.templateId); put("synthetic", synthetic)
             put("occurredAt", result.occurredAtMillis?.let { Instant.ofEpochMilli(it).toString() } ?: occurredAt)
             put("timeSource", if (result.occurredAtMillis != null) "message" else "received")
+            if (channel != "sms") put("channel", channel)
         }
         is ParseResult.Reversal -> mapOf(
             "eventId" to eventId, "type" to "reversal", "provider" to result.provider.wire,
@@ -152,6 +154,7 @@ object Json {
         null -> "null"
         is Boolean, is Long, is Int -> v.toString()
         is String -> str(v)
+        is Map<*, *> -> obj(v.entries.associate { it.key.toString() to it.value })
         else -> error("unsupported json value")
     }
     fun str(s: String): String = buildString {

@@ -7,6 +7,7 @@ import android.provider.Telephony
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import et.masterclass.receiver.parser.ParseResult
 import et.masterclass.receiver.parser.SmsParser
 import et.masterclass.receiver.parser.eventId
 import et.masterclass.receiver.parser.toEventJson
@@ -28,15 +29,31 @@ class SmsReceiver : BroadcastReceiver() {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // The framework delivers all parts of a concatenated SMS in one broadcast; join per sender.
         for ((sender, msgs) in parts.groupBy { it.originatingAddress.orEmpty() }) {
-            val body = msgs.joinToString("") { it.messageBody.orEmpty() }
-            val ts = msgs.first().timestampMillis
-            val id = eventId(sender, ts, body)
-            val json = toEventJson(SmsParser.parse(sender, body, ACTIVE_TEMPLATES), id, ts, BuildConfig.SYNTHETIC) ?: continue
-            val prefs = Prefs(context)
-            if (!EventQueue(context).add(id, json)) prefs.dropped = prefs.dropped + 1
-            prefs.lastSmsAt = ts
-            SyncWorker.enqueue(context)
+            Intake.handle(context, sender, msgs.first().timestampMillis, msgs.joinToString("") { it.messageBody.orEmpty() }, "sms")
         }
+    }
+}
+
+/**
+ * The one path for every channel: parse, count, queue what parsed, wake the sync. Counters are numbers only
+ * (WO-160 stage diagnostics); message text is never stored or sent. A notification only forwards a recognised
+ * credit or reversal: an unrecognised bank message is already reported once by the SMS channel.
+ */
+object Intake {
+    fun handle(context: Context, sender: String, ts: Long, body: String, channel: String) {
+        val prefs = Prefs(context)
+        val result = SmsParser.parse(sender, body, ACTIVE_TEMPLATES)
+        val recognised = result is ParseResult.Credit || result is ParseResult.Reversal
+        if (channel == "sms") {
+            prefs.count("received")
+            prefs.count(when (result) { ParseResult.Ignored -> "ignored"; is ParseResult.Unparsed -> "unparsed"; else -> "parsed" })
+        } else if (recognised) prefs.count("notifications")
+        if (channel != "sms" && !recognised) return
+        val id = eventId(sender, ts, body).let { if (channel == "sms") it else "ntf-" + it.removePrefix("sms-") }
+        val json = toEventJson(result, id, ts, BuildConfig.SYNTHETIC, channel) ?: return
+        if (!EventQueue(context).add(id, json)) prefs.dropped = prefs.dropped + 1
+        prefs.lastSmsAt = ts
+        SyncWorker.enqueue(context)
     }
 }
 
@@ -49,6 +66,9 @@ class Prefs(context: Context) {
     var lastError: String? get() = sp.getString("lastError", null); set(v) = sp.edit().putString("lastError", v).apply()
     var dropped: Int get() = sp.getInt("dropped", 0); set(v) = sp.edit().putInt("dropped", v).apply()
     var syncFailures: Int get() = sp.getInt("syncFailures", 0); set(v) = sp.edit().putInt("syncFailures", v).apply()
+    fun stage(name: String): Int = sp.getInt("stage_$name", 0)
+    fun count(name: String) = sp.edit().putInt("stage_$name", stage(name) + 1).apply()
+    fun stages(): Map<String, Int> = listOf("received", "ignored", "unparsed", "parsed", "notifications").associateWith(::stage)
 }
 
 /** Device signing identity: P-256 key generated inside Android Keystore; the private key is not exportable. */

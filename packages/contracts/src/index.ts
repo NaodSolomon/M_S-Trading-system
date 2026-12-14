@@ -28,6 +28,7 @@ export const deviceCreditEvent = z.strictObject({
   templateId: z.string().max(40),
   synthetic: z.boolean(),
   occurredAt: isoUtc,
+  channel: z.enum(['sms', 'notification']).optional(), // how the phone saw it; absent (older builds) = sms
 }).refine((e) => (e.reference === null) !== (e.receiptKey === undefined), { message: 'exactly one of reference or receiptKey' });
 
 export const deviceReversalEvent = z.strictObject({
@@ -58,6 +59,8 @@ export const deviceHeartbeat = z.strictObject({
   queueDepth: z.number().int().min(0).max(100_000),
   appVersion: z.string().max(20),
   lastSmsAt: isoUtc.nullable(),
+  // Counts only, never content: SMS broadcasts seen, and how many were ignored / unrecognised bank messages / recognised.
+  stages: z.strictObject({ received: z.number().int().min(0), ignored: z.number().int().min(0), unparsed: z.number().int().min(0), parsed: z.number().int().min(0), notifications: z.number().int().min(0).optional() }).optional(),
 });
 
 export type EventAck = { eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string };

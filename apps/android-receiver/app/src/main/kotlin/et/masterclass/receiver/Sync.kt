@@ -116,8 +116,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
     private fun heartbeat(prefs: Prefs, queue: EventQueue) {
         val granted = applicationContext.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
         val last = prefs.lastSmsAt.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() }
-        val body = Json.obj(mapOf("smsPermission" to granted, "queueDepth" to (queue.size() + prefs.dropped), "appVersion" to BuildConfig.VERSION_NAME, "lastSmsAt" to last))
-        ServerApi.post(prefs, "/device/heartbeat", body)
+        val base = mapOf("smsPermission" to granted, "queueDepth" to (queue.size() + prefs.dropped), "appVersion" to BuildConfig.VERSION_NAME, "lastSmsAt" to last)
+        try {
+            ServerApi.post(prefs, "/device/heartbeat", Json.obj(base + ("stages" to prefs.stages())))
+        } catch (e: HttpStatusException) {
+            if (e.code != 400) throw e
+            ServerApi.post(prefs, "/device/heartbeat", Json.obj(base)) // an older (007A) Worker does not accept "stages" yet
+        }
     }
 
     companion object {

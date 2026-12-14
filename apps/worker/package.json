@@ -12,7 +12,10 @@
     "db:seed:live": "wrangler d1 execute DB --local --persist-to .wrangler/state-live --file seed/local.sql",
     "dev:demo": "wrangler dev --local --ip 127.0.0.1 --port 8789 --test-scheduled --persist-to .wrangler/state-demo2 --env-file .dev.vars.example",
     "db:migrate:demo": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state-demo2",
-    "db:seed:demo": "wrangler d1 execute DB --local --persist-to .wrangler/state-demo2 --file seed/local.sql"
+    "db:seed:demo": "wrangler d1 execute DB --local --persist-to .wrangler/state-demo2 --file seed/local.sql",
+    "dev:unified": "wrangler dev --local --ip 127.0.0.1 --port 8798 --test-scheduled --persist-to .wrangler/state-unified --env-file .dev.vars --env-file .dev.vars.live",
+    "db:migrate:unified": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state-unified",
+    "db:seed:unified": "wrangler d1 execute DB --local --persist-to .wrangler/state-unified --file seed/local.sql"
   },
   "dependencies": {
     "hono": "5.0.1",

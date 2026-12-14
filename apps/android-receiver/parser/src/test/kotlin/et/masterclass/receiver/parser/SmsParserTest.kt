@@ -79,6 +79,24 @@ class SmsParserTest {
     }
 
     @Test
+    fun notificationChannelIsMarkedOnTheWireAndSmsStaysAsBefore() {
+        val body = "SYNTHETIC CBE: Account ****1234 credited with ETB 3,300.00 from ****9876. Ref FT00A1234567."
+        val r = SmsParser.parse("SYN-CBE", body, SyntheticTemplates.ALL)
+        val sms = toEventJson(r, "sms-0123456789abcdef", 1_765_443_600_000, synthetic = true)!!
+        val ntf = toEventJson(r, "ntf-0123456789abcdef", 1_765_443_600_000, synthetic = true, channel = "notification")!!
+        assertTrue("channel" !in sms, "SMS events keep the wire format older Workers accept")
+        assertEquals(sms.replace("sms-", "ntf-").removeSuffix("}") + ",\"channel\":\"notification\"}", ntf, "same facts on both channels")
+    }
+
+    @Test
+    fun heartbeatStagesAreANestedObjectOfCounts() {
+        assertEquals(
+            "{\"lastSmsAt\":null,\"stages\":{\"received\":3,\"parsed\":1}}",
+            Json.obj(mapOf("lastSmsAt" to null, "stages" to mapOf("received" to 3, "parsed" to 1))),
+        )
+    }
+
+    @Test
     fun jsonEscaping() {
         assertEquals("\"a\\\"b\\\\c\\u000a\"", Json.str("a\"b\\c\n"))
     }
