@@ -43,6 +43,34 @@ export function priceFor(c: { direct_price_minor: number; referral_price_minor: 
   return hasAffiliate ? c.referral_price_minor : c.direct_price_minor;
 }
 
+// ---- Affiliate commission (MC-INTEGRATION-007B, WO-168): the single place the rule lives ----
+/** Founder-approved: a fixed 500 ETB per eligible verified Influencer 1 payment (not a percentage). */
+export const AFFILIATE_COMMISSION_MINOR = 50_000;
+
+/**
+ * Commission terms for one verified payment's enrollment, or null when it earns none. Only a validated Influencer 1
+ * affiliate-link enrollment (frozen pricing basis + frozen affiliate) earns; direct, Influencer 2, invalid-link and
+ * legacy enrollments never do. The gross is the enrollment's frozen price (the allocation guard makes it equal to the
+ * verified credit).
+ */
+export function affiliateCommission(e: { pricing_basis: string | null; affiliate_id: string | null; price_minor: number }): { grossMinor: number; commissionMinor: number; companyShareMinor: number } | null {
+  if (e.pricing_basis !== 'influencer1_link' || !e.affiliate_id || !Number.isSafeInteger(e.price_minor) || e.price_minor <= AFFILIATE_COMMISSION_MINOR) return null;
+  return { grossMinor: e.price_minor, commissionMinor: AFFILIATE_COMMISSION_MINOR, companyShareMinor: e.price_minor - AFFILIATE_COMMISSION_MINOR };
+}
+
+/** Totals over ledger rows (integer minor units). on_hold rows still count as commission attributable to the payment. */
+export function commissionTotals(rows: readonly { gross_minor: number; commission_minor: number; status: string }[]) {
+  let grossMinor = 0;
+  let commissionMinor = 0;
+  let onHoldMinor = 0;
+  for (const r of rows) {
+    grossMinor += r.gross_minor;
+    commissionMinor += r.commission_minor;
+    if (r.status === 'on_hold') onHoldMinor += r.commission_minor;
+  }
+  return { payments: rows.length, grossMinor, commissionMinor, companyShareMinor: grossMinor - commissionMinor, onHoldMinor };
+}
+
 export interface MatchClaim {
   provider: Provider;
   reference_norm: string;

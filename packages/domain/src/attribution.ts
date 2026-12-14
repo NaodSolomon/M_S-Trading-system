@@ -36,6 +36,10 @@ export function priceForCategory(c: { direct_price_minor: number; referral_price
 export function rate(numerator: number, denominator: number): number | null {
   return denominator > 0 ? Math.round((numerator * 1000) / denominator) / 10 : null;
 }
+/** Two decimals (66.67), for the affiliate conversion the founder's report specification prints. */
+export function rate2(numerator: number, denominator: number): number | null {
+  return denominator > 0 ? Math.round((numerator * 10000) / denominator) / 100 : null;
+}
 
 // ---- Africa/Addis_Ababa reporting days: UTC+3, no DST ----
 const ADDIS_MS = 3 * 3600_000;

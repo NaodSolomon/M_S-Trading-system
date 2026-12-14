@@ -4,7 +4,7 @@
 // expectations. Definitions: docs/architecture/analytics-metric-definitions.md.
 // shortcut: loads the whole campaign into memory per request (fine for thousands of participants); move the
 // aggregation into SQL if a campaign grows past ~50k rows.
-import { ACTIVE_CATEGORIES, addisDate, categoryOf, CATEGORIES, rate, type Category } from '@mc/domain';
+import { ACTIVE_CATEGORIES, AFFILIATE_COMMISSION_MINOR, addisDate, categoryOf, CATEGORIES, commissionTotals, rate, rate2, type Category } from '@mc/domain';
 
 export interface Dataset {
   directPriceMinor: number;
@@ -15,13 +15,15 @@ export interface Dataset {
   invites: { enrollment_id: string; first_at: string }[];
   joins: { enrollment_id: string; joined_at: string }[];
   revocations: { enrollment_id: string; revoked_at: string | null }[];
+  /** Commission ledger (migration 0007): one row per verified Influencer 1 allocation. Optional for older callers. */
+  commissions?: { enrollment_id: string; earned_at: string; gross_minor: number; commission_minor: number; company_share_minor: number; status: string }[];
 }
 
 export async function loadDataset(db: D1Database): Promise<Dataset | null> {
   const camp = await db.prepare('SELECT id, direct_price_minor FROM campaigns ORDER BY opens_at LIMIT 1').first<{ id: string; direct_price_minor: number }>();
   if (!camp) return null;
   const all = async <T>(sql: string) => (await (sql.includes('?') ? db.prepare(sql).bind(camp.id) : db.prepare(sql)).all<T>()).results;
-  const [participants, enrollments, claims, allocations, invites, joins, revocations] = await Promise.all([
+  const [participants, enrollments, claims, allocations, invites, joins, revocations, commissions] = await Promise.all([
     // Participants are global: one campaign per deployment.
     all<{ id: string; created_at: string; acquisition_source: string | null; attribution_method: string | null; source_selected_at: string | null; registration_started_at: string | null }>(
       `SELECT id, created_at, acquisition_source, attribution_method, source_selected_at, registration_started_at FROM participants`,
@@ -37,6 +39,9 @@ export async function loadDataset(db: D1Database): Promise<Dataset | null> {
     ),
     all<Dataset['joins'][number]>(`SELECT t.enrollment_id, j.joined_at FROM joins j JOIN entitlements t ON t.id = j.entitlement_id JOIN enrollments e ON e.id = t.enrollment_id WHERE e.campaign_id = ?`),
     all<Dataset['revocations'][number]>(`SELECT t.enrollment_id, t.revoked_at FROM entitlements t JOIN enrollments e ON e.id = t.enrollment_id WHERE e.campaign_id = ? AND t.status = 'revoked'`),
+    all<NonNullable<Dataset['commissions']>[number]>(
+      `SELECT k.enrollment_id, k.earned_at, k.gross_minor, k.commission_minor, k.company_share_minor, k.status FROM commission_earnings k JOIN enrollments e ON e.id = k.enrollment_id WHERE e.campaign_id = ?`,
+    ),
   ]);
   return {
     directPriceMinor: camp.direct_price_minor,
@@ -47,6 +52,7 @@ export async function loadDataset(db: D1Database): Promise<Dataset | null> {
     invites,
     joins,
     revocations,
+    commissions,
   };
 }
 
@@ -121,6 +127,26 @@ export function computeAnalytics(ds: Dataset, range: { start: number; end: numbe
     providers,
   };
 
+  // ---- Affiliate commission (WO-168..170): from the ledger, for the same verified payments as above ----
+  // A ledger row exists only for a verified Influencer 1 allocation, so the provider filter follows the allocation.
+  const periodEarnings = (ds.commissions ?? []).filter((k) => allocOf.has(k.enrollment_id) && inRange(k.earned_at, s, e));
+  const k = commissionTotals(periodEarnings);
+  const affiliate = {
+    verifiedPayments: k.payments,
+    grossRevenueMinor: k.grossMinor,
+    commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR,
+    commissionMinor: k.commissionMinor,
+    commissionOnHoldMinor: k.onHoldMinor, // refund/reversal recorded: settlement policy pending
+    companyShareMinor: k.companyShareMinor, // of affiliate payments, before any other expense (not profit)
+  };
+  const finance = {
+    verifiedRevenueMinor: revenue,
+    affiliateRevenueMinor: k.grossMinor,
+    nonAffiliateRevenueMinor: revenue - k.grossMinor,
+    commissionMinor: k.commissionMinor,
+    companyShareMinor: revenue - k.commissionMinor, // all verified revenue minus affiliate commission; before other expenses
+  };
+
   // ---- Current state (not period-bound) ----
   const current = {
     totalUsers: participants.filter((p) => before(p.created_at, e)).length,
@@ -181,6 +207,10 @@ export function computeAnalytics(ds: Dataset, range: { start: number; end: numbe
     funnel,
     byCategory,
     series,
+    affiliate,
+    finance,
+    // Affiliate conversion as the founder's report defines it: verified paying ÷ registrations completed (same cohort).
+    conversion: { verifiedPerRegistration: rate2(cohort.verified, cohort.registrationCompleted) },
   };
 }
 export type Analytics = ReturnType<typeof computeAnalytics>;

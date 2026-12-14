@@ -1,6 +1,6 @@
 // Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
 // trigger) is the final authority; this module only decides which allocations to attempt.
-import { evaluateMatch, isUnresolvedReference, parseEtbToMinor, type Provider } from '@mc/domain';
+import { affiliateCommission, evaluateMatch, isUnresolvedReference, parseEtbToMinor, type Provider } from '@mc/domain';
 import { queueRejectionNotice } from '../telegram/customer.ts';
 import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 
@@ -53,6 +53,13 @@ export async function allocate(
   const entitlementId = randomId('t_');
   const now = nowIso();
   const has = 'EXISTS (SELECT 1 FROM allocations WHERE id = ?)';
+  // WO-169: the commission earning is written in the same batch as the allocation, only if the allocation row exists,
+  // so a refused allocation earns nothing and a repeated approval cannot earn twice (UNIQUE allocation/enrollment).
+  const enr = await db
+    .prepare('SELECT e.pricing_basis, e.affiliate_id, e.price_minor FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ?')
+    .bind(a.claimId)
+    .first<{ pricing_basis: string | null; affiliate_id: string | null; price_minor: number }>();
+  const terms = enr ? affiliateCommission(enr) : null;
   const results = await db.batch([
     ...before,
     db
@@ -78,6 +85,17 @@ export async function allocate(
     db
       .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'payment_allocated', ?, ? WHERE ${has}`)
       .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason: a.reason, allocationId }), allocationId),
+    ...(terms
+      ? [
+          db
+            .prepare(
+              `INSERT INTO commission_earnings (id, allocation_id, enrollment_id, affiliate_id, gross_minor, commission_minor, company_share_minor, basis, earned_at, created_at)
+               SELECT ?, a.id, a.enrollment_id, e.affiliate_id, ?, ?, ?, 'allocation', a.created_at, ? FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id
+               WHERE a.id = ? AND e.pricing_basis = 'influencer1_link' AND e.affiliate_id IS NOT NULL AND e.price_minor = ?`,
+            )
+            .bind(randomId('ce_'), terms.grossMinor, terms.commissionMinor, terms.companyShareMinor, now, allocationId, terms.grossMinor),
+        ]
+      : []),
   ]);
   return results[before.length]!.meta.changes === 1 ? { allocationId, entitlementId } : null;
 }
@@ -253,6 +271,8 @@ export async function recordRefund(env: Env, actor: string, enrollmentId: string
     db.prepare(`UPDATE entitlements SET status = 'revoked', revoked_at = ? WHERE enrollment_id = ? AND status = 'active' AND EXISTS (SELECT 1 FROM enrollments WHERE id = ? AND status = 'refunded')`).bind(nowIso(), enrollmentId, enrollmentId),
     db.prepare(`UPDATE invites SET status = 'revoked' WHERE status IN ('creating', 'active') AND entitlement_id IN (SELECT id FROM entitlements WHERE enrollment_id = ? AND status = 'revoked')`).bind(enrollmentId),
     ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
+    // WO-169: the earning is kept and put on hold (refund/commission policy is undecided), never deleted or paid out.
+    db.prepare(`UPDATE commission_earnings SET status = 'on_hold', hold_reason = 'refund_recorded' WHERE enrollment_id = ? AND status = 'earned' AND EXISTS (SELECT 1 FROM enrollments WHERE id = ? AND status = 'refunded')`).bind(enrollmentId, enrollmentId),
     auditStmt(db, actor, 'refund_recorded', enrollmentId, { reason }),
   ]);
   if (r[0]!.meta.changes !== 1) return 'Enrollment not found or not paid; nothing changed.';
@@ -284,6 +304,7 @@ export async function reverseCredit(env: Env, actor: string, provider: string, r
   const r = await db.batch([
     db.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = ? AND status = ?`).bind(credit.id, credit.status),
     auditStmt(db, actor, 'credit_reversed', credit.id, { wasAllocated }),
+    db.prepare(`UPDATE commission_earnings SET status = 'on_hold', hold_reason = 'credit_reversed' WHERE status = 'earned' AND allocation_id IN (SELECT id FROM allocations WHERE credit_id = ?)`).bind(credit.id),
     ...(wasAllocated
       ? alertAdmins(db, env, `reversal:${credit.id}`, `ALLOCATED credit ${credit.id} (${provider}, ref …${referenceNorm.slice(-4)}) was REVERSED. Decide refund/removal manually; access was not changed automatically.`)
       : []),

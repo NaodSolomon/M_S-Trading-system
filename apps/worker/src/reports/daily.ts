@@ -3,7 +3,7 @@
 // same row -> transport -> acknowledgement. Bounded retries; an unknown outcome is 'ambiguous' and only an
 // admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'. Real delivery
 // (Resend) needs EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, RESEND_API_KEY, EMAIL_FROM and a real recipient.
-import { addisDate, lastCompletedReportDay, rate } from '@mc/domain';
+import { addisDate, AFFILIATE_COMMISSION_MINOR, lastCompletedReportDay, rate, rate2 } from '@mc/domain';
 import { alertAdmins, clock, config, getCampaign, liveEmailProblems, nowIso, randomId, type Env } from '../core.ts';
 import { computeAnalytics, loadDataset, type Dataset } from '../analytics/index.ts';
 
@@ -32,12 +32,20 @@ interface Block {
   verifiedRevenueMinor: number;
   registrationRate: number | null; // of users first seen that day
   paymentRate: number | null;
+  // WO-171 (snapshots from MC-INTEGRATION-007B on; older snapshots render without these rows)
+  commissionPerPaymentMinor?: number;
+  commissionMinor?: number;
+  companyShareMinor?: number;
 }
 interface ToDate {
   users: number;
   verifiedPayments: number;
   verifiedRevenueMinor: number;
   paymentRate: number | null;
+  registrations?: number;
+  conversion?: number | null; // verified ÷ registrations, 2 decimals
+  commissionMinor?: number;
+  companyShareMinor?: number;
 }
 
 /** Only aggregate counts of Influencer 1's validated-link customers: no names, IDs, references, self-reported
@@ -57,9 +65,22 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
         verifiedRevenueMinor: p.activity.verifiedRevenueMinor,
         registrationRate: p.cohort.registrationRate,
         paymentRate: p.cohort.paymentRate,
+        // Same ledger and function as the dashboard (analytics.affiliate), so the two always reconcile.
+        commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR,
+        commissionMinor: p.affiliate.commissionMinor,
+        companyShareMinor: p.affiliate.companyShareMinor,
       },
       // Campaign to date, as of the end of the reported day (events after it are not included).
-      toDate: { users: c.activity.newUsers, verifiedPayments: c.activity.verifiedPayments, verifiedRevenueMinor: c.activity.verifiedRevenueMinor, paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers) },
+      toDate: {
+        users: c.activity.newUsers,
+        verifiedPayments: c.activity.verifiedPayments,
+        verifiedRevenueMinor: c.activity.verifiedRevenueMinor,
+        paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers),
+        registrations: c.activity.registrationCompleted,
+        conversion: rate2(c.activity.verifiedPayments, c.activity.registrationCompleted),
+        commissionMinor: c.affiliate.commissionMinor,
+        companyShareMinor: c.affiliate.companyShareMinor,
+      },
     };
   };
   return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link') };
@@ -83,15 +104,33 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
     ['Verified enrollment revenue', etb(b.verifiedRevenueMinor)],
     ['Registration rate (users first seen this day)', pct(b.registrationRate)],
     ['Payment rate (users first seen this day)', pct(b.paymentRate)],
+    ...(b.commissionMinor === undefined
+      ? []
+      : ([
+          ['Commission per verified paying customer', etb(b.commissionPerPaymentMinor ?? 0)],
+          ['Your commission earned', etb(b.commissionMinor)],
+          ['M_S Trading share of these payments', etb(b.companyShareMinor ?? 0)],
+        ] as [string, string][])),
   ];
   const toDate = (t: ToDate): [string, string][] => [
     ['Users to date', String(t.users)],
+    ...(t.registrations === undefined ? [] : ([['Registrations completed to date', String(t.registrations)]] as [string, string][])),
     ['Verified enrollments to date', String(t.verifiedPayments)],
+    ...(t.conversion === undefined ? [] : ([['Conversion to date (verified ÷ registrations)', t.conversion === null ? 'n/a' : `${t.conversion.toFixed(2)}%`]] as [string, string][])),
     ['Verified revenue to date', etb(t.verifiedRevenueMinor)],
+    ...(t.commissionMinor === undefined
+      ? []
+      : ([
+          ['Your commission earned to date', etb(t.commissionMinor)],
+          ['M_S Trading share to date', etb(t.companyShareMinor ?? 0)],
+        ] as [string, string][])),
     ['Conversion to date (verified ÷ users)', pct(t.paymentRate)],
   ];
   const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
-  const disclaimer = `Automatic report from ${BRAND}. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. No commission is calculated in this report.`;
+  const commissionNote = s.link.period.commissionMinor === undefined
+    ? 'No commission is calculated in this report.'
+    : 'Commission is 500 ETB for each verified paying customer from your link; pending, failed, rejected and duplicate payments earn none. Commission shown is earned, not yet paid; the M_S Trading share is before other expenses.';
+  const disclaimer = `Automatic report from ${BRAND}. Aggregate counts only: no customer names, phone numbers, Telegram IDs, account numbers or transaction references. "Verified" means the payment was matched to the merchant account; pending payments are not revenue. ${commissionNote}`;
   const text = [
     ...(test ? [test.banner, ''] : []),
     subject,

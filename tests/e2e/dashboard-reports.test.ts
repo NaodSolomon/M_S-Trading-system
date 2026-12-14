@@ -133,9 +133,9 @@ describe('daily Influencer 1 report', () => {
     const r = q<{ snapshot: string; status: string; period_start: string; period_end: string }>(`SELECT snapshot, status, period_start, period_end FROM influencer_reports ORDER BY period_start DESC`);
     expect(r).toMatchObject({ status: 'simulated', period_start: '2026-12-11T21:00:00.000Z', period_end: '2026-12-12T21:00:00.000Z' });
     const s = JSON.parse(r.snapshot);
-    expect(s.link.period).toEqual({ newUsers: 1, registrationStarted: 1, registrationCompleted: 1, verifiedPayments: 1, pendingConfirmations: 0, admissions: 0, verifiedRevenueMinor: 300000, registrationRate: 100, paymentRate: 100 });
+    expect(s.link.period).toEqual({ newUsers: 1, registrationStarted: 1, registrationCompleted: 1, verifiedPayments: 1, pendingConfirmations: 0, admissions: 0, verifiedRevenueMinor: 300000, registrationRate: 100, paymentRate: 100, commissionPerPaymentMinor: 50000, commissionMinor: 50000, companyShareMinor: 250000 });
     expect(s.selfReported).toBeUndefined(); // validated affiliate-link performance only (WO-055)
-    expect(s.link.toDate).toEqual({ users: 1, verifiedPayments: 1, verifiedRevenueMinor: 300000, paymentRate: 100 });
+    expect(s.link.toDate).toEqual({ users: 1, verifiedPayments: 1, verifiedRevenueMinor: 300000, paymentRate: 100, registrations: 1, conversion: 100, commissionMinor: 50000, companyShareMinor: 250000 });
     // Exactly one simulated email per report day, to the configured address only.
     expect(mockEmail.sent).toHaveLength(2);
     expect(new Set(mockEmail.sent.map((m) => m.to))).toEqual(new Set(['influencer1@example.invalid']));

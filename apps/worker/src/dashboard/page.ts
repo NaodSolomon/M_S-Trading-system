@@ -251,7 +251,17 @@ function renderOverview(a) {
     kpi('Unique bot users', c.totalUsers, 'all time, to the end of the period'), kpi('New bot users', x.newUsers), kpi('Not yet attributed', x.newUsersPending, 'started the bot, question not answered')));
   s.append(sec('Enrollment and payments'), el('div', { class: 'kpis' },
     kpi('Registrations started', x.registrationStarted), kpi('Registrations completed', x.registrationCompleted), kpi('Payment claims submitted', x.claimsSubmitted),
-    kpi('Verified payments', x.verifiedPayments), kpi('Rejected payment claims', x.rejectedClaims), kpi('Discounts granted', money(x.discountMinor))));
+    kpi('Verified payments', x.verifiedPayments), kpi('Rejected payment claims', x.rejectedClaims), kpi('Discounts granted', money(x.discountMinor)),
+    kpi('Conversion (verified ÷ registrations)', pct(a.conversion.verifiedPerRegistration), 'users first seen in the period')));
+  s.append(sec('Affiliate commission'), commissionKpis(a));
+}
+const COMMISSION_NOTE = 'Influencer 1 earns 500 ETB for each payment verified in the period from their validated link. Earned is not paid: payouts are recorded outside this system. Pending, rejected, failed and duplicate payments earn nothing.';
+function commissionKpis(a) {
+  const f = a.affiliate, n = a.finance;
+  return el('div', { class: 'kpis' },
+    kpi('Influencer 1 commission earned', money(f.commissionMinor), f.verifiedPayments + ' verified link payment' + (f.verifiedPayments === 1 ? '' : 's') + ' × 500 ETB' + (f.commissionOnHoldMinor ? ' · ' + etb(f.commissionOnHoldMinor) + ' on hold (refund or reversal)' : '')),
+    kpi('Influencer 1 link revenue', money(f.grossRevenueMinor), 'M_S Trading share ' + etb(f.companyShareMinor)),
+    kpi('Verified revenue after commission', money(n.companyShareMinor), 'all sources, before other expenses; not profit'));
 }
 function renderMarketing(a) {
   const s = $('marketing'); s.replaceChildren();
@@ -271,6 +281,7 @@ function renderMarketing(a) {
   if (pending) s.append(el('p', { class: 'note' }, 'Not yet attributed: ' + pending.users + ' users started the bot in the period and have not answered the question. They are not counted as M_S Trading and cannot register until they answer.'));
   const legacy = a.byCategory.filter((r) => r.category.startsWith('legacy') && r.users > 0);
   if (legacy.length) s.append(sec('Legacy records (not active channels)'), table(cols, legacy, 'Recorded before the current two-answer question. Kept exactly as recorded; never moved into an active source.'));
+  s.append(sec('Influencer 1 commission (payments verified ' + scope(a) + ')'), commissionKpis(a), el('p', { class: 'note' }, COMMISSION_NOTE + ' Influencer 2 has no approved commission rule.'));
   s.append(sec('Comparison'), el('div', { class: 'grid g2' },
     hbars('Acquired users by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.users })), String),
     hbars('Verified revenue by source', rows.map((r) => ({ label: labels[r.category] || r.category, value: r.verifiedRevenueMinor })), etb)));
@@ -292,6 +303,7 @@ function renderFinancial(a) {
   s.append(sec('By provider and price'), el('div', { class: 'grid g2' },
     hbars('Verified revenue by provider', [{ label: 'CBE', value: x.providers.cbe.revenueMinor, sub: x.providers.cbe.count + ' payments' }, { label: 'Telebirr', value: x.providers.telebirr.revenueMinor, sub: x.providers.telebirr.count + ' payments' }], etb),
     el('div', { class: 'kpis' }, kpi('Regular-price enrollments', x.regularEnrollments), kpi('Discounted enrollments', x.discountedEnrollments), kpi('Refunds recorded', money(x.refundedMinor), x.refundsRecorded + ' refund' + (x.refundsRecorded === 1 ? '' : 's')), kpi('Reversed after approval (now)', c.reversedAllocatedCredits, 'needs a manual decision'))));
+  s.append(sec('Affiliate commission'), commissionKpis(a), el('p', { class: 'note' }, COMMISSION_NOTE));
   s.append(sec('Revenue by acquisition source'), table([{ h: 'Source (users first seen in the period)', f: (r) => r.l }, { h: 'Verified revenue', n: 1, f: (r) => etb(r.v) }], [
     { l: labels.influencer1_link, v: share('influencer1_link') }, { l: labels.influencer2, v: share('influencer2') }, { l: labels.client_ads, v: share('client_ads') }, { l: 'Legacy records', v: a.byCategory.filter((r) => r.category.startsWith('legacy')).reduce((t, r) => t + r.verifiedRevenueMinor, 0) }]));
   s.append(sec('Daily'), el('div', { class: 'grid' }, columns('Verified revenue per day', a.series, 'revenueMinor', etb), columns('Verified payments per day', a.series, 'verifiedPayments', String)));
