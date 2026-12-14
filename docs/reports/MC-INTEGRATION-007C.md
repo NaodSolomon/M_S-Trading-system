@@ -291,7 +291,7 @@ EasyOCR was not installed (deferred). Agreement between engines is never treated
 | `20e3130` | Reader determinism fix, hybrid rotation fix, PaddleOCR re-check, classifier, tests |
 | `0e9238f` | PaddleOCR container packaging, oneDNN off, measured limits, compose override, VPS runbook |
 | `aaa4508` | Kmoney/Bertemios dashboard and admin labels, production templates, WO-213 tests |
-| next | Registers, founder runbook, benchmark and regression evidence, this report |
+| `e206d71` | Registers, founder runbook, benchmark and regression evidence, this report |
 
 **Migrations:** `0008_three_tier_pricing.sql`, `0009_customer_support.sql`. Both are additive; back up any database before applying them.
 
