@@ -2,3 +2,7 @@
 gradlew text eol=lf
 *.sh text eol=lf
 *.jar binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.docx binary
