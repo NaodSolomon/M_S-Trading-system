@@ -93,7 +93,7 @@ for (const engine of ENGINES) {
       const fields = r.ok ? r.fields : {};
       const text = r.diagnostic?.text ?? null;
       const rates = text === null || !d.text ? { cer: null, wer: null } : errorRates(text, d.text);
-      rows.push({ id: d.id, kind: d.kind, ms, firstRead: first, ok: r.ok, error: r.ok ? undefined : r.error, fields, reasons: r.reasons ?? r.fields?.reasons, passes: r.timingsMs?.ocrPasses, ...rates, score: scoreDoc(d, fields, d.exp) });
+      rows.push({ id: d.id, kind: d.kind, ms, firstRead: first, ok: r.ok, error: r.ok ? undefined : r.error, fields, reasons: r.reasons ?? r.fields?.reasons, passes: r.timingsMs?.ocrPasses, secondEngine: r.diagnostic?.secondEngine ? (r.diagnostic.secondEngineUsed ? 'used' : 'ran') : undefined, ...rates, score: scoreDoc(d, fields, d.exp) });
       first = false;
       process.stdout.write(`${engine.padEnd(15)} ${name} ${d.id.padEnd(14)} ${String(ms).padStart(6)} ms cer=${rates.cer?.toFixed(3) ?? '-'} ${JSON.stringify(fields)}\n`);
     }
@@ -105,6 +105,7 @@ for (const engine of ENGINES) {
       latencyMs: { n: ms.length, median: pct(0.5), p95: pct(0.95), max: ms.at(-1) },
       meanCer: ocrRows.length ? ocrRows.reduce((s, x) => s + x.cer, 0) / ocrRows.length : null,
       meanWer: ocrRows.length ? ocrRows.reduce((s, x) => s + x.wer, 0) / ocrRows.length : null,
+      secondEngine: { ran: rows.filter((x) => x.secondEngine).length, used: rows.filter((x) => x.secondEngine === 'used').length },
       rows,
     };
   }

@@ -73,6 +73,21 @@ describe('receipt reader (synthetic fixtures)', () => {
     expect((await fieldsOf(await receiptPdf({ provider: 'cbe' }))).uncertain).toBeUndefined();
   }, 90_000);
 
+  it('MC-REC-018: results do not depend on what the reader read before (fresh worker vs after a word check)', async () => {
+    const { CASES } = await import('../../services/receipt-processor/cases.mjs');
+    const bytes = await CASES.find((c) => c.id === 'R04')!.make(); // scanned PDF: mode 3 misread its payer digits
+    const fresh = await createReader();
+    try {
+      const first = await fresh.read(bytes);
+      await fresh.read(await receiptImage({ provider: 'telebirr' })); // runs reference word checks (they reset parameters)
+      const again = await fresh.read(bytes);
+      expect(again).toMatchObject({ ok: true, fields: first.ok ? first.fields : {} });
+      expect(first).toMatchObject({ ok: true, fields: { reference: 'TBSYN1004', payerSuffix: '5678', amountMinor: 330000 } });
+    } finally {
+      await fresh.close();
+    }
+  }, 90_000);
+
   it('refuses unsafe or unsupported files with a specific error, without throwing', async () => {
     const enc = new TextEncoder();
     expect(await reader.read(await receiptPdf({ mode: 'encrypted' }))).toEqual({ ok: false, error: 'encrypted' });

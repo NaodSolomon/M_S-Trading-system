@@ -43,5 +43,5 @@ for (const c of CASES) {
 await reader.close();
 const counts = results.reduce((m, r) => ((m[r.classification] = (m[r.classification] ?? 0) + 1), m), {});
 writeFileSync(join(OUT, 'receipt-fixture-manifest.json'), JSON.stringify({ generated: new Date().toISOString(), note: 'Synthetic fixtures only. Not proof of payment. Genuine CBE/telebirr accuracy is not measured here.', cases: manifest }, null, 2));
-writeFileSync(join(OUT, 'receipt-acceptance-results.json'), JSON.stringify({ generated: new Date().toISOString(), engine: 'tesseract.js eng model + pdf.js text layer + jsQR (production isolated reader)', counts, results }, null, 2));
+writeFileSync(join(OUT, 'receipt-acceptance-results.json'), JSON.stringify({ generated: new Date().toISOString(), engine: `OCR_ENGINE=${process.env.OCR_ENGINE ?? 'tesseract'} (tesseract.js eng model; PaddleOCR in paddle/hybrid) + pdf.js text layer + jsQR (production isolated reader)`, counts, results }, null, 2));
 console.log(JSON.stringify(counts));

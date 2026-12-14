@@ -138,8 +138,12 @@ function inverted(src) {
 
 const found = (f) => !!(f.reference && f.amountMinor);
 const fieldCount = (f) => Object.keys(f).filter((k) => !['reasons', 'conflict', 'uncertain'].includes(k)).length;
-// Tesseract page segmentation: 3 = automatic page layout (default), 8 = one word. Whitelist only for the word pass.
-const PAGE_PARAMS = { tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' };
+// Tesseract page segmentation: 6 = one uniform block (tesseract.js's own default), 8 = one word. Whitelist only for the
+// word pass. 007C (MC-REC-018): the page mode used to be 6 for a worker's first job and 3 (automatic layout) after the
+// first word check reset it, so results depended on job history. Fixed at 6, measured against 3 on the same sets:
+// identical fields on sets A/S/B, character error 0.06 vs 0.26 (A), and the 32-case acceptance 15 exact / 0 incorrect
+// vs 14 exact / 1 incorrect (R04 payer digits read 6678 for 5678 in mode 3).
+const PAGE_PARAMS = { tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' };
 const WORD_PARAMS = { tessedit_pageseg_mode: '8', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' };
 // MC-REC-006: automatic layout (3) can read a two-column label/value screen as all labels, then all values. 007C: the
 // line boxes are put back into rows (layoutLines), so this second pass in single-column mode (4) now runs only when
@@ -152,7 +156,7 @@ const better = (a, b) => (fieldCount(b.fields) > fieldCount(a.fields) ? b : a);
 // shortcut: threshold tuned on synthetic screens only; re-check on genuine receipts (MC-REC-003).
 const MIN_UPRIGHT_CONFIDENCE = 60;
 // 007C: a PaddleOCR line below this recognition score never yields an automatic reference (PP-OCRv5 mobile scores;
-// stress-set references scored 0.97 or more). Not comparable with Tesseract confidences.
+// the 20 stress-set references scored 0.966 to 1.000, lowest S11 rotated 180°). Not comparable with Tesseract confidences.
 const PADDLE_MIN_SCORE = 0.9;
 
 /** Tesseract lines -> document lines with boxes (page coordinates). */
@@ -210,10 +214,20 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
   // The worker is held as a promise so a reset during loading also terminates the late-arriving worker.
   let worker = null;
   const ensureWorker = () =>
-    (worker ??= createWorker('eng', OEM.LSTM_ONLY, { langPath: LANG_PATH, gzip: true, cacheMethod: 'none', logger: () => {}, errorHandler: () => {} }).catch((e) => {
-      worker = null; // a failed load is retried by the next job
-      throw e;
-    }));
+    (worker ??= createWorker('eng', OEM.LSTM_ONLY, { langPath: LANG_PATH, gzip: true, cacheMethod: 'none', logger: () => {}, errorHandler: () => {} })
+      .then(async (w) => {
+        try {
+          await w.setParameters(PAGE_PARAMS); // the page mode is ours from the first job on, not tesseract.js's default
+          return w;
+        } catch (e) {
+          await w.terminate().catch(() => {});
+          throw e;
+        }
+      })
+      .catch((e) => {
+        worker = null; // a failed load is retried by the next job
+        throw e;
+      }));
   const resetWorker = async () => {
     const w = worker;
     worker = null;
@@ -268,8 +282,9 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
    * manual review, never match another payment.
    *  - Tesseract reference: three Tesseract re-reads at text heights of about 24, 48 and 72 px must all agree.
    *  - PaddleOCR reference (007C WO-189): its line must score at least PADDLE_MIN_SCORE and a PaddleOCR re-read of the
-   *    reference's own box at another scale must agree. (Tesseract re-reads are not used as the veto here: on the
-   *    007C stress set they misread 17 of 20 references PaddleOCR had read correctly.)
+   *    whole line at another scale must return the reference as a whole token. (A sub-box estimated from character
+   *    counts clipped letters of proportional fonts: 9 of 20 stress references failed on our crop, not on OCR.
+   *    Tesseract re-reads are not the veto either: they misread 17 of 20 references PaddleOCR had read correctly.)
    *  - O, I or L in the reference (letters OCR puts in place of 0 and 1) needs the second engine: on the tesseract
    *    engine it is always flagged; otherwise the other engine must read the identical string (PaddleOCR reference:
    *    at least two of the three Tesseract re-reads). Any disagreement keeps the flag.
@@ -299,14 +314,18 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
     };
     const ambiguous = /[OIL]/.test(fields.reference);
     if (page.engine === 'paddleocr') {
+      if (diag) diag.referenceScore = word.confidence;
       if (!(word.confidence >= PADDLE_MIN_SCORE)) return flag('paddle_low_score');
-      const again = clean((await paddleRead(crop(page, box, 48), job)).text);
-      if (diag) diag.rereads = [fields.reference, again];
-      if (again !== fields.reference) return flag('rereads_disagree');
+      const tokens = (x) => x.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      const again = tokens((await paddleRead(crop(page, word.bbox, 48), job)).text);
+      if (diag) diag.rereads = [fields.reference, again.join(' ')];
+      if (!again.includes(fields.reference)) return flag('rereads_disagree');
       if (!ambiguous) return fields;
-      const other = await tessReads();
-      if (diag) diag.secondEngineReads = other;
-      return other.filter((r) => r === fields.reference).length >= 2 ? fields : flag('ambiguous_characters_engines_disagree');
+      const other = [];
+      // Single-line mode (7), not single-word (8): a whole line read as one word runs the reference into its neighbours.
+      for (const height of [24, 48, 72]) other.push(tokens((await tesseract(crop(page, word.bbox, height), job, { ...WORD_PARAMS, tessedit_pageseg_mode: '7' })).text));
+      if (diag) diag.secondEngineReads = other.map((r) => r.join(' '));
+      return other.filter((r) => r.includes(fields.reference)).length >= 2 ? fields : flag('ambiguous_characters_engines_disagree');
     }
     const reads = [fields.reference, ...(await tessReads())];
     if (diag) diag.rereads = reads;
@@ -323,7 +342,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
    * PaddleOCR could fix: no reference (and no labelled reference in an unsupported format, which a better reading
    * cannot change), an uncertain reference, a conflict, or no amount. The PaddleOCR reading replaces Tesseract's only
    * if its own reference passes its own check, or if it has more fields where Tesseract had no reference. Never both
-   * engines on every receipt (007C benchmark: about one page in four on the synthetic sets).
+   * engines on every receipt (007C benchmark: PaddleOCR ran on 14 of 66 synthetic receipts, about one in five).
    */
   async function readCanvas(src, t, job, diag) {
     let t0 = Date.now();
@@ -343,12 +362,14 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
     // upright page whose fields are incomplete (unsupported wording, cropped reference) is not re-read: that never
     // helped. 007C: a page whose words run vertically is not upright, whatever its confidence.
     const upright = page.confidence >= MIN_UPRIGHT_CONFIDENCE && !sideways(page.words);
+    let view = c; // the orientation the kept reading came from: the hybrid second engine reads the same one
     if (!upright) {
       for (const deg of [90, 270, 180]) {
         if (found(fields)) break;
-        const r = await primary(rotated(c, deg), job);
+        const turned = rotated(c, deg);
+        const r = await primary(turned, job);
         const f = combine(readingOf(r), qr);
-        if (fieldCount(f) > fieldCount(fields) || (f.reference && !fields.reference)) [fields, page] = [f, r];
+        if (fieldCount(f) > fieldCount(fields) || (f.reference && !fields.reference)) [fields, page, view] = [f, r, turned];
       }
     }
     if (diag) diag.text = page.text;
@@ -356,7 +377,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
     const reasons = fields.reasons ?? [];
     const paddleMayHelp = fields.uncertain || fields.conflict || !fields.amountMinor || (!fields.reference && !reasons.includes('reference_unsupported_format'));
     if (engine === 'hybrid' && paddleMayHelp && !job.aborted) {
-      const r = await paddleRead(c, job);
+      const r = await paddleRead(view, job);
       const second = diag ? {} : null;
       const f = await checkReference(combine(readingOf(r), qr), r, job, second);
       const take = (f.reference && !f.uncertain && !f.conflict) || (!fields.reference && fieldCount(f) > fieldCount(fields));
