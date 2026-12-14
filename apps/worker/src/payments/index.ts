@@ -46,12 +46,21 @@ export async function autoMatchEnabled(env: Env, provider: string) {
  * entitlement + invite job + audit. Every follow-up statement is conditional on the allocation row,
  * so a refused allocation changes nothing. Returns null if the allocation was not created.
  */
+export const WRONG_RECIPIENT = 'wrong_recipient';
+const WRONG_RECIPIENT_TEXT =
+  'Not approved: the credit was received on an account that is not a configured receiving account (wrong recipient). This cannot be approved; /reject the claim. If the account really is the merchant\'s, add it to RECEIVING_ACCOUNTS first.';
+
 export async function allocate(
   env: Env,
   a: { claimId: string; creditId: string; method: 'auto' | 'manual'; actor: string; reason: string },
   before: D1PreparedStatement[] = [],
 ) {
   const db = env.DB;
+  // WO-163: a credit recorded on an account that is not a configured receiving account is a wrong-recipient payment.
+  // No path (auto, /approve, /link_credit) may allocate it. A credit without a recorded account (statement entry) is
+  // not affected; the reviewer checked the merchant's own statement for it.
+  const cr = await db.prepare('SELECT provider, account_ref FROM incoming_credits WHERE id = ?').bind(a.creditId).first<{ provider: string; account_ref: string | null }>();
+  if (cr?.account_ref && !config(env).receivingAccounts.includes(`${cr.provider}:${cr.account_ref}`)) throw new Error(WRONG_RECIPIENT);
   const allocationId = randomId('a_');
   const entitlementId = randomId('t_');
   const now = nowIso();
@@ -177,7 +186,8 @@ export async function approveWithCredit(env: Env, actor: string, claimId: string
   try {
     const r = await allocate(env, { claimId, creditId: credit.id, method: 'manual', actor, reason });
     return r ? `Approved ${claimId}. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
-  } catch {
+  } catch (e) {
+    if ((e as Error).message === WRONG_RECIPIENT) return WRONG_RECIPIENT_TEXT;
     return 'Refused by allocation guard: credit already used/reversed, or amount/reference/provider differ from the order.';
   }
 }
@@ -229,7 +239,8 @@ export async function linkCredit(env: Env, actor: string, claimId: string, credi
   try {
     const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `linked unresolved credit: ${reason}` }, [resolve]);
     return r ? `Linked ${creditId} to ${claimId} and approved. Entitlement ${r.entitlementId}; invite queued.` : 'Not approved: claim no longer open.';
-  } catch {
+  } catch (e) {
+    if ((e as Error).message === WRONG_RECIPIENT) return WRONG_RECIPIENT_TEXT;
     return 'Refused: provider or amount differ from the order, or that reference is already recorded on another credit.';
   }
 }

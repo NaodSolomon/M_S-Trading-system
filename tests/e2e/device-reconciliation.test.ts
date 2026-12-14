@@ -183,7 +183,7 @@ describe('device authentication', () => {
     expect(lastReply(ADMIN)).not.toMatch(/FT00/);
   });
 
-  it('WO-160: heartbeat stage counts (counts only) tell "no SMS reached the app" apart from "not recognised"', async () => {
+  it('WO-158: heartbeat stage counts (counts only) tell "no SMS reached the app" apart from "not recognised"', async () => {
     await signed(d, '/device/heartbeat', { smsPermission: true, queueDepth: 0, appVersion: '0.3.0', lastSmsAt: null, stages: { received: 0, ignored: 0, unparsed: 0, parsed: 0 } });
     await command(env, ADMIN, '/devices');
     expect(lastReply(ADMIN)).toContain('messages seen 0 (ignored 0, unrecognised bank format 0, recognised 0)');

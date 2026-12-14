@@ -50,10 +50,19 @@ describe('WO-111 financial integrity (synthetic)', () => {
 
   it('credit to a receiving account that is not the merchant\'s goes to review', async () => {
     const c = await claim('7300000003', 'FT00F0000003');
-    credit('FT00F0000003', { account: '4321' });
+    const k = credit('FT00F0000003', { account: '4321' });
     expect(await tryMatchClaim(env, c.id)).toBe('review');
     expect(status(c.id).review_reason).toContain('wrong_or_unknown_account');
     expect(count('entitlements')).toBe(0);
+    // WO-163: and the ordinary admin approval refuses it (it used to allocate); nothing changes, no commission.
+    expect(await approveWithCredit(env, `admin:${ADMIN}`, c.id, 'reviewer saw the money arrive')).toMatch(/^Not approved: .*wrong recipient/);
+    expect({ allocations: count('allocations'), earnings: count('commission_earnings'), entitlements: count('entitlements') }).toEqual({ allocations: 0, earnings: 0, entitlements: 0 });
+    expect(q('SELECT status FROM incoming_credits WHERE id = ?', k)).toEqual({ status: 'available' });
+    expect(status(c.id).status).toBe('review');
+    // Control: the same claim shape with the merchant's configured account 1234 is allocated.
+    const ok = await claim('7300000013', 'FT00F0000013');
+    credit('FT00F0000013');
+    expect(await tryMatchClaim(env, ok.id)).toBe('approved');
   });
 
   it('overpayment: never auto-approved, and the allocation guard refuses a manual /approve too', async () => {
