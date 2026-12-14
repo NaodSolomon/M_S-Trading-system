@@ -95,14 +95,16 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         expect(leases).toBe(done); // each job leased once: no double reading
         // A repeated result for an already finished job is refused (no duplicate result, no second notice).
         expect((await post(firstDone!.id, firstDone!.lease, { ok: true, fields: {} })).status).toBe(409);
-        // Customers: read -> asked to confirm their details; timed out -> told and offered manual entry; cancelled -> nothing more.
+        // Customers: read -> claim created at once (EN-24); timed out -> told and offered manual entry; cancelled -> nothing more.
         const status = (u: string) => rows(`SELECT status FROM receipt_jobs WHERE telegram_user_id = '${u}'`)[0]!.status;
         for (const u of users) {
-          if (status(u) === 'done') expect(lastReply(u)).toMatch(/Are these details correct\?/);
+          if (status(u) === 'done') expect(lastReply(u)).toBe(t('en', 'claim_received'));
           else if (status(u) === 'failed') expect(lastReply(u)).toBe(t('en', 'processing_unavailable'));
           else expect(lastReply(u)).toBe(t('en', 'cancelled'));
         }
-        expect(rows(`SELECT count(*) n FROM outbox WHERE kind = 'flow_notice'`)[0]!.n).toBe(n - 1);
+        expect(rows(`SELECT count(*) n FROM payment_claims`)[0]!.n).toBe(done); // one claim per read job, none for the rest
+        expect(rows(`SELECT count(*) n FROM outbox WHERE kind = 'customer' AND dedupe_key LIKE 'claim:%'`)[0]!.n).toBe(done);
+        expect(rows(`SELECT count(*) n FROM outbox WHERE kind = 'flow_notice'`)[0]!.n).toBe(timedOut);
         console.log(`QUEUE_RESULT ${JSON.stringify({ queued: n, simulatedMsPerJob: simMs, done, timedOut, cancelled: 1, simulatedSecondsUntilEveryoneTold: simEndS, idlePollsToNotifyTimedOut: idlePolls, oldThreeMinuteRuleWouldHaveRead: oldRuleWouldKeep, measuredWorkerMsTotal: Math.round(workerMs), measuredWorkerMsPerJob: +(workerMs / Math.max(1, leases)).toFixed(2) })}`);
       }, 300_000);
 

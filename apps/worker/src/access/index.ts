@@ -6,7 +6,6 @@ import { customerLanguage } from '../attribution/index.ts';
 import { addisDateTime, label, t } from '../telegram/messages.ts';
 
 const INVITE_TTL_MS = 24 * 3600_000;
-const REISSUE_COOLDOWN_MS = 10 * 60_000;
 
 interface InviteRow {
   id: string;
@@ -17,22 +16,17 @@ interface InviteRow {
   status: string;
   expires_at: string;
   created_at: string;
+  notified_at?: string | null;
 }
 
-/** Outbox handler. Idempotent: re-running reuses the open invite and re-sends the message. */
-export async function issueInvite(env: Env, entitlementId: string): Promise<'sent' | 'skipped'> {
+/**
+ * The entitlement's one open, unexpired link: reused if it exists, otherwise created (an expired one is revoked first).
+ * Throws if Telegram refuses; the 'creating' row then stays and the next attempt reuses it (no second entitlement).
+ */
+async function ensureInvite(env: Env, entitlementId: string, telegramUserId: string): Promise<InviteRow> {
   const db = env.DB;
   const chatId = config(env).chatId;
   if (!chatId) throw new Error('MASTERCLASS_CHAT_ID not configured');
-  const ent = await db
-    .prepare(
-      `SELECT t.status, p.telegram_user_id, EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined
-       FROM entitlements t JOIN participants p ON p.id = t.participant_id WHERE t.id = ?`,
-    )
-    .bind(entitlementId)
-    .first<{ status: string; telegram_user_id: string; joined: number }>();
-  if (!ent || ent.status !== 'active' || ent.joined) return 'skipped';
-
   let inv = await db.prepare(`SELECT * FROM invites WHERE entitlement_id = ? AND status IN ('creating', 'active')`).bind(entitlementId).first<InviteRow>();
   if (inv && inv.status === 'active' && Date.parse(inv.expires_at) <= clock.now()) {
     await db.batch([
@@ -45,15 +39,14 @@ export async function issueInvite(env: Env, entitlementId: string): Promise<'sen
     const id = randomId('i_');
     await db
       .prepare(`INSERT INTO invites (id, entitlement_id, telegram_user_id, chat_id, status, expires_at, created_at) VALUES (?, ?, ?, ?, 'creating', ?, ?)`)
-      .bind(id, entitlementId, ent.telegram_user_id, chatId, new Date(clock.now() + INVITE_TTL_MS).toISOString(), nowIso())
+      .bind(id, entitlementId, telegramUserId, chatId, new Date(clock.now() + INVITE_TTL_MS).toISOString(), nowIso())
       .run();
     inv = (await db.prepare('SELECT * FROM invites WHERE id = ?').bind(id).first<InviteRow>())!;
   }
-  const tg = telegram(env);
   if (inv.status === 'creating') {
     // If this call's outcome is ambiguous, an orphan link may exist; it is harmless because join requests
     // are approved only for links recorded here.
-    const link = (await tg('createChatInviteLink', {
+    const link = (await telegram(env)('createChatInviteLink', {
       chat_id: inv.chat_id,
       name: `ent-${entitlementId.slice(-8)}`,
       expire_date: Math.floor(Date.parse(inv.expires_at) / 1000),
@@ -63,18 +56,84 @@ export async function issueInvite(env: Env, entitlementId: string): Promise<'sen
       db.prepare(`UPDATE invites SET invite_link = ?, status = 'active' WHERE id = ? AND status = 'creating'`).bind(link.invite_link, inv.id),
       auditStmt(db, 'system', 'invite_issued', inv.id, { entitlementId }),
     ]);
-    inv.invite_link = link.invite_link;
+    inv = { ...inv, invite_link: link.invite_link, status: 'active' };
   }
-  // M30, in the customer's language at send time; the link is a button and works only for this Telegram account.
+  return inv;
+}
+
+/** Marks the link announced; true only for the first caller, so EN-31/EN-34 is sent once per link. */
+const claimAnnouncement = async (db: D1Database, inviteId: string) =>
+  (await db.prepare('UPDATE invites SET notified_at = ? WHERE id = ? AND notified_at IS NULL').bind(nowIso(), inviteId).run()).meta.changes === 1;
+
+/** Outbox handler (after an approval). Sends EN-31 with the link once; a link already shown by /status or /access is not re-announced. */
+export async function issueInvite(env: Env, entitlementId: string): Promise<'sent' | 'skipped'> {
+  const db = env.DB;
+  const ent = await db
+    .prepare(
+      `SELECT t.status, p.telegram_user_id, EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined
+       FROM entitlements t JOIN participants p ON p.id = t.participant_id WHERE t.id = ?`,
+    )
+    .bind(entitlementId)
+    .first<{ status: string; telegram_user_id: string; joined: number }>();
+  if (!ent || ent.status !== 'active' || ent.joined) return 'skipped';
+  const inv = await ensureInvite(env, entitlementId, ent.telegram_user_id);
+  if (!(await claimAnnouncement(db, inv.id))) return 'skipped';
   const lang = await customerLanguage(db, ent.telegram_user_id);
-  await tg('sendMessage', {
-    chat_id: ent.telegram_user_id,
-    text: t(lang, 'access_granted', { expiry_date_time_EAT: addisDateTime(inv.expires_at) }),
-    parse_mode: 'HTML',
-    link_preview_options: { is_disabled: true },
-    reply_markup: { inline_keyboard: [[{ text: label(lang, 'join'), url: inv.invite_link }], [{ text: label(lang, 'support'), callback_data: 'n:support' }]] },
-  });
+  try {
+    await telegram(env)('sendMessage', {
+      chat_id: ent.telegram_user_id,
+      text: t(lang, 'access_granted', { expiry_date_time_EAT: addisDateTime(inv.expires_at) }),
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      reply_markup: { inline_keyboard: [[{ text: label(lang, 'join'), url: inv.invite_link }], [{ text: label(lang, 'support'), callback_data: 'n:support' }]] },
+    });
+  } catch (e) {
+    await db.prepare('UPDATE invites SET notified_at = NULL WHERE id = ?').bind(inv.id).run(); // not delivered: let the retry announce it
+    throw e;
+  }
   return 'sent';
+}
+
+export type CustomerInvite =
+  | { kind: 'existing' | 'new' | 'renewed'; link: string; expiresAt: string }
+  | { kind: 'expired' | 'unavailable' | 'joined' | 'no_entitlement' };
+
+/**
+ * The paid customer's invitation, for /status (renew: false) and Get New Invitation / /access (renew: true). A valid
+ * link is returned as is (EN-32). With no link yet, one is created now (EN-31), so the customer never sees a
+ * "preparing" message. An expired link is replaced only on request (EN-33 -> EN-34). Telegram failure -> 'unavailable'
+ * (EN-35); retrying reuses the same entitlement and pending invite. Only for the Telegram account that owns it.
+ */
+export async function customerInvite(env: Env, telegramUserId: string, renew: boolean): Promise<CustomerInvite> {
+  const db = env.DB;
+  const ent = await db
+    .prepare(
+      `SELECT t.id, t.status, EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined,
+              EXISTS (SELECT 1 FROM invites i WHERE i.entitlement_id = t.id AND i.invite_link IS NOT NULL) AS linked
+       FROM entitlements t JOIN participants p ON p.id = t.participant_id WHERE p.telegram_user_id = ?`,
+    )
+    .bind(telegramUserId)
+    .first<{ id: string; status: string; joined: number; linked: number }>();
+  if (!ent || ent.status !== 'active') return { kind: 'no_entitlement' };
+  if (ent.joined) return { kind: 'joined' };
+  const open = await db
+    .prepare(`SELECT * FROM invites WHERE entitlement_id = ? AND status = 'active' AND invite_link IS NOT NULL AND expires_at > ?`)
+    .bind(ent.id, nowIso())
+    .first<InviteRow>();
+  if (open) {
+    await claimAnnouncement(db, open.id); // shown now: the queued EN-31 must not repeat it
+    return { kind: 'existing', link: open.invite_link!, expiresAt: open.expires_at };
+  }
+  if (ent.linked && !renew) return { kind: 'expired' };
+  try {
+    const inv = await ensureInvite(env, ent.id, telegramUserId);
+    await claimAnnouncement(db, inv.id);
+    await auditStmt(db, `tg:${telegramUserId}`, ent.linked ? 'invite_renewed' : 'invite_delivered', inv.id).run();
+    return { kind: ent.linked ? 'renewed' : 'new', link: inv.invite_link!, expiresAt: inv.expires_at };
+  } catch (e) {
+    await auditStmt(db, 'system', 'invite_unavailable', ent.id, { error: String((e as Error).message).slice(0, 120) }).run();
+    return { kind: 'unavailable' };
+  }
 }
 
 export interface JoinRequest {
@@ -139,31 +198,4 @@ export async function handleJoinRequest(env: Env, req: JoinRequest): Promise<'ap
     outboxStmt(db, 'revoke_link', `revoke:${inv.id}`, { inviteLink: inv.invite_link }),
   ]);
   return 'approved';
-}
-
-/** /link from the rightful participant: replace an unused/expired invite. Never for other accounts. */
-export async function reissueInvite(env: Env, telegramUserId: string): Promise<'no_entitlement' | 'joined' | 'recent' | 'queued'> {
-  const db = env.DB;
-  const ent = await db
-    .prepare(
-      `SELECT t.id, t.status, EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined,
-              (SELECT max(created_at) FROM invites i WHERE i.entitlement_id = t.id) AS last_invite
-       FROM entitlements t JOIN participants p ON p.id = t.participant_id WHERE p.telegram_user_id = ?`,
-    )
-    .bind(telegramUserId)
-    .first<{ id: string; status: string; joined: number; last_invite: string | null }>();
-  if (!ent || ent.status !== 'active') return 'no_entitlement';
-  if (ent.joined) return 'joined';
-  if (ent.last_invite && clock.now() - Date.parse(ent.last_invite) < REISSUE_COOLDOWN_MS) return 'recent';
-  const open = await db
-    .prepare(`SELECT id, invite_link FROM invites WHERE entitlement_id = ? AND status = 'active'`)
-    .bind(ent.id)
-    .all<{ id: string; invite_link: string }>();
-  await db.batch([
-    db.prepare(`UPDATE invites SET status = 'revoked' WHERE entitlement_id = ? AND status IN ('creating', 'active')`).bind(ent.id),
-    ...open.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
-    outboxStmt(db, 'issue_invite', `invite:${ent.id}:${clock.now()}`, { entitlementId: ent.id }),
-    auditStmt(db, `tg:${telegramUserId}`, 'invite_reissue_requested', ent.id),
-  ]);
-  return 'queued';
 }

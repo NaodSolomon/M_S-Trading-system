@@ -41,22 +41,22 @@ Details:
 
 ## Final command list (MC-TG-002)
 
-Buttons drive the journey; commands are shortcuts. Prepared menu for BotFather (`setMyCommands`). **Not applied**; it needs the owner's authorization:
+Buttons drive the journey; commands are shortcuts. Menu for BotFather (`setMyCommands`), wording from the founder's final 007B conversation documents (EN PDF and AM DOCX "Command menu" tables). **Not applied**; applying it needs the owner's authorization:
 
-| Command | English description | Amharic description (proposed) |
+| Command | English description | Amharic description (founder final) |
 |---|---|---|
-| `/start` | Start or continue | ጀምር ወይም ቀጥል |
+| `/start` | Start or continue | ይጀምሩ ወይም ይቀጥሉ |
 | `/masterclass` | About the masterclass | ስለ ማስተርክላሱ |
 | `/register` | Register now | አሁን ይመዝገቡ |
-| `/pay` | Submit your payment receipt | የክፍያ ደረሰኝ ያስገቡ |
-| `/status` | Check your enrollment | ምዝገባዎን ይመልከቱ |
-| `/access` | Get your community invitation | የማህበረሰብ መጋበዣ ያግኙ |
-| `/cancel` | Cancel the current step | የአሁኑን ሂደት ይሰርዙ |
+| `/pay` | Submit a receipt or transaction reference | ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር ያስገቡ |
+| `/status` | Check your enrollment | ምዝገባዎን ያረጋግጡ |
+| `/access` | Get your community invitation | የማህበረሰብ መጋበዣዎን ያግኙ |
+| `/cancel` | Cancel the current step | የአሁኑን ደረጃ ይሰርዙ |
 | `/support` | Contact support | ድጋፍ ያግኙ |
 | `/help` | Main menu | ዋና ማውጫ |
-| `/language` | Change language | ቋንቋ ቀይር |
+| `/language` | Change language | ቋንቋ ይቀይሩ |
 
-BotFather supports per-language menus (`language_code: "am"`); the Amharic descriptions are proposals for owner review. Kept as silent aliases: `/payment` → `/status`, `/link` → `/access`. Admin commands are unchanged, English only, and only work for `ADMIN_TELEGRAM_IDS` in a private chat.
+BotFather supports per-language menus (`language_code: "am"`). Kept as silent aliases: `/payment` → `/status`, `/link` → `/access`. Admin commands are unchanged, English only, and only work for `ADMIN_TELEGRAM_IDS` in a private chat.
 
 ## Implementation
 

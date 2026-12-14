@@ -16,7 +16,7 @@ beforeEach(() => ({ env, db } = makeEnv({ INFLUENCER_1_NAME: 'Creator One (SYNTH
 
 const say = (from: string, text: string) => webhook(env, { message: { text, chat: { id: Number(from), type: 'private' }, from: { id: Number(from), first_name: 'Synthetic' } } });
 
-/** Start (pick English) -> (answer) -> Register Now -> Submit Receipt -> provider -> Enter Reference Manually -> reference -> payer digits. */
+/** Start (pick English) -> (answer) -> Register Now -> Submit Receipt -> receiving account -> Enter Reference Manually -> reference (EN-24). */
 async function telegramJourney(user: string, how: { link?: string; answer?: string }, provider: 'CBE' | 'telebirr', reference: string) {
   await startIn(env, user, 'en', how.link);
   if (how.answer) {
@@ -32,10 +32,8 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
   await tap(env, user, provider);
   await tap(env, user, 'Enter Reference Manually');
   await say(user, reference);
-  expect(lastReply(user)).toMatch(/last four digits/);
-  await say(user, '4821');
-  expect(lastReply(user)).toMatch(new RegExp(`^We have received your payment details\\.[\\s\\S]*3,[03]00 ETB[\\s\\S]*\\*+${reference.slice(-4)}`));
-  return q<{ id: string; amount_minor: number; payer_hint: string; status: string }>(
+  expect(lastReply(user)).toBe('We have received your payment details. Your payment is being verified.'); // EN-24, no payer digits asked
+  return q<{ id: string; amount_minor: number; payer_hint: string | null; status: string }>(
     `SELECT c.id, c.amount_minor, c.payer_hint, c.status FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`,
     user,
   );
@@ -51,7 +49,7 @@ describe('Telegram-first customer journey (no website)', () => {
     const c = await telegramJourney(C, { answer: 'M_S Trading' }, 'CBE', 'FT26TGFIRSTC');
     // The amount is the server-side price; the customer never typed one.
     expect([a.amount_minor, b.amount_minor, c.amount_minor]).toEqual([300000, 300000, 330000]);
-    expect(a.payer_hint).toBe('4821');
+    expect([a.payer_hint, b.payer_hint, c.payer_hint]).toEqual([null, null, null]); // payer ownership is a reviewer check
     const basis = (u: string) => q<{ pricing_basis: string }>(`SELECT e.pricing_basis FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u).pricing_basis;
     expect([basis(A), basis(B), basis(C)]).toEqual(['influencer1_link', 'influencer2', 'client_ads']);
     expect(q(`SELECT display_name FROM participants WHERE telegram_user_id = ?`, A)).toEqual({ display_name: 'Synthetic' });
@@ -68,6 +66,14 @@ describe('Telegram-first customer journey (no website)', () => {
     expect(lastReply(B)).toMatch(/Your payment is under review/);
     for (const claim of [a, b, c]) await command(env, ADMIN, `/approve ${claim.id} payer suffix 4821 checked on the statement (synthetic)`);
     expect(n(`enrollments WHERE status = 'paid'`)).toBe(3);
+    // EN-30: another registrant claims A's already-used reference; the payment is never allocated twice.
+    const D = '7700000004';
+    const d = await telegramJourney(D, { answer: 'Creator Two (SYNTHETIC)' }, 'CBE', 'FT26TGFIRSTA');
+    expect(q(`SELECT status, review_reason FROM payment_claims WHERE id = ?`, d.id)).toMatchObject({ status: 'review', review_reason: expect.stringContaining('credit_allocated') });
+    await say(D, '/status');
+    expect(lastReply(D)).toBe('This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.');
+    expect(lastReply(D)).not.toMatch(/7700000001|Synthetic/);
+    expect(n(`enrollments WHERE status = 'paid'`)).toBe(3);
     await processOutbox(env);
     for (const u of [A, B, C]) await joinRequest(env, u, inviteLinkFor(u)!);
     expect(n('joins')).toBe(3);
@@ -78,9 +84,9 @@ describe('Telegram-first customer journey (no website)', () => {
     const an = computeAnalytics((await loadDataset(env.DB))!, resolveRange('today', clock.now(), { opens_at: '2026-12-10T21:00:00.000Z' })!, {}, clock.now());
     const by = Object.fromEntries(an.byCategory.map((r) => [r.category, r]));
     expect(by.influencer1_link).toMatchObject({ users: 1, paymentSubmitted: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
-    expect(by.influencer2).toMatchObject({ users: 1, paymentSubmitted: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
+    expect(by.influencer2).toMatchObject({ users: 2, paymentSubmitted: 2, verified: 1, admitted: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 }); // D's reused reference is not verified
     expect(by.client_ads).toMatchObject({ users: 1, paymentSubmitted: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 330000, discountMinor: 0 });
-    expect(an.activity).toMatchObject({ verifiedRevenueMinor: 930000, discountMinor: 60000, registrationCompleted: 3, claimsSubmitted: 3 });
+    expect(an.activity).toMatchObject({ verifiedRevenueMinor: 930000, discountMinor: 60000, registrationCompleted: 4, claimsSubmitted: 4 });
     // Typed references need no download, and no website endpoint was needed.
     expect(mockTelegram.calls.some((x) => x.method === 'getFile')).toBe(false);
   });
@@ -109,21 +115,18 @@ describe('Telegram claim conversation safety', () => {
     await registered();
     await say(U, '/pay');
     await say(U, 'paypal');
-    expect(lastReply(U)).toMatch(/Which payment service/); // re-asked with fresh buttons
+    expect(lastReply(U)).toMatch(/Which M_S Trading account did you send your payment to\?/); // re-asked with fresh buttons
     await say(U, 'cbe');
     await say(U, '!!');
-    expect(lastReply(U)).toMatch(/check the transaction reference/);
-    await say(U, 'FT26BADPAY01');
-    await say(U, '12');
-    expect(lastReply(U)).toMatch(/exactly four digits/);
+    expect(lastReply(U)).toMatch(/Please enter a valid transaction reference/);
     await tap(env, U, 'Cancel');
     expect(lastReply(U)).toMatch(/has been cancelled/);
     expect(claimFlow()).toBeUndefined();
-    await say(U, '1234');
+    await say(U, 'FT26BADPAY01'); // outside the flow a reference is not a claim
     expect(lastReply(U)).toMatch(/did not understand/);
     expect(n('payment_claims')).toBe(0);
 
-    for (const t of ['/pay', 'CBE', 'FT26GOODPAY1', '1234']) await say(U, t);
+    for (const t of ['/pay', 'CBE', 'FT26GOODPAY1']) await say(U, t);
     expect(n('payment_claims')).toBe(1);
     await say(U, '/pay');
     expect(lastReply(U)).toMatch(/already being checked/);
@@ -131,7 +134,7 @@ describe('Telegram claim conversation safety', () => {
     await command(env, ADMIN, `/reject ${claimId} no matching statement line (synthetic)`);
     await say(U, '/status');
     expect(lastReply(U)).toMatch(/could not verify your payment details/);
-    for (const t of ['/pay', 'telebirr', 'TBSECOND0001', '1234']) await say(U, t);
+    for (const t of ['/pay', 'telebirr', 'TBSECOND0001']) await say(U, t);
     expect(n('payment_claims')).toBe(2);
     expect(q(`SELECT amount_minor FROM payment_claims WHERE status = 'pending'`)).toEqual({ amount_minor: 330000 });
   });

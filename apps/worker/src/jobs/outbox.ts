@@ -1,6 +1,6 @@
 // Durable side effects (Telegram calls) with bounded retries. At-least-once, not exactly-once:
 // reports whose send outcome is unknown are marked 'ambiguous' and only re-sent by an admin.
-import { alertAdmins, clock, config, nowIso, type Env } from '../core.ts';
+import { alertAdmins, clock, config, nowIso, outboxStmt, type Env } from '../core.ts';
 import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
 import { renderNotice, sendReply } from '../telegram/customer.ts';
@@ -65,7 +65,13 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
       const definite = e instanceof TelegramApiError;
       const status = item.kind === 'report' && !definite ? 'ambiguous' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
       const next = new Date(clock.now() + 2 ** attempts * 60_000).toISOString();
+      // EN-35: the link could not be created after every retry; tell the customer once (Get New Invitation retries safely).
+      const entitlementId = item.kind === 'issue_invite' && status === 'failed' ? (JSON.parse(item.payload) as { entitlementId?: string }).entitlementId : undefined;
+      const owner = entitlementId
+        ? await db.prepare('SELECT p.telegram_user_id AS tg FROM entitlements t JOIN participants p ON p.id = t.participant_id WHERE t.id = ?').bind(entitlementId).first<{ tg: string }>()
+        : null;
       await db.batch([
+        ...(owner ? [outboxStmt(db, 'customer', `invite-unavailable:${entitlementId}`, { chatId: owner.tg, view: 'invite_unavailable' })] : []),
         db.prepare(`UPDATE outbox SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`).bind(status, attempts, next, String((e as Error).message).slice(0, 200), item.id),
         ...(status !== 'pending' && !['notify', 'customer', 'flow_notice'].includes(item.kind)
           ? alertAdmins(db, env, `outbox:${item.id}`, `Outbox ${item.kind} ${item.id} is ${status}: ${String((e as Error).message).slice(0, 100)}. /retry ${item.id} after checking.`)

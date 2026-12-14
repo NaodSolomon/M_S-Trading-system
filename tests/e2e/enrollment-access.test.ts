@@ -20,6 +20,7 @@ import {
 import { approveWithCredit } from '../../apps/worker/src/payments/index.ts';
 import { TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
+import { t } from '../../apps/worker/src/telegram/messages.ts';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -237,6 +238,8 @@ describe('access edge cases', () => {
     expect(count(`invites WHERE invite_link IS NOT NULL`)).toBe(0);
     expect(count('joins')).toBe(0);
     expect(mockTelegram.calls.some((x) => x.method === 'sendMessage' && String(x.params.chat_id) === ADMIN && /issue_invite .* is failed/.test(String(x.params.text)))).toBe(true);
+    // The customer is told once (EN-35) and offered a manual retry; telling them makes no further link attempt.
+    expect(mockTelegram.calls.filter((x) => x.method === 'sendMessage' && String(x.params.chat_id) === '7000000081' && x.params.text === t('en', 'invite_unavailable'))).toHaveLength(1);
   });
 
   it('expired, refunded and wrong-chat requests are not approved; /link reissues only for the owner', async () => {

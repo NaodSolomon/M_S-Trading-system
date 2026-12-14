@@ -53,22 +53,22 @@ function startProcessor(worker: string, token: string, extra: string[] = [], max
 const runProcessor = (worker: string, token: string, ...extra: string[]) => startProcessor(worker, token, extra).done;
 
 /** A registered customer with one receipt waiting in the queue, the processor already marked as up. */
-async function queuedReceipt(env: Env, U: string) {
+async function queuedReceipt(env: Env, U: string, provider: 'cbe' | 'telebirr' = 'telebirr') {
   await startIn(env, U);
   await tap(env, U, 'M_S Trading');
   await tap(env, U, 'Register Now');
   expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
   await tap(env, U, 'Submit Receipt');
-  await tap(env, U, 'telebirr');
-  mockTelegram.files.set('f1', new Uint8Array(await receiptImage({ provider: 'telebirr', format: 'jpeg' })));
+  await tap(env, U, provider === 'cbe' ? 'CBE' : 'telebirr');
+  mockTelegram.files.set('f1', new Uint8Array(await receiptImage({ provider, format: 'jpeg' })));
   await webhook(env, { message: { photo: [{ file_id: 'f1', file_unique_id: 'u1', file_size: 40000, width: 900, height: 600 }], chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
   expect(lastReply(U)).toBe(t('en', 'receipt_received'));
 }
-const notices = (U: string) => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && /^Please check the details/.test(String(c.params.text ?? ''))).length;
+const notices = (U: string, key: 'claim_received' | 'reference_unreadable') => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && c.params.text === t('en', key)).length;
 
 describe('receipt processor service', () => {
   it('leases, downloads, reads and posts one job, then exits with --once; logs carry no token or receipt values', async () => {
-    const { env } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
+    const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const U = '7900000001';
     await startIn(env, U);
     await tap(env, U, 'M_S Trading');
@@ -88,13 +88,18 @@ describe('receipt processor service', () => {
     expect(run.out).not.toContain('TBSYN00042');
     expect(run.out).not.toMatch(/3,?300/);
     await processOutbox(env);
-    expect(lastReply(U)).toMatch(/^Please check the details we found:[\s\S]*TBSYN00042[\s\S]*3,300 ETB/);
+    // OCR-only reference (no QR): the re-reads say TBSYNO00042, so it is uncertain and the customer is asked for it (EN-20).
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
+    expect(db.raw.prepare('SELECT count(*) n FROM payment_claims').get()).toEqual({ n: 0 });
+    await webhook(env, { message: { text: 'TBSYN00042', chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(db.raw.prepare('SELECT entry_method, reference_norm, receipt_amount_minor FROM payment_claims').get()).toEqual({ entry_method: 'receipt_partial', reference_norm: 'TBSYN00042', receipt_amount_minor: 330000 });
   }, 60_000);
 
-  it('WO-088: Worker outage and a lost acknowledgement: bounded retries, the job is read once, one notice', async () => {
+  it('WO-088: Worker outage and a lost acknowledgement: bounded retries, the job is read once, one claim, one notice', async () => {
     const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const U = '7900000002';
-    await queuedReceipt(env, U);
+    await queuedReceipt(env, U, 'cbe'); // QR confirms the reference: the claim is created when the result arrives
     let leases = 0;
     let results = 0;
     const worker = await forwarder(env, (path) => {
@@ -109,7 +114,8 @@ describe('receipt processor service', () => {
     expect(db.raw.prepare('SELECT status, attempts, lease_token FROM receipt_jobs').get()).toEqual({ status: 'done', attempts: 1, lease_token: null });
     await processOutbox(env);
     await processOutbox(env);
-    expect(notices(U)).toBe(1);
+    expect(notices(U, 'claim_received')).toBe(1);
+    expect(db.raw.prepare('SELECT count(*) n, min(reference_norm) r FROM payment_claims').get()).toEqual({ n: 1, r: 'FT26SYN0001A' });
   }, 90_000);
 
   it('WO-088: a processor killed mid-job: the lease expires, a restarted processor finishes it once', async () => {
@@ -128,7 +134,7 @@ describe('receipt processor service', () => {
     expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
     expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'done', attempts: 2 });
     await processOutbox(env);
-    expect(notices(U)).toBe(1);
+    expect(notices(U, 'reference_unreadable')).toBe(1);
   }, 90_000);
 
   it('stops at once on a rejected token (configuration error, --once exits 1), refuses plain http to a remote host, and refuses a short token', async () => {

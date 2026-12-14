@@ -46,6 +46,11 @@ export interface ClaimEvidence {
   receiptReceiverSuffix: string | null;
   receiptStatus: string | null;
   editedFields: string | null;
+  // Migration 0007: what the receipt itself printed. Evidence only: the claim's provider is the receiving account the
+  // customer chose, and the payer suffix is never copied into payer_hint (possession of a receipt is not ownership).
+  receiptProvider?: string | null;
+  receiptPayerSuffix?: string | null;
+  receiptFlags?: string | null;
 }
 
 export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' };
@@ -68,13 +73,15 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
       db
         .prepare(
           `INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at,
-             entry_method, receipt_job_id, receipt_amount_minor, declared_amount_minor, receipt_reference, receipt_receiver_suffix, receipt_status, edited_fields)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             entry_method, receipt_job_id, receipt_amount_minor, declared_amount_minor, receipt_reference, receipt_receiver_suffix, receipt_status, edited_fields,
+             receipt_provider, receipt_payer_suffix, receipt_flags)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), nowIso(),
           evidence?.entryMethod ?? null, evidence?.receiptJobId ?? null, evidence?.receiptAmountMinor ?? null, evidence?.declaredAmountMinor ?? null,
           evidence?.receiptReference ?? null, evidence?.receiptReceiverSuffix ?? null, evidence?.receiptStatus ?? null, evidence?.editedFields ?? null,
+          evidence?.receiptProvider ?? null, evidence?.receiptPayerSuffix ?? null, evidence?.receiptFlags ?? null,
         ),
       auditStmt(db, actor, 'claim_submitted', claimId),
     ]);

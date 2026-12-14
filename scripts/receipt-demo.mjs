@@ -53,7 +53,7 @@ async function tap(label) {
 
 const pdf = process.argv.includes('--pdf');
 await say('/start');
-await tap(LANG === 'am' ? '🇪🇹 አማርኛ' : 'English');
+await tap(LANG === 'am' ? 'አማርኛ' : 'English');
 await tap(lastButtons[0].text); // Influencer 2 (configured name): 3,000 ETB
 await tap(lastButtons[0].text); // Register Now
 await tap(lastButtons[1].text); // Submit Receipt

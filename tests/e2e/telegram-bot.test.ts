@@ -24,7 +24,7 @@ describe('customer commands', () => {
   it('/start: bilingual welcome first, then the question in the chosen language; one unique bot user; no price before the source', async () => {
     await command(env, USER, '/start');
     expect(lastReply(USER)).toBe('Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።');
-    expect(lastButtons(USER).map(([l]) => l)).toEqual(['🇪🇹 አማርኛ', 'English']);
+    expect(lastButtons(USER).map(([l]) => l)).toEqual(['አማርኛ', 'English']);
     expect(q(`SELECT language FROM participants`)).toEqual({ language: null }); // never chosen for the customer
     await tap(env, USER, 'English');
     const text = lastReply(USER);
@@ -40,8 +40,8 @@ describe('customer commands', () => {
   it('Flow A: a valid affiliate link is recorded before the language step and shows only the 3,000 ETB fee', async () => {
     await command(env, USER, '/start ref_creator');
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
-    await tap(env, USER, '🇪🇹 አማርኛ');
-    expect(lastReply(USER)).toBe('እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b>\n\nየመመዝገቢያ ክፍያዎ <b>3,000 ETB</b> ነው።');
+    await tap(env, USER, 'አማርኛ');
+    expect(lastReply(USER)).toBe('እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።'); // EN-04, founder Amharic
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
     expect(lastReply(USER)).not.toMatch(/CREATOR|3,300|enroll\.example\.test/); // no code, no other price, no website
     // Invalid code: no discount, no code echoed; the question follows (M34).
@@ -71,15 +71,19 @@ describe('customer commands', () => {
     await command(env, USER, '/status');
     expect(lastReply(USER)).toBe('We have received your payment details and are waiting to confirm the transaction.');
     await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
+    // Status before the queued invitation job ran: the link is created now and sent with EN-31 (no "preparing" message).
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Your personal invitation is being prepared/);
-    await processOutbox(env);
     const link = inviteLinkFor(USER)!;
     expect(lastReply(USER)).toMatch(/^Your payment has been verified\. Welcome to the <b>M_S Trading Masterclass<\/b>!/);
     expect(lastReply(USER)).toContain('Your invitation expires on <b>12/12/2026 12:00</b> (Addis Ababa time).'); // 24 h after T0, UTC+3
     expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
+    // The queued job finds the link already announced: no second success message, no second link.
+    const sent = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === USER).length;
+    await processOutbox(env);
+    expect(mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === USER).length).toBe(sent);
+    expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(1);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/Open the invitation we sent you in this chat/);
+    expect(lastReply(USER)).toBe('Your payment has been verified. Open your personal invitation and select <b>Request to join</b>.'); // EN-32
     expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
     await joinRequest(env, USER, link);
     await command(env, USER, '/status');

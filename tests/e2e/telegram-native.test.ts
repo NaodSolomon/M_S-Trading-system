@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
 import { BUTTONS, MESSAGES, t } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
+import { tryMatchClaim } from '../../apps/worker/src/payments/index.ts';
 import { createReader } from '../../services/receipt-processor/reader.mjs';
 import { receiptImage, receiptPdf } from '../../services/receipt-processor/fixtures.mjs';
 import { ADMIN, BOT_TOKEN, T0, call, clock, command, lastButtons, lastReply, makeEnv, mockTelegram, press, processOutbox, startIn, tap, webhook, WEBHOOK_SECRET } from '../helpers/env.ts';
@@ -83,7 +84,7 @@ describe('language selection and persistence (WO-065/066)', () => {
   it('first contact gets the bilingual welcome with two equal buttons; nothing else, no language pre-selected', async () => {
     await command(env, U, '/start');
     expect(lastReply(U)).toBe(t('en', 'welcome_language'));
-    expect(lastButtons(U)).toEqual([['🇪🇹 አማርኛ', 'l:am:s'], ['English', 'l:en:s']]);
+    expect(lastButtons(U)).toEqual([['አማርኛ', 'l:am:s'], ['English', 'l:en:s']]); // EN-01: no flag, equal prominence
     expect(lastReply(U)).not.toMatch(/ETB|3,[03]00|discount/i);
     expect(lang(U)).toBeNull();
     await command(env, U, '/start'); // repeated /start: same picker, no duplicate participant
@@ -107,7 +108,7 @@ describe('language selection and persistence (WO-065/066)', () => {
     await startIn(env, U, 'en');
     await command(env, U, '/language');
     expect(lastReply(U)).toBe(t('en', 'language_choose'));
-    await tap(env, U, '🇪🇹 አማርኛ');
+    await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toBe(`${t('am', 'language_updated')}\n\n${t('am', 'direct_welcome')}`);
     await tap(env, U, I2);
     await command(env, U, '/help');
@@ -143,7 +144,7 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     expect(lastReply(U)).toBe(t('en', 'welcome_language')); // no fee on the welcome
     const before = row();
     expect(before).toMatchObject({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link' });
-    await tap(env, U, '🇪🇹 አማርኛ');
+    await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toBe(t('am', 'affiliate_welcome', { fee: '3,000' }));
     expect(lastReply(U)).not.toMatch(/3,300/);
     await command(env, U, '/start ref_CREATOR'); // repeated link: still once
@@ -153,7 +154,7 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     await tap(env, U, 'Register Now');
     expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 300000 });
     await command(env, U, '/language');
-    await tap(env, U, '🇪🇹 አማርኛ');
+    await tap(env, U, 'አማርኛ');
     expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 300000 });
     expect(row()).toEqual(before);
     expect(n(`audit_log WHERE action = 'attribution_recorded'`)).toBeLessThanOrEqual(1);
@@ -205,106 +206,121 @@ describe('message catalogue coverage (WO-064/068)', () => {
   });
   it('HTML in variables is escaped; Unicode passes through', () => {
     expect(t('am', 'fee', { fee: '<b>3</b>' })).toContain('&lt;b&gt;3&lt;/b&gt;');
-    expect(t('am', 'fee', { fee: '3,000' })).toContain('የመመዝገቢያ ክፍያዎ');
+    expect(t('am', 'fee', { fee: '3,000' })).toContain('የምዝገባ ክፍያዎ');
   });
 });
 
-describe('native receipt conversation (WO-071..076)', () => {
+describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', () => {
   const U = '7800000020';
+  const sentTo = (u: string) => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u).length;
+  const claimRow = () =>
+    q(`SELECT provider, reference_norm AS reference, amount_minor, payer_hint, status, entry_method, receipt_reference, receipt_amount_minor, receipt_payer_suffix,
+              receipt_provider, receipt_flags, declared_amount_minor, edited_fields FROM payment_claims`);
 
-  it('screenshot: received -> read -> details shown -> Confirm -> canonical claim for the fee; never "verified"', async () => {
+  it('screenshot: received -> reference read -> claim for the fee at once (EN-24); nothing read is shown back; never "verified"', async () => {
     await atReceiptStep(U, 'CBE');
     expect(lastReply(U)).toBe(t('en', 'send_receipt'));
+    expect(labels(U)).toEqual(['Enter Reference Manually', 'Cancel']);
     await sendFile(U, await receiptImage({ provider: 'cbe' }));
     expect(lastReply(U)).toBe(t('en', 'receipt_received'));
+    expect(labels(U)).toEqual(['Cancel']);
     expect(q('SELECT status, kind FROM receipt_jobs')).toEqual({ status: 'queued', kind: 'photo' });
+    const before = sentTo(U);
     await processNext();
-    expect(lastReply(U)).toMatch(/^Please check the details we found:[\s\S]*FT26SYN0001A[\s\S]*3,000 ETB[\s\S]*\*\*\*\*1234/);
-    expect(labels(U)).toEqual(['Confirm', 'Edit Details', 'Send Another Receipt']);
-    await tap(env, U, 'Confirm');
-    expect(lastReply(U)).toMatch(/^We have received your payment details\./);
-    expect(lastReply(U)).not.toMatch(/verified/i);
-    expect(q('SELECT provider, reference_norm AS reference, amount_minor, payer_hint, status FROM payment_claims')).toEqual({ provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 300000, payer_hint: '1234', status: 'pending' });
+    expect(sentTo(U)).toBe(before + 1); // one message: no details screen, no confirmation, no intermediate notice
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(labels(U)).toEqual(['Check Status', 'Contact Support']);
+    expect(lastReply(U)).not.toMatch(/FT26SYN0001A|1234|Confirm|Edit/);
+    // The claim is for the receiving account and the fee; what the receipt printed is kept beside it. The payer digits
+    // on the receipt are evidence only: possession of a receipt is not ownership, so payer_hint stays empty.
+    expect(claimRow()).toEqual({
+      provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 300000, payer_hint: null, status: 'pending', entry_method: 'receipt',
+      receipt_reference: 'FT26SYN0001A', receipt_amount_minor: 300000, receipt_payer_suffix: '1234', receipt_provider: 'cbe', receipt_flags: null,
+      declared_amount_minor: null, edited_fields: null,
+    });
     expect(n(`enrollments WHERE status = 'paid'`)).toBe(0); // recognition alone never pays an enrollment
-    // A second Confirm press on the old message finds no open step.
-    await press(env, U, lastButtonData('Confirm') ?? 'f:0000000000:ok');
-    expect(lastReply(U)).toBe(t('en', 'question_inactive'));
-    expect(n('payment_claims')).toBe(1);
+    await command(env, U, '/status');
+    expect(lastReply(U)).toBe(t('en', 'status_awaiting_credit'));
+    expect(lastReply(U)).not.toMatch(/verified/i);
   }, 30_000);
 
-  it('PDF (text layer + QR) and telebirr: read, payer digits asked when the receipt has none, then claimed', async () => {
+  it('PDF to the telebirr account: claimed for that account and the own fee; a different printed amount is evidence, never asked about', async () => {
     await atReceiptStep(U, 'telebirr', 'en', 'M_S Trading');
     await sendFile(U, await receiptPdf({ provider: 'cbe' }), 'pdf');
     const r = await processNext();
     expect(r).toMatchObject({ ok: true, fields: { provider: 'cbe', amountMinor: 300000 } });
-    // 3,000 on the receipt but the M_S Trading fee is 3,300: the customer is told, nothing is submitted.
-    await tap(env, U, 'Confirm');
-    expect(lastReply(U)).toBe(t('en', 'amount_mismatch', { principal_amount: '3,000', fee: '3,300' }));
-    expect(n('payment_claims')).toBe(0);
-    await tap(env, U, 'Send Another Receipt');
-    await sendFile(U, await receiptImage({ provider: 'telebirr', format: 'png' }), 'image');
-    await processNext();
-    expect(lastReply(U)).toMatch(/telebirr[\s\S]*TBSYN00042[\s\S]*3,300 ETB/);
-    await tap(env, U, 'Confirm');
-    expect(lastReply(U)).toBe(t('en', 'enter_payer'));
-    await say(U, '12a4');
-    expect(lastReply(U)).toBe(t('en', 'invalid_payer'));
-    await say(U, '5678');
-    expect(q('SELECT provider, reference_norm AS reference, amount_minor, payer_hint FROM payment_claims')).toEqual({ provider: 'telebirr', reference: 'TBSYN00042', amount_minor: 330000, payer_hint: '5678' });
+    const ref = (r as { fields: { reference: string } }).fields.reference;
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(claimRow()).toMatchObject({ provider: 'telebirr', reference: ref, amount_minor: 330000, receipt_provider: 'cbe', receipt_amount_minor: 300000, payer_hint: null });
+    // Independent merchant evidence later shows 3,000 ETB received: the claim goes to review and the customer sees EN-28.
+    const claimId = q<{ id: string }>('SELECT id FROM payment_claims').id;
+    db.raw
+      .prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, synthetic, occurred_at, received_at) VALUES ('k_amt', 'manual_statement', 'telebirr', ?, 300000, 'ETB', 1, ?, ?)`)
+      .run(ref, new Date(clock.now()).toISOString(), new Date(clock.now()).toISOString());
+    expect(await tryMatchClaim(env, claimId)).toBe('review');
+    await command(env, U, '/status');
+    expect(lastReply(U)).toBe(t('en', 'amount_discrepancy'));
+    expect(labels(U)).toEqual(['Contact Support', 'Check Status']);
+    expect(n(`enrollments WHERE status = 'paid'`)).toBe(0);
   }, 60_000);
 
-  it('flagged reference: compare line shown until the customer edits it; status in Amharic; example amount is the own fee', async () => {
+  it('an uncertain reference is never used: reference only (EN-20); the typed one is the claim, the read one stays as flagged evidence', async () => {
     await atReceiptStep(U, 'telebirr', 'am', 'M_S Trading');
     await sendFile(U, await receiptImage({ provider: 'telebirr', format: 'png' }), 'image');
     const job = (await processor.lease()).json as { id: string };
     const fields = { provider: 'telebirr', reference: 'TBSYNO00042', amountMinor: 330000, status: 'completed', uncertain: true };
     expect((await processor.result(job.id, { ok: true, fields })).status).toBe(200);
     await processOutbox(env);
-    expect(lastReply(U)).toContain(t('am', 'reference_check'));
-    expect(lastReply(U)).toContain(t('am', 'field_status', { status: t('am', 'status_completed') }));
-    expect(lastReply(U)).not.toMatch(/completed/i);
-    await tap(env, U, BUTTONS.edit.am);
-    await tap(env, U, BUTTONS.field_amount.am);
-    expect(lastReply(U)).toBe(t('am', 'enter_amount', { fee: '3,300' })); // M_S Trading fee, never 3,000
-    await say(U, '3,300');
-    expect(lastReply(U)).toContain(t('am', 'reference_check')); // reference unchanged: still flagged
-    await tap(env, U, BUTTONS.edit.am);
-    await tap(env, U, BUTTONS.field_reference.am);
+    expect(lastReply(U)).toBe(t('am', 'reference_unreadable'));
+    expect(labels(U)).toEqual([BUTTONS.another.am, BUTTONS.cancel.am]);
+    expect(lastReply(U)).not.toContain('TBSYNO00042');
+    expect(n('payment_claims')).toBe(0);
     await say(U, 'TBSYN00042');
-    expect(lastReply(U)).toContain('TBSYN00042');
-    expect(lastReply(U)).not.toContain(t('am', 'reference_check')); // the customer's own value
+    expect(lastReply(U)).toBe(t('am', 'claim_received'));
+    expect(claimRow()).toMatchObject({
+      reference: 'TBSYN00042', receipt_reference: 'TBSYNO00042', receipt_flags: 'uncertain', entry_method: 'receipt_partial',
+      amount_minor: 330000, receipt_amount_minor: 330000, declared_amount_minor: null, edited_fields: null,
+    });
   }, 30_000);
 
-  it('correction: Edit Details -> reference and amount, then confirm with the corrected values', async () => {
+  it('typed reference: any bank or wallet format; invalid input gets EN-23 (Try Again, Contact Support, Cancel); no amount or payer question', async () => {
     await atReceiptStep(U, 'CBE');
-    await sendFile(U, await receiptImage({ provider: 'cbe', format: 'jpeg' }));
-    await processNext();
-    await tap(env, U, 'Edit Details');
-    expect(lastReply(U)).toBe(t('en', 'edit_which'));
-    await tap(env, U, 'Transaction Reference');
-    await say(U, 'ft26fixed001');
-    expect(lastReply(U)).toMatch(/FT26FIXED001/);
-    await tap(env, U, 'Edit Details');
-    await tap(env, U, 'Amount');
-    await say(U, 'abc');
-    expect(lastReply(U)).toBe(t('en', 'invalid_amount', { fee: '3,000' }));
-    await say(U, '3,000 ETB');
-    await tap(env, U, 'Confirm');
-    expect(q('SELECT reference_norm AS reference, amount_minor FROM payment_claims')).toEqual({ reference: 'FT26FIXED001', amount_minor: 300000 });
+    await say(U, 'abc'); // typed at the receipt step: it is the reference (EN-17)
+    expect(lastReply(U)).toBe(t('en', 'invalid_reference'));
+    expect(labels(U)).toEqual(['Try Again', 'Contact Support', 'Cancel']);
+    await tap(env, U, 'Try Again');
+    expect(lastReply(U)).toBe(t('en', 'enter_reference'));
+    expect(labels(U)).toEqual(['Cancel']);
+    await say(U, 'tx 9k2m 4p7q'); // not an FT reference: other senders have other formats
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(claimRow()).toMatchObject({ reference: 'TX9K2M4P7Q', amount_minor: 300000, entry_method: 'manual', receipt_reference: null, payer_hint: null, declared_amount_minor: null });
+    const texts = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U).map((c) => String(c.params.text));
+    expect(texts.join('\n')).not.toMatch(/last four digits|amount shown|Is this correct|Edit Details|Confirm/i);
   }, 30_000);
 
-  it('OCR/QR disagreement and unreadable receipts ask for another receipt or manual entry; manual entry works', async () => {
+  it('OCR/QR disagreement asks for the reference only; Send Another Receipt and manual entry both work; the read value stays attached', async () => {
     await atReceiptStep(U, 'CBE');
     await sendFile(U, await receiptImage({ provider: 'cbe', qr: 'FT26OTHER999' }));
     const r = await processNext();
     expect(r).toMatchObject({ ok: true, fields: { conflict: true } });
-    expect(lastReply(U)).toBe(t('en', 'receipt_unreadable'));
-    expect(labels(U)).toEqual(['Send Another Receipt', 'Enter Reference Manually']);
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
+    expect(labels(U)).toEqual(['Send Another Receipt', 'Cancel']);
+    await tap(env, U, 'Send Another Receipt');
+    expect(lastReply(U)).toBe(t('en', 'send_receipt'));
     await tap(env, U, 'Enter Reference Manually');
-    expect(lastReply(U)).toBe(t('en', 'enter_reference_cbe'));
+    expect(lastReply(U)).toBe(t('en', 'enter_reference'));
     await say(U, 'FT26MANUAL01');
-    await say(U, '4821');
-    expect(q('SELECT reference_norm AS reference, amount_minor FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 300000 });
+    expect(q('SELECT reference_norm AS reference, amount_minor, entry_method FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 300000, entry_method: 'manual' });
+
+    // Typed straight after the EN-20 reply, the read values stay with the claim (flagged).
+    const V = '7800000021';
+    await atReceiptStep(V, 'CBE');
+    await sendFile(V, await receiptImage({ provider: 'cbe', qr: 'FT26OTHER998' }));
+    await processNext();
+    await say(V, 'FT26MANUAL02');
+    expect(q(`SELECT reference_norm, receipt_flags, entry_method, receipt_amount_minor FROM payment_claims WHERE reference_norm = 'FT26MANUAL02'`)).toEqual({
+      reference_norm: 'FT26MANUAL02', receipt_flags: 'conflict', entry_method: 'receipt_partial', receipt_amount_minor: 300000,
+    });
   }, 30_000);
 
   it('unsupported, oversized and malformed files: clear message, no download of unsupported ones', async () => {
@@ -345,15 +361,16 @@ describe('native receipt conversation (WO-071..076)', () => {
 
   it('duplicates: the same file while reading is refused, after reading it reuses the result; daily limit applies', async () => {
     await atReceiptStep(U, 'CBE');
-    const png = await receiptImage({ provider: 'cbe' });
+    const png = await receiptImage({ provider: 'cbe', qr: 'FT26OTHER997' }); // conflicting read: EN-20, so the flow stays open
     await sendFile(U, png, 'photo', 'same');
     await sendFile(U, png, 'photo', 'same');
     expect(lastReply(U)).toBe(t('en', 'still_reading'));
     expect(n('receipt_jobs')).toBe(1);
     await processNext();
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
     await tap(env, U, 'Send Another Receipt');
     await sendFile(U, png, 'photo', 'same');
-    expect(lastReply(U)).toMatch(/^Please check the details we found/);
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable')); // the earlier result, not a second read
     expect(n('receipt_jobs')).toBe(1);
     // SEC-06c: the limit counts the append-only audit log, so jobs that were removed still count.
     for (let i = 0; i < 9; i++) db.raw.prepare(`INSERT INTO audit_log (at, actor, action, subject) SELECT at, actor, action, 'rj_x' || ? FROM audit_log WHERE action = 'receipt_queued' LIMIT 1`).run(i);
@@ -361,6 +378,7 @@ describe('native receipt conversation (WO-071..076)', () => {
     await tap(env, U, 'Send Another Receipt');
     await sendFile(U, png, 'photo', 'eleventh');
     expect(lastReply(U)).toBe(t('en', 'too_many_receipts'));
+    expect(labels(U)).toEqual(['Enter Reference Manually']);
   }, 30_000);
 
   it('wrong state: files outside the flow are not queued; cancelling during processing drops the result silently', async () => {
@@ -397,9 +415,10 @@ describe('native receipt conversation (WO-071..076)', () => {
     expect((await app.request(`/receipts/jobs/${id}/file`, { headers: staleHeaders }, env)).status).toBe(409);
     expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, staleHeaders)).status).toBe(409);
     expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, AUTH)).status).toBe(409);
-    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000 } })).status).toBe(200);
+    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000, uncertain: true } })).status).toBe(200);
     expect(q('SELECT status, lease_token FROM receipt_jobs')).toEqual({ status: 'done', lease_token: null });
     await processOutbox(env);
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
 
     // Next file: leased once, then the processor dies. Before, the job stayed "processing" until someone re-leased it.
     await tap(env, U, 'Send Another Receipt');
@@ -417,14 +436,12 @@ describe('native receipt conversation (WO-071..076)', () => {
     await sendFile(U, await receiptImage({ provider: 'cbe' }));
     const job = q<{ id: string }>('SELECT id FROM receipt_jobs');
     await command(env, U, '/language');
-    await tap(env, U, '🇪🇹 አማርኛ');
+    await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toBe(`${t('am', 'language_updated')}\n\n${t('am', 'still_reading')}`);
     expect(q('SELECT id, status FROM receipt_jobs')).toEqual({ id: job.id, status: 'queued' });
     await processNext();
-    expect(lastReply(U).startsWith(MESSAGES.receipt_found.am.split('\n')[0]!)).toBe(true);
-    expect(lastReply(U)).toContain('FT26SYN0001A');
-    expect(labels(U)).toEqual([BUTTONS.confirm.am, BUTTONS.edit.am, BUTTONS.another.am]);
-    await tap(env, U, BUTTONS.confirm.am);
+    expect(lastReply(U)).toBe(t('am', 'claim_received'));
+    expect(labels(U)).toEqual([BUTTONS.status.am, BUTTONS.support.am]);
     const claim = q('SELECT id, reference_norm, amount_minor, status FROM payment_claims');
     await command(env, U, '/language');
     await tap(env, U, 'English');
@@ -433,19 +450,11 @@ describe('native receipt conversation (WO-071..076)', () => {
     // Rejection notice is rendered at delivery, in the language saved at that moment.
     await command(env, ADMIN, `/reject ${claim.id} synthetic test`);
     await command(env, U, '/language');
-    await tap(env, U, '🇪🇹 አማርኛ');
+    await tap(env, U, 'አማርኛ');
     await processOutbox(env);
     expect(lastReply(U)).toBe(t('am', 'claim_rejected'));
   }, 30_000);
 
-  function lastButtonData(label: string) {
-    for (const c of [...mockTelegram.calls].reverse()) {
-      const kb = (c.params.reply_markup as { inline_keyboard?: { text: string; callback_data?: string }[][] } | undefined)?.inline_keyboard;
-      const b = kb?.flat().find((x) => x.text === label && x.callback_data);
-      if (b && String(c.params.chat_id) === U) return b.callback_data;
-    }
-    return undefined;
-  }
 });
 
 describe('processor routes, privacy and website retirement (WO-070/072/077)', () => {
@@ -513,7 +522,7 @@ describe('processor routes, privacy and website retirement (WO-070/072/077)', ()
     await tap(env, U, 'CBE');
     await tap(env, U, 'Enter Reference Manually');
     await say(U, 'FT26NOWEB001');
-    await say(U, '4821');
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
     expect(n('payment_claims')).toBe(1);
     expect(JSON.stringify(mockTelegram.calls)).not.toMatch(/\/enroll|127\.0\.0\.1:87/);
   });

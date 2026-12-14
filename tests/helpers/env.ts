@@ -97,7 +97,7 @@ export async function tap(env: Env, from: string, labelText: string) {
 /** /start (optionally with a payload) and pick the language on the bilingual welcome. */
 export async function startIn(env: Env, from: string, lang: 'en' | 'am' = 'en', payload?: string) {
   await command(env, from, payload ? `/start ${payload}` : '/start');
-  return tap(env, from, lang === 'en' ? 'English' : '🇪🇹 አማርኛ');
+  return tap(env, from, lang === 'en' ? 'English' : 'አማርኛ');
 }
 
 export function lastReply(to: string) {

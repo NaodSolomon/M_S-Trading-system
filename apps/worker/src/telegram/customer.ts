@@ -1,15 +1,15 @@
-// Customer-facing bot (private chat only): the whole enrollment journey, in English or Amharic (WO-065..077).
-// Button-driven; every slash command is a shortcut to the same handler. The price is fixed server-side from the
-// first-touch source and shown only after it is known (never both prices, never a hint that an answer changes the
-// fee). Receipts are read by the separate processor as suggestions the customer confirms; nothing here approves a
-// payment. All wording lives in messages.ts. Brand: M_S Trading; course text comes only from configuration.
-import { isUnresolvedReference, maskId, normalizePayerHint, normalizeReference, parseEtbToMinor, type Provider } from '@mc/domain';
+// Customer-facing bot (private chat only): the whole enrollment journey, in English or Amharic, worded exactly as the
+// founder's final EN-01..EN-55 conversation (MC-INTEGRATION-007B). Button-driven; every slash command is a shortcut to
+// the same handler. The price is fixed server-side from the first-touch source and shown only after it is known (never
+// both prices). Receipts are read by the separate processor only to find the transaction reference; nothing read is
+// shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
+import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
 import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
-import { reissueInvite } from '../access/index.ts';
+import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
-import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptOutcome, type ReceiptResult } from '../receipts/index.ts';
-import { birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
+import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
+import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
 import { telegram } from './client.ts';
 
 export const BRAND = 'M_S Trading';
@@ -46,14 +46,12 @@ const flowBtn = (lang: Lang, key: ButtonKey, nonce: string, action: string): But
 
 function view(ctx: Ctx, parts: string | string[], rows: Button[][] = []): BotReply {
   const body = (Array.isArray(parts) ? parts : [parts]).filter(Boolean);
-  if (config(ctx.env).liveTest) body.unshift(t(ctx.lang, 'test_notice'));
   return { text: body.join('\n\n'), parse_mode: 'HTML', ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) };
 }
 const msg = (ctx: Ctx, key: MessageKey, vars?: Vars) => t(ctx.lang, key, vars);
 const menuRow = (ctx: Ctx) => [nav(ctx.lang, 'menu', 'menu')];
 const supportRow = (ctx: Ctx) => [nav(ctx.lang, 'support', 'support')];
 const cancelRow = (ctx: Ctx) => [nav(ctx.lang, 'cancel', 'cancel')];
-const providerName = (p: string) => (p === 'cbe' ? 'CBE' : 'telebirr');
 
 async function ctxOf(env: Env, who: Who, p?: ParticipantRow | null): Promise<Ctx> {
   const row = p ?? (await participantByTelegram(env.DB, who.id));
@@ -86,8 +84,14 @@ async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
       if (await recordFirstTouch(db, p.id, 'influencer1', 'affiliate_link', aff.id)) p = await ensureParticipant(db, who.id);
     } else badLink = !p.acquisition_source;
   }
-  if (!isLang(p.language)) return languagePicker(env, badLink ? 'b' : 's');
-  return home(await ctxOf(env, who, p), { badLink });
+  const reply = !isLang(p.language) ? languagePicker(env, badLink ? 'b' : 's') : await home(await ctxOf(env, who, p), { badLink });
+  return withTestNotice(env, reply);
+}
+
+/** EN-55: the isolated test bot says so once, at /start, in both languages; never on other messages, never in production. */
+function withTestNotice(env: Env, r: BotReply): BotReply {
+  if (!config(env).liveTest || typeof r === 'string') return r;
+  return { ...r, text: `${t('en', 'test_notice')}\n${t('am', 'test_notice')}\n\n${r.text}` };
 }
 
 /** Where the customer is now: question, fee, or enrollment status. Shared by /start, language change and Continue. */
@@ -161,8 +165,10 @@ function support(ctx: Ctx): BotReply {
 
 async function paymentInfo(ctx: Ctx): Promise<BotReply> {
   if (!(await enrollmentOf(ctx.env, ctx.who.id))) return notRegistered(ctx);
-  const text = (ctx.lang === 'am' ? ctx.env.PAYMENT_INSTRUCTIONS_AM?.trim() : '') || ctx.env.PAYMENT_INSTRUCTIONS?.trim() || msg(ctx, 'payment_info_fallback');
-  return view(ctx, msg(ctx, 'payment_info', { payment_information: text }), [[nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
+  const text = (ctx.lang === 'am' ? ctx.env.PAYMENT_INSTRUCTIONS_AM?.trim() : '') || ctx.env.PAYMENT_INSTRUCTIONS?.trim();
+  // EN-15: without approved account details the bot does not solicit payment (no Submit Receipt button here).
+  if (!text) return view(ctx, msg(ctx, 'payment_info_fallback'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
+  return view(ctx, msg(ctx, 'payment_info', { payment_information: text }), [[nav(ctx.lang, 'receipt', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
 }
 
 const notRegistered = (ctx: Ctx) => view(ctx, msg(ctx, 'not_registered'), [[nav(ctx.lang, 'register', 'register')], menuRow(ctx)]);
@@ -176,7 +182,7 @@ async function register(ctx: Ctx): Promise<BotReply> {
   await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), ctx.who.name, p.id).run();
   if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
   if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
-  if (!enrollmentOpen(ctx.env, camp)) return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
+  if (!enrollmentOpen(ctx.env, camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
   const made = await createEnrollment(ctx.env, camp, p, await unusedKeyHash(), `tg:${ctx.who.id}`);
   if ('error' in made) return askSource(ctx, camp, 'register_needs_source');
   return registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!);
@@ -187,55 +193,84 @@ const registeredView = (ctx: Ctx, e: { id: string; price_minor: number }) =>
 
 async function status(ctx: Ctx): Promise<BotReply> {
   const db = ctx.env.DB;
-  const L = ctx.lang;
   const e = await db
     .prepare(
-      `SELECT e.id, e.status, e.price_minor, t.status AS entitlement,
-              EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id) AS joined,
-              (SELECT invite_link FROM invites i WHERE i.entitlement_id = t.id AND i.status = 'active' AND i.expires_at > ? AND i.invite_link IS NOT NULL ORDER BY created_at DESC LIMIT 1) AS link,
-              EXISTS (SELECT 1 FROM invites i WHERE i.entitlement_id = t.id AND i.invite_link IS NOT NULL) AS invited
+      `SELECT e.id, e.status, e.price_minor, t.status AS entitlement
        FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN entitlements t ON t.enrollment_id = e.id
        WHERE p.telegram_user_id = ? ORDER BY e.created_at DESC LIMIT 1`,
     )
-    .bind(nowIso(), ctx.who.id)
-    .first<{ id: string; status: string; price_minor: number; entitlement: string | null; joined: number; link: string | null; invited: number }>();
+    .bind(ctx.who.id)
+    .first<{ id: string; status: string; price_minor: number; entitlement: string | null }>();
   if (!e) return notRegistered(ctx);
   if (e.status === 'pending_payment') {
-    const claim = await db.prepare('SELECT status FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string }>();
-    if (!claim) return registeredView(ctx, e);
-    if (claim.status === 'rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt')], supportRow(ctx)]);
-    // Receipt received / recognised is never "verified": pending claims wait for an independent credit or review.
-    return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
+    const claim = await db.prepare('SELECT status, review_reason FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string; review_reason: string | null }>();
+    return claim ? claimStatusView(ctx, claim) : registeredView(ctx, e);
   }
   if (e.status !== 'paid' || e.entitlement !== 'active') return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
-  if (e.joined) return view(ctx, msg(ctx, 'admitted'), [[nav(L, 'my_enrollment', 'status'), nav(L, 'help', 'menu')], supportRow(ctx)]);
-  if (e.link) return view(ctx, msg(ctx, 'invite_sent'), [[{ text: label(L, 'join'), url: e.link }], supportRow(ctx)]);
-  if (e.invited) return view(ctx, msg(ctx, 'invite_expired'), [[nav(L, 'new_invite', 'access')], supportRow(ctx)]);
-  return view(ctx, msg(ctx, 'invite_preparing'), [[nav(L, 'status', 'status')], supportRow(ctx)]);
+  return inviteView(ctx, await customerInvite(ctx.env, ctx.who.id, false));
+}
+
+/**
+ * EN-26..EN-30: what verification has established so far. A receipt being received or read is never "verified".
+ * EN-28 and EN-30 only when independent merchant evidence established them (the match found a credit with a
+ * different amount, or one already allocated); nothing about another customer is revealed.
+ */
+function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: string | null }): BotReply {
+  const L = ctx.lang;
+  if (claim.status === 'rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
+  const reasons = claim.status === 'review' ? (claim.review_reason ?? '').split(',') : [];
+  if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [supportRow(ctx)]);
+  if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[nav(L, 'support', 'support'), nav(L, 'status', 'status')]]);
+  return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
+}
+
+/** EN-31..EN-37 from the invitation state. A link is only ever shown when it exists. */
+function inviteView(ctx: Ctx, r: CustomerInvite): BotReply {
+  const L = ctx.lang;
+  const join = (link: string) => [[{ text: label(L, 'join'), url: link }], supportRow(ctx)];
+  switch (r.kind) {
+    case 'existing':
+      return view(ctx, msg(ctx, 'invite_existing'), join(r.link));
+    case 'new':
+      return view(ctx, msg(ctx, 'access_granted', { expiry_date_time_EAT: addisDateTime(r.expiresAt) }), join(r.link));
+    case 'renewed':
+      return view(ctx, msg(ctx, 'invite_renewed', { expiry_date_time_EAT: addisDateTime(r.expiresAt) }), join(r.link));
+    case 'expired':
+      return view(ctx, msg(ctx, 'invite_expired'), [[nav(L, 'new_invite', 'access'), nav(L, 'support', 'support')]]);
+    case 'unavailable':
+      return view(ctx, msg(ctx, 'invite_unavailable'), [[nav(L, 'new_invite', 'access'), nav(L, 'support', 'support')]]);
+    case 'joined':
+      return view(ctx, msg(ctx, 'admitted'), [[nav(L, 'my_enrollment', 'status'), nav(L, 'help', 'menu')], supportRow(ctx)]);
+    default:
+      return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
+  }
 }
 
 async function access(ctx: Ctx): Promise<BotReply> {
-  const r = await reissueInvite(ctx.env, ctx.who.id);
-  if (r === 'queued') return view(ctx, msg(ctx, 'invite_on_way'), [[nav(ctx.lang, 'status', 'status')]]);
-  if (r === 'recent') return view(ctx, msg(ctx, 'invite_recent'), [supportRow(ctx)]);
-  return status(ctx); // joined, not paid or not active: the status explains which
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  if (e?.status !== 'paid') return status(ctx); // not registered, unpaid or refunded: the status explains which
+  return inviteView(ctx, await customerInvite(ctx.env, ctx.who.id, true));
 }
 
-// ---- Payment claim flow: provider -> receipt (or typed reference) -> confirm -> payer digits -> claim ----
+// ---- Payment claim flow (EN-16..EN-24): receiving account -> receipt or typed reference -> claim. ----
+// No extracted detail is shown for confirmation or editing, and the customer never types an amount, payer digits,
+// date or status. A usable receipt reference creates the claim at once; otherwise only the reference is asked for.
+// What the receipt said is kept on the claim as read-only evidence; a typed reference never overwrites it.
 interface Flow {
-  step: 'claim_provider' | 'claim_receipt' | 'claim_processing' | 'claim_confirm' | 'claim_reference' | 'claim_payer' | 'claim_edit_reference' | 'claim_edit_amount';
+  step: 'claim_provider' | 'claim_receipt' | 'claim_processing' | 'claim_reference';
   nonce: string;
   enrollment_id: string;
   provider: Provider | null;
-  reference: string | null;
-  amount_minor: number | null;
-  payer_hint: string | null;
   job_id: string | null;
   origin: 'manual' | 'receipt';
 }
+const STEPS = new Set<string>(['claim_provider', 'claim_receipt', 'claim_processing', 'claim_reference']);
 
-const getFlow = (db: D1Database, tgId: string) =>
-  db.prepare('SELECT step, nonce, enrollment_id, provider, reference, amount_minor, payer_hint, job_id, origin FROM bot_flows WHERE telegram_user_id = ? AND expires_at > ?').bind(tgId, nowIso()).first<Flow>();
+async function getFlow(db: D1Database, tgId: string): Promise<Flow | null> {
+  const f = await db.prepare('SELECT step, nonce, enrollment_id, provider, job_id, origin FROM bot_flows WHERE telegram_user_id = ? AND expires_at > ?').bind(tgId, nowIso()).first<Flow>();
+  // A step from before MC-INTEGRATION-007B (confirm/edit/payer screens) resumes at the receipt prompt.
+  return f && !STEPS.has(f.step) ? { ...f, step: 'claim_receipt' } : f;
+}
 
 /** Saves the step with a fresh nonce: buttons of any earlier step stop working. */
 async function saveFlow(db: D1Database, tgId: string, f: Omit<Flow, 'nonce'> & { nonce?: string }): Promise<Flow> {
@@ -243,107 +278,50 @@ async function saveFlow(db: D1Database, tgId: string, f: Omit<Flow, 'nonce'> & {
   await db
     .prepare(
       `INSERT INTO bot_flows (telegram_user_id, step, nonce, enrollment_id, provider, reference, amount_minor, payer_hint, job_id, origin, expires_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)
        ON CONFLICT (telegram_user_id) DO UPDATE SET step = excluded.step, nonce = excluded.nonce, enrollment_id = excluded.enrollment_id, provider = excluded.provider,
-         reference = excluded.reference, amount_minor = excluded.amount_minor, payer_hint = excluded.payer_hint, job_id = excluded.job_id, origin = excluded.origin,
+         reference = NULL, amount_minor = NULL, payer_hint = NULL, job_id = excluded.job_id, origin = excluded.origin,
          expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
     )
-    .bind(tgId, f.step, nonce, f.enrollment_id, f.provider, f.reference, f.amount_minor, f.payer_hint, f.job_id, f.origin, new Date(clock.now() + FLOW_TTL_MS).toISOString(), nowIso())
+    .bind(tgId, f.step, nonce, f.enrollment_id, f.provider, f.job_id, f.origin, new Date(clock.now() + FLOW_TTL_MS).toISOString(), nowIso())
     .run();
   return { ...f, nonce };
 }
 const endFlow = (db: D1Database, tgId: string) => db.prepare('DELETE FROM bot_flows WHERE telegram_user_id = ?').bind(tgId).run();
 
-const providerRows = (ctx: Ctx, f: Flow): Button[][] => [
-  [
-    { text: 'CBE', callback_data: `f:${f.nonce}:cbe` },
-    { text: 'telebirr', callback_data: `f:${f.nonce}:tb` },
-  ],
-  cancelRow(ctx),
-];
+const providerRows = (ctx: Ctx, f: Flow): Button[][] => [[{ text: 'CBE', callback_data: `f:${f.nonce}:cbe` }, { text: 'telebirr', callback_data: `f:${f.nonce}:tb` }, nav(ctx.lang, 'cancel', 'cancel')]];
 
 async function pay(ctx: Ctx): Promise<BotReply> {
   const db = ctx.env.DB;
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   if (!e) return notRegistered(ctx);
   if (e.status !== 'pending_payment') return status(ctx);
-  if (!enrollmentOpen(ctx.env, await getCampaign(db))) return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
-  if (await db.prepare(`SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review')`).bind(e.id).first())
-    return view(ctx, msg(ctx, 'claim_open'), [[nav(ctx.lang, 'status', 'status')]]);
+  if (!enrollmentOpen(ctx.env, await getCampaign(db))) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
+  if (await db.prepare(`SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review')`).bind(e.id).first()) return submitView(ctx, 'claim_open');
   if ((await getFlow(db, ctx.who.id))?.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
-  const f = await saveFlow(db, ctx.who.id, { step: 'claim_provider', enrollment_id: e.id, provider: null, reference: null, amount_minor: null, payer_hint: null, job_id: null, origin: 'manual' });
+  const f = await saveFlow(db, ctx.who.id, { step: 'claim_provider', enrollment_id: e.id, provider: null, job_id: null, origin: 'manual' });
   return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, f));
 }
 
-const receiptPrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, 'send_receipt'), [[flowBtn(ctx.lang, 'manual', f.nonce, 'man')], cancelRow(ctx)]);
-const referencePrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, f.provider === 'cbe' ? 'enter_reference_cbe' : 'enter_reference_telebirr'), [cancelRow(ctx)]);
-const payerPrompt = (ctx: Ctx) => view(ctx, msg(ctx, 'enter_payer'), [cancelRow(ctx)]);
-const receiptRetry = (ctx: Ctx, f: Flow, key: MessageKey, retry: ButtonKey) =>
-  view(ctx, msg(ctx, key), [[flowBtn(ctx.lang, retry, f.nonce, 'again'), flowBtn(ctx.lang, 'manual', f.nonce, 'man')]]);
-
-const STATUS_KEYS: Record<string, MessageKey> = {
-  completed: 'status_completed',
-  complete: 'status_completed',
-  successful: 'status_successful',
-  success: 'status_successful',
-  pending: 'status_pending',
-  failed: 'status_failed',
-  reversed: 'status_reversed',
-  cancelled: 'status_cancelled',
-  canceled: 'status_cancelled',
-  declined: 'status_declined',
-};
-
-/** The enrollment fee as an example amount, so a 3,300 ETB customer is never shown 3,000 (and vice versa). */
-async function amountPrompt(ctx: Ctx, f: Flow, key: 'enter_amount' | 'invalid_amount'): Promise<BotReply> {
-  const e = await ctx.env.DB.prepare('SELECT price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ price_minor: number }>();
-  return view(ctx, msg(ctx, key, { fee: birr(e?.price_minor ?? 0) }), [cancelRow(ctx)]);
-}
-
-async function confirmView(ctx: Ctx, f: Flow): Promise<BotReply> {
-  const extra = await jobFields(ctx.env.DB, f.job_id);
-  const status = extra?.status && STATUS_KEYS[extra.status];
-  const lines = [
-    // Only while the shown reference is still the one the reader flagged (an edited reference is the customer's own).
-    extra?.uncertain && extra.reference === f.reference ? msg(ctx, 'reference_check') : '',
-    f.payer_hint ? msg(ctx, 'field_paid_from', { suffix: f.payer_hint }) : '',
-    extra?.occurredAt ? msg(ctx, 'field_date', { date: extra.occurredAt }) : '',
-    status ? msg(ctx, 'field_status', { status: msg(ctx, status) }) : '',
-  ].filter(Boolean);
-  const text = msg(ctx, 'receipt_found', { provider: providerName(f.provider!), reference: f.reference!, principal_amount: birr(f.amount_minor!), other_fields: { raw: lines.join('\n') } });
-  return view(ctx, text, [[flowBtn(ctx.lang, 'confirm', f.nonce, 'ok'), flowBtn(ctx.lang, 'edit', f.nonce, 'edit')], [flowBtn(ctx.lang, 'another', f.nonce, 'again')]]);
-}
+const receiptPrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, 'send_receipt'), [[flowBtn(ctx.lang, 'manual', f.nonce, 'man'), nav(ctx.lang, 'cancel', 'cancel')]]);
+const referencePrompt = (ctx: Ctx) => view(ctx, msg(ctx, 'enter_reference'), [cancelRow(ctx)]);
+const invalidReference = (ctx: Ctx, f: Flow) =>
+  view(ctx, msg(ctx, 'invalid_reference'), [[flowBtn(ctx.lang, 'try_again', f.nonce, 'man'), nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'cancel', 'cancel')]]);
 
 /** The prompt for the step the customer is on (after a language change or "Continue"), with fresh buttons. */
 async function flowPrompt(ctx: Ctx, f: Flow): Promise<BotReply> {
   const fresh = await saveFlow(ctx.env.DB, ctx.who.id, f);
-  switch (f.step) {
-    case 'claim_provider':
-      return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, fresh));
-    case 'claim_receipt':
-      return receiptPrompt(ctx, fresh);
-    case 'claim_processing':
-      return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
-    case 'claim_confirm':
-      return confirmView(ctx, fresh);
-    case 'claim_payer':
-      return payerPrompt(ctx);
-    case 'claim_edit_amount':
-      return amountPrompt(ctx, fresh, 'enter_amount');
-    default:
-      return referencePrompt(ctx, fresh);
-  }
+  if (f.step === 'claim_provider') return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, fresh));
+  if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+  if (f.step === 'claim_reference') return referencePrompt(ctx);
+  return receiptPrompt(ctx, fresh);
 }
 
 const FLOW_ACTIONS: Record<Flow['step'], string[]> = {
   claim_provider: ['cbe', 'tb'],
   claim_receipt: ['man', 'again'],
   claim_processing: [],
-  claim_confirm: ['ok', 'edit', 'eref', 'eamt', 'again'],
-  claim_reference: ['man'],
-  claim_edit_reference: ['man'],
-  claim_edit_amount: [],
-  claim_payer: ['pay4'],
+  claim_reference: ['man', 'again'],
 };
 
 /** A flow button press: valid only with the current step's nonce, for an action that step allows. */
@@ -351,130 +329,89 @@ async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotR
   const db = ctx.env.DB;
   const f = await getFlow(db, ctx.who.id);
   if (!f || f.nonce !== nonce || !FLOW_ACTIONS[f.step].includes(action)) return view(ctx, msg(ctx, 'question_inactive'), [menuRow(ctx)]);
-  const L = ctx.lang;
-  switch (action) {
-    case 'cbe':
-    case 'tb':
-      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider: action === 'cbe' ? 'cbe' : 'telebirr' }));
-    case 'again':
-      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', reference: null, amount_minor: null, payer_hint: null, job_id: null, origin: 'manual' }));
-    case 'man':
-      return referencePrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: f.step === 'claim_edit_reference' ? f.step : 'claim_reference' }));
-    case 'pay4':
-      await saveFlow(db, ctx.who.id, f);
-      return payerPrompt(ctx);
-    case 'edit': {
-      const n = await saveFlow(db, ctx.who.id, f);
-      return view(ctx, msg(ctx, 'edit_which'), [
-        [flowBtn(L, 'field_reference', n.nonce, 'eref'), flowBtn(L, 'field_amount', n.nonce, 'eamt')],
-        [flowBtn(L, 'another', n.nonce, 'again'), nav(L, 'cancel', 'cancel')],
-      ]);
-    }
-    case 'eref':
-      return referencePrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_reference' }));
-    case 'eamt':
-      return amountPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_edit_amount' }), 'enter_amount');
-    default:
-      return confirm(ctx, f);
-  }
+  if (action === 'cbe' || action === 'tb') return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider: action === 'cbe' ? 'cbe' : 'telebirr' }));
+  if (action === 'again') return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', job_id: null, origin: 'manual' }));
+  await saveFlow(db, ctx.who.id, { ...f, step: 'claim_reference' }); // 'man': the job id stays, so what a sent receipt said is still recorded
+  return referencePrompt(ctx);
 }
 
-/** Customer confirmed the receipt details. The receipt amount must equal the fee; the claim amount is always the fee. */
-async function confirm(ctx: Ctx, f: Flow): Promise<BotReply> {
-  const db = ctx.env.DB;
-  const e = await db.prepare('SELECT price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ price_minor: number }>();
-  if (!e) return status(ctx);
-  if (f.amount_minor !== e.price_minor) {
-    const n = await saveFlow(db, ctx.who.id, f);
-    return view(ctx, msg(ctx, 'amount_mismatch', { principal_amount: birr(f.amount_minor ?? 0), fee: birr(e.price_minor) }), [
-      [flowBtn(ctx.lang, 'edit', n.nonce, 'edit'), flowBtn(ctx.lang, 'another', n.nonce, 'again')],
-      supportRow(ctx),
-    ]);
-  }
-  if (!f.payer_hint) {
-    await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer' });
-    return payerPrompt(ctx);
-  }
-  return submit(ctx, f, f.payer_hint);
-}
-
-/** The canonical claim (same service as before). The flow ends first, so a repeated Confirm finds no flow (M38). */
-async function submit(ctx: Ctx, f: Flow, payerHint: string): Promise<BotReply> {
-  const db = ctx.env.DB;
-  const e = await db.prepare('SELECT id, status, price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ id: string; status: string; price_minor: number }>();
-  const evidence = await claimEvidence(db, f, payerHint);
-  await endFlow(db, ctx.who.id);
-  if (!e) return status(ctx);
-  const r = await submitClaim(ctx.env, e, f.provider!, f.reference!, payerHint, `tg:${ctx.who.id}`, evidence);
-  if ('error' in r) {
-    if (r.error === 'claim_already_open') return view(ctx, msg(ctx, 'claim_open'), [[nav(ctx.lang, 'status', 'status')]]);
-    if (r.error === 'too_many_claims') return view(ctx, msg(ctx, 'too_many_claims'), [supportRow(ctx)]);
-    if (r.error === 'invalid_reference') return view(ctx, msg(ctx, 'invalid_reference'), [[nav(ctx.lang, 'try_again', 'receipt')], supportRow(ctx)]);
-    if (r.error === 'enrollment_paused') return view(ctx, msg(ctx, 'registration_closed'), [menuRow(ctx)]);
-    return view(ctx, msg(ctx, 'claim_failed'), [supportRow(ctx)]);
-  }
-  return view(ctx, msg(ctx, 'claim_received', { claim_amount: birr(e.price_minor), masked_reference: maskId(f.reference!) }), [[nav(ctx.lang, 'status', 'status'), nav(ctx.lang, 'support', 'support')]]);
-}
+/** Messages that can follow a claim submission; queued by name when the claim is created outside a reply. */
+const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'too_many_claims', 'invalid_reference', 'registration_closed', 'claim_failed', 'status'] as const;
+type SubmitView = (typeof SUBMIT_VIEWS)[number];
+const isSubmitView = (v: unknown): v is SubmitView => (SUBMIT_VIEWS as readonly unknown[]).includes(v);
 
 /**
- * What the receipt said next to what the customer confirmed (AUD-01). Read values come from the job result, never from
- * the order: a missing value stays null. declared = the amount the customer confirmed on the details screen (the read
- * value or their own edit); null when they only typed a reference.
+ * Creates the canonical claim (same service as every other path) from the flow. The flow ends first, so a repeated
+ * submission finds no flow. The claim's provider is the receiving account the customer chose; payer_hint stays empty,
+ * so verification always requires independent payer review (payer ownership is unresolved).
  */
-async function claimEvidence(db: D1Database, f: Flow, payerHint: string): Promise<ClaimEvidence> {
+async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string, fromReceipt: boolean): Promise<SubmitView> {
+  const db = env.DB;
+  const e = await db.prepare('SELECT id, status, price_minor FROM enrollments WHERE id = ?').bind(f.enrollment_id).first<{ id: string; status: string; price_minor: number }>();
+  const evidence = await claimEvidence(db, f, fromReceipt);
+  await endFlow(db, tgId);
+  if (!e || !f.provider) return 'status';
+  const r = await submitClaim(env, e, f.provider, reference, undefined, `tg:${tgId}`, evidence);
+  if (!('error' in r)) return 'claim_received';
+  if (r.error === 'claim_already_open') return 'claim_open';
+  if (r.error === 'too_many_claims') return 'too_many_claims';
+  if (r.error === 'invalid_reference') return 'invalid_reference';
+  if (r.error === 'enrollment_paused') return 'registration_closed';
+  return r.error.startsWith('enrollment_') ? 'status' : 'claim_failed';
+}
+
+function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
+  const L = ctx.lang;
+  const statusSupport = [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]];
+  switch (v) {
+    case 'claim_received':
+    case 'claim_open':
+      return view(ctx, msg(ctx, v), statusSupport);
+    case 'too_many_claims':
+      return view(ctx, msg(ctx, v), [supportRow(ctx)]);
+    case 'invalid_reference':
+      return view(ctx, msg(ctx, v), [[nav(L, 'try_again', 'receipt'), nav(L, 'support', 'support'), nav(L, 'cancel', 'cancel')]]);
+    case 'registration_closed':
+      return view(ctx, msg(ctx, v), [[nav(L, 'menu', 'menu'), nav(L, 'support', 'support')]]);
+    case 'claim_failed':
+      return view(ctx, msg(ctx, v), [[nav(L, 'try_again', 'receipt'), nav(L, 'support', 'support')]]);
+    default:
+      return status(ctx);
+  }
+}
+
+/** What the receipt said (AUD-01), read-only. Values come from the job result, never from the order: missing stays null. */
+async function claimEvidence(db: D1Database, f: Flow, fromReceipt: boolean): Promise<ClaimEvidence> {
   const read = await jobFields(db, f.job_id);
-  const edited = read
-    ? [read.reference && read.reference !== f.reference && 'reference', read.amountMinor && read.amountMinor !== f.amount_minor && 'amount', read.payerSuffix && read.payerSuffix !== payerHint && 'payer'].filter(Boolean)
-    : [];
+  const flags = read ? [read.uncertain && 'uncertain', read.conflict && 'conflict'].filter(Boolean).join(',') : '';
   return {
-    entryMethod: f.origin === 'manual' ? 'manual' : read?.reference && read.amountMinor && !read.conflict ? 'receipt' : 'receipt_partial',
+    entryMethod: fromReceipt ? 'receipt' : read ? 'receipt_partial' : 'manual',
     receiptJobId: read ? f.job_id : null,
     receiptAmountMinor: read?.amountMinor ?? null,
-    declaredAmountMinor: f.origin === 'receipt' ? f.amount_minor : null,
+    declaredAmountMinor: null, // the customer never states an amount
     receiptReference: read?.reference ?? null,
     receiptReceiverSuffix: read?.receiverSuffix ?? null,
     receiptStatus: read?.status ?? null,
-    editedFields: f.origin === 'receipt' && edited.length ? edited.join(',') : null,
+    editedFields: null, // nothing read from a receipt can be edited
+    receiptProvider: read?.provider ?? null,
+    receiptPayerSuffix: read?.payerSuffix ?? null,
+    receiptFlags: flags || null,
   };
 }
 
-/** Typed text inside a flow step. */
+/** Typed text inside a flow step: on the receipt or reference step it is the transaction reference (EN-17, EN-21/22). */
 async function flowText(ctx: Ctx, f: Flow, text: string): Promise<BotReply> {
   const db = ctx.env.DB;
   const raw = text.trim();
-  switch (f.step) {
-    case 'claim_provider': {
-      const provider = ({ cbe: 'cbe', telebirr: 'telebirr' } as Record<string, Provider>)[raw.toLowerCase()];
-      if (!provider) return flowPrompt(ctx, f);
-      return receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider }));
-    }
-    case 'claim_receipt':
-    case 'claim_reference':
-    case 'claim_edit_reference': {
-      const ref = normalizeReference(raw);
-      if (!ref || isUnresolvedReference(ref)) {
-        const n = await saveFlow(db, ctx.who.id, { ...f, step: f.step === 'claim_edit_reference' ? f.step : 'claim_reference' });
-        return view(ctx, msg(ctx, 'invalid_reference'), [[flowBtn(ctx.lang, 'try_again', n.nonce, 'man')], supportRow(ctx)]);
-      }
-      if (f.step === 'claim_edit_reference') return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', reference: ref }));
-      // The job id stays: what a sent receipt said is still recorded with the claim (AUD-01). The typed reference wins.
-      await saveFlow(db, ctx.who.id, { ...f, step: 'claim_payer', reference: ref, origin: 'manual', amount_minor: null, payer_hint: null });
-      return payerPrompt(ctx);
-    }
-    case 'claim_edit_amount': {
-      const minor = parseEtbToMinor(raw.replace(/\s*(?:ETB|birr|ብር)\s*$/i, ''));
-      if (!minor) return amountPrompt(ctx, f, 'invalid_amount');
-      return confirmView(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_confirm', amount_minor: minor }));
-    }
-    case 'claim_payer': {
-      const hint = /^\d{4}$/.test(raw) ? normalizePayerHint(raw) : null;
-      if (hint) return submit(ctx, f, hint);
-      const n = await saveFlow(db, ctx.who.id, f);
-      return view(ctx, msg(ctx, 'invalid_payer'), [[flowBtn(ctx.lang, 'try_again', n.nonce, 'pay4'), nav(ctx.lang, 'cancel', 'cancel')]]);
-    }
-    default:
-      return flowPrompt(ctx, f);
+  if (f.step === 'claim_provider') {
+    const provider = ({ cbe: 'cbe', telebirr: 'telebirr' } as Record<string, Provider>)[raw.toLowerCase()];
+    return provider ? receiptPrompt(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', provider })) : flowPrompt(ctx, f);
   }
+  if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
+  // Any supported bank or wallet format (6-32 letters/digits); never a CBE-only FT rule for every sender.
+  const ref = normalizeReference(raw);
+  if (!ref || isUnresolvedReference(ref)) return invalidReference(ctx, await saveFlow(db, ctx.who.id, { ...f, step: 'claim_reference' }));
+  return submitView(ctx, await submitFromFlow(ctx.env, ctx.who.id, f, ref, false));
 }
 
 async function cancel(ctx: Ctx): Promise<BotReply> {
@@ -485,7 +422,36 @@ async function cancel(ctx: Ctx): Promise<BotReply> {
 }
 
 // ---- Native receipts ----
-/** A photo or document from the customer. Only accepted inside the claim flow, after the provider is chosen. */
+type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; key: 'reference_unreadable' | 'file_unsupported' | 'processing_unavailable' };
+
+/**
+ * A reference is used only when the reader is sure of it: not flagged uncertain (re-reads disagreed or ambiguous
+ * characters) and no conflict between OCR and QR. Anything else asks for the reference only (EN-20); a wrong
+ * reference is never silently chosen. The receipt amount is evidence, not a condition: the claim is always for the fee.
+ */
+function afterReceipt(r: ReceiptResult): AfterReceipt {
+  if (r.ok && r.fields.reference && !r.fields.conflict && !r.fields.uncertain) return { kind: 'submit', reference: r.fields.reference };
+  const o = outcomeOf(r);
+  return { kind: 'prompt', key: o === 'unsupported' ? 'file_unsupported' : o === 'unavailable' ? 'processing_unavailable' : 'reference_unreadable' };
+}
+
+async function receiptPromptFor(ctx: Ctx, f: Flow, key: Extract<AfterReceipt, { kind: 'prompt' }>['key']): Promise<BotReply> {
+  const L = ctx.lang;
+  if (key === 'reference_unreadable') {
+    const n = await saveFlow(ctx.env.DB, ctx.who.id, { ...f, step: 'claim_reference', origin: 'receipt' });
+    return view(ctx, msg(ctx, key), [[flowBtn(L, 'another', n.nonce, 'again'), nav(L, 'cancel', 'cancel')]]);
+  }
+  const n = await saveFlow(ctx.env.DB, ctx.who.id, { ...f, step: 'claim_receipt' });
+  return view(ctx, msg(ctx, key), [[flowBtn(L, key === 'file_unsupported' ? 'another' : 'try_again', n.nonce, 'again'), flowBtn(L, 'manual', n.nonce, 'man')]]);
+}
+
+async function jobResult(db: D1Database, jobId: string): Promise<ReceiptResult | null> {
+  const job = await db.prepare('SELECT status, result, error FROM receipt_jobs WHERE id = ?').bind(jobId).first<{ status: string; result: string | null; error: string | null }>();
+  if (!job || !['done', 'failed'].includes(job.status)) return null;
+  return (job.status === 'done' ? { ok: true, fields: JSON.parse(job.result ?? '{}') } : { ok: false, error: job.error ?? 'internal' }) as ReceiptResult;
+}
+
+/** A photo or document from the customer. Only accepted inside the claim flow, after the receiving account is chosen. */
 export async function attachment(env: Env, who: Who, m: Parameters<typeof attachmentOf>[0]): Promise<BotReply> {
   const ctx = await ctxOf(env, who);
   const db = env.DB;
@@ -498,75 +464,61 @@ export async function attachment(env: Env, who: Who, m: Parameters<typeof attach
   if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
   if (f.step === 'claim_provider') return flowPrompt(ctx, f);
   const q = await queueReceipt(env, who.id, f.enrollment_id, f.provider!, attachmentOf(m)!);
-  const base = { ...f, reference: null, amount_minor: null, payer_hint: null, origin: 'manual' as const };
   if (q.status === 'queued') {
-    await saveFlow(db, who.id, { ...base, step: 'claim_processing', job_id: q.jobId });
+    await saveFlow(db, who.id, { ...f, step: 'claim_processing', job_id: q.jobId, origin: 'receipt' });
     return view(ctx, msg(ctx, 'receipt_received'), [cancelRow(ctx)]);
   }
   if (q.status === 'busy') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
   if (q.status === 'duplicate') {
-    const fields = await jobFields(db, q.jobId);
-    return applyOutcome(ctx, { ...base, job_id: q.jobId }, fields ? outcomeOf({ ok: true, fields }) : 'unreadable', fields);
+    const next = afterReceipt((await jobResult(db, q.jobId)) ?? { ok: false, error: 'unreadable' });
+    const g = { ...f, job_id: q.jobId, origin: 'receipt' as const };
+    return next.kind === 'submit' ? submitView(ctx, await submitFromFlow(env, who.id, g, next.reference, true)) : receiptPromptFor(ctx, g, next.key);
   }
-  const n = await saveFlow(db, who.id, { ...base, step: 'claim_receipt', job_id: null });
+  const n = await saveFlow(db, who.id, { ...f, step: 'claim_receipt', job_id: null });
   if (q.status === 'rate_limited') return view(ctx, msg(ctx, 'too_many_receipts'), [[flowBtn(ctx.lang, 'manual', n.nonce, 'man')]]);
-  return q.status === 'unsupported' ? receiptRetry(ctx, n, 'file_unsupported', 'another') : receiptRetry(ctx, n, 'processing_unavailable', 'try_again');
+  return receiptPromptFor(ctx, n, q.status === 'unsupported' ? 'file_unsupported' : 'processing_unavailable');
 }
 
-/** Moves the flow to the step a finished receipt leads to and returns that step's message. */
-async function applyOutcome(ctx: Ctx, f: Flow, outcome: ReceiptOutcome, fields: { provider?: Provider; reference?: string; amountMinor?: number; payerSuffix?: string; conflict?: boolean } | null): Promise<BotReply> {
-  const db = ctx.env.DB;
-  // AUD-10: a partial read keeps what was found and asks only for the missing reference or amount; the details screen
-  // follows. Conflicting readings still go to "another receipt or manual entry".
-  if (outcome === 'unreadable' && fields && !fields.conflict && (fields.reference || fields.amountMinor)) {
-    const n = await saveFlow(db, ctx.who.id, {
-      ...f,
-      step: fields.reference ? 'claim_edit_amount' : 'claim_edit_reference',
-      provider: fields.provider ?? f.provider,
-      reference: fields.reference ?? null,
-      amount_minor: fields.amountMinor ?? null,
-      payer_hint: fields.payerSuffix ?? null,
-      origin: 'receipt',
-    });
-    return fields.reference ? amountPrompt(ctx, n, 'enter_amount') : referencePrompt(ctx, n);
-  }
-  if (outcome === 'found' && fields) {
-    // The provider printed on the receipt wins over the tapped one (a mis-tap would otherwise never match).
-    const n = await saveFlow(db, ctx.who.id, {
-      ...f,
-      step: 'claim_confirm',
-      provider: fields.provider ?? f.provider,
-      reference: fields.reference!,
-      amount_minor: fields.amountMinor!,
-      payer_hint: fields.payerSuffix ?? null,
-      origin: 'receipt',
-    });
-    return confirmView(ctx, n);
-  }
-  const n = await saveFlow(db, ctx.who.id, { ...f, step: 'claim_receipt', reference: null, amount_minor: null, payer_hint: null });
-  if (outcome === 'unsupported') return receiptRetry(ctx, n, 'file_unsupported', 'another');
-  if (outcome === 'unavailable') return receiptRetry(ctx, n, 'processing_unavailable', 'try_again');
-  return receiptRetry(ctx, n, 'receipt_unreadable', 'another');
-}
-
-/** Called by the receipts module when a job finishes: queues the next-step message (rendered at delivery). */
+/**
+ * Called by the receipts module when a job finishes. A usable reference creates the claim here, so it never depends on
+ * a Telegram message being delivered; the customer's next message is queued and rendered at delivery in their language.
+ */
 export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
   const f = await getFlow(env.DB, tgId);
   if (!f || f.job_id !== jobId || f.step !== 'claim_processing') return; // cancelled, expired or superseded: stay silent
+  const r = await jobResult(env.DB, jobId);
+  if (!r) return;
+  const next = afterReceipt(r);
+  if (next.kind === 'submit') {
+    const v = await submitFromFlow(env, tgId, f, next.reference, true);
+    await outboxStmt(env.DB, 'customer', `claim:${jobId}`, { chatId: tgId, view: v }).run();
+    return;
+  }
   await queueFlowNotice(env.DB, tgId, jobId).run();
 }
 
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
 export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
-  if (p.view === 'claim_rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(ctx.lang, 'receipt_again', 'receipt')], supportRow(ctx)]);
+  if (p.view === 'claim_rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  if (p.view === 'invite_unavailable') {
+    // Read-only re-check (the outbox already gave up; no further link attempt): stay silent if a link was shown or used meanwhile.
+    const waiting = await env.DB.prepare(
+      `SELECT 1 FROM entitlements t JOIN participants p ON p.id = t.participant_id
+       WHERE p.telegram_user_id = ? AND t.status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM joins j WHERE j.entitlement_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM invites i WHERE i.entitlement_id = t.id AND i.notified_at IS NOT NULL)`,
+    ).bind(chatId).first();
+    return waiting ? inviteView(ctx, { kind: 'unavailable' }) : null;
+  }
+  if (isSubmitView(p.view)) return submitView(ctx, p.view);
   if (!p.jobId) return null;
   const f = await getFlow(env.DB, chatId);
   if (!f || f.job_id !== p.jobId || f.step !== 'claim_processing') return null;
-  const job = await env.DB.prepare('SELECT status, result, error FROM receipt_jobs WHERE id = ?').bind(p.jobId).first<{ status: string; result: string | null; error: string | null }>();
-  if (!job || !['done', 'failed'].includes(job.status)) return null;
-  const r = (job.status === 'done' ? { ok: true, fields: JSON.parse(job.result ?? '{}') } : { ok: false, error: job.error ?? 'internal' }) as ReceiptResult;
-  return applyOutcome(ctx, f, outcomeOf(r), r.ok ? r.fields : null);
+  const r = await jobResult(env.DB, p.jobId);
+  if (!r) return null;
+  const next = afterReceipt(r);
+  return next.kind === 'submit' ? submitView(ctx, await submitFromFlow(env, chatId, f, next.reference, true)) : receiptPromptFor(ctx, f, next.key);
 }
 
 /** Sends one reply; the caller decides whether a failure matters. */

@@ -15,7 +15,6 @@ import {
   ledgerAt,
   LEDGER_RECOVERY_S,
   QA_RECEIVING_ACCOUNTS,
-  QA_SUFFIX,
   QA_TEMPLATES,
   qaReference,
   review,
@@ -206,7 +205,6 @@ export async function runScenario(manifest: QaManifest, run: QaRun, o: ScenarioO
   const claim = () => q<{ id: string; status: string; review_reason: string | null }>('SELECT id, status, review_reason FROM payment_claims ORDER BY created_at DESC LIMIT 1');
   const c0 = claim();
   Object.assign(report.claim, { submitted: !!c0, id: c0?.id, status: c0?.status, reviewReason: c0?.review_reason });
-  if (!c0 && report.claim.botOutcome.startsWith('details shown')) report.claim.botOutcome = `refused at confirmation (no claim): "${lastReply(U).split('\n')[0]}"`;
   log(`  customer: ${report.claim.botOutcome}${report.layers.customerCorrection.length ? `; ${report.layers.customerCorrection.join(', ')}` : ''}${c0 ? `; claim ${c0.status}` : ''}`);
 
   // ---- Checkpoints: scheduled events, ledger recovery, then the configured expiry ----
@@ -238,84 +236,39 @@ export async function runScenario(manifest: QaManifest, run: QaRun, o: ScenarioO
   }
   return finish();
 
-  async function customerResponds(ref: string | null, d: Declared) {
+  /**
+   * MC-INTEGRATION-007B final flow (EN-17..EN-24): no confirmation or edit screens and no amount or payer questions.
+   * A usable read creates the claim at once; otherwise the customer types only the reference the receipt shows.
+   */
+  async function customerResponds(ref: string | null, _d: Declared) {
     const B = BUTTONS;
-    if (labels().includes(B.confirm[L])) {
-      report.claim.botOutcome = 'details shown for confirmation';
-      if (ex.reference !== d.reference && d.reference) {
-        await tap(env, U, B.edit[L]);
-        await tap(env, U, B.field_reference[L]);
-        await say(d.reference);
-        report.layers.customerCorrection.push('reference corrected');
-      }
-      if (ex.amountMinor !== doc.amount_minor) {
-        await tap(env, U, B.edit[L]);
-        await tap(env, U, B.field_amount[L]);
-        await say(birr(doc.amount_minor));
-        report.layers.customerCorrection.push('amount corrected');
-      }
-      await tap(env, U, B.confirm[L]);
-      if (lastReply(U) === t(L, 'enter_payer')) {
-        await say(QA_SUFFIX[doc.payer] ?? '0000');
-        report.layers.customerCorrection.push('payer digits typed');
-      }
+    const reply = lastReply(U);
+    if (reply === t(L, 'claim_received') || q('SELECT 1 FROM payment_claims')) {
+      report.claim.botOutcome = 'claim created from the receipt read (no confirmation step)';
       return;
     }
-    // MC-INTEGRATION-007A (MC-REC-012): a partial read keeps the amount and asks only for the missing reference; the
-    // details screen follows. The customer types what their receipt shows, as on the manual path.
-    if ([t(L, 'enter_reference_cbe'), t(L, 'enter_reference_telebirr')].includes(lastReply(U))) {
-      report.claim.botOutcome = 'partial read: only the reference asked for';
-      if (!ref) {
-        if (labels().includes(B.cancel[L])) await tap(env, U, B.cancel[L]);
-        report.claim.botOutcome += '; the receipt shows no reference, so the customer cannot enter one (no claim)';
-        report.layers.customerCorrection.push('no reference on the receipt');
-        return;
-      }
-      await say(ref);
-      if (lastReply(U) === t(L, 'invalid_reference')) {
-        report.layers.customerCorrection.push(`printed reference rejected by production normalization; QA encoding typed`);
-        await tap(env, U, B.try_again[L]);
-        await say(qaReference(ref)!);
-      }
-      report.layers.customerCorrection.push('reference typed (partial read)');
-      if (ex.amountMinor !== doc.amount_minor) {
-        await tap(env, U, B.edit[L]);
-        await tap(env, U, B.field_amount[L]);
-        await say(birr(doc.amount_minor));
-        report.layers.customerCorrection.push('amount corrected');
-      }
-      await tap(env, U, B.confirm[L]);
-      if (lastReply(U) === t(L, 'enter_payer')) {
-        await say(QA_SUFFIX[doc.payer] ?? '0000');
-        report.layers.customerCorrection.push('payer digits typed');
-      }
-      if (!labels().length || !lastReply(U).startsWith(t(L, 'claim_received', { claim_amount: '', masked_reference: '' }).slice(0, 20))) report.claim.botOutcome += `; after confirm: "${lastReply(U).split('\n')[0]}"`;
+    if (reply === t(L, 'reference_unreadable')) report.claim.botOutcome = 'reference not read with certainty: only the reference asked for';
+    else if (labels().includes(B.manual[L])) {
+      report.claim.botOutcome = 'receipt not usable: manual entry offered';
+      await tap(env, U, B.manual[L]);
+    } else {
+      report.claim.botOutcome = `no receipt path offered: "${reply.split('\n')[0]}"`;
       return;
     }
-    if (!labels().includes(B.manual[L])) {
-      report.claim.botOutcome = `no receipt path offered: "${lastReply(U).split('\n')[0]}"`;
-      return;
-    }
-    report.claim.botOutcome = 'receipt unreadable: manual entry offered';
     if (!ref) {
-      await tap(env, U, B.manual[L]); // the bot asks for the reference ...
-      if (labels().includes(B.cancel[L])) await tap(env, U, B.cancel[L]); // ... which this receipt does not show
+      if (labels().includes(B.cancel[L])) await tap(env, U, B.cancel[L]);
       report.claim.botOutcome += '; the receipt shows no reference, so the customer cannot enter one (no claim)';
       report.layers.customerCorrection.push('no reference on the receipt');
       return;
     }
-    await tap(env, U, B.manual[L]);
     await say(ref); // as printed: production normalization rejects the hyphens
     if (lastReply(U) === t(L, 'invalid_reference')) {
       report.layers.customerCorrection.push(`printed reference rejected by production normalization; QA encoding typed`);
       await tap(env, U, B.try_again[L]);
       await say(qaReference(ref)!);
     }
-    if (lastReply(U) === t(L, 'enter_payer')) {
-      await say(QA_SUFFIX[doc.payer] ?? '0000');
-      report.layers.customerCorrection.push('payer digits typed');
-    }
-    report.layers.customerCorrection.push('reference typed manually');
+    report.layers.customerCorrection.push('reference typed');
+    if (lastReply(U) !== t(L, 'claim_received')) report.claim.botOutcome += `; after the reference: "${lastReply(U).split('\n')[0]}"`;
   }
 
   async function decide(at: number | 'expiry' | 'replay') {

@@ -116,78 +116,72 @@ function credit(reference: string, p: { amount?: number; account?: string } = {}
     .run(`k-${reference}`, reference, p.amount ?? 300000, p.account ?? '1234', at, at);
 }
 
-describe('WO-144: a partial receipt read keeps what was found and asks only for what is missing', () => {
+describe('WO-144 / final flow: a partial receipt read never asks for an amount; only a missing or unsure reference is asked for', () => {
   const U = '7812000001';
 
-  it('amount and status read, no reference: asks for the reference only, then shows the details with the read amount', async () => {
+  it('amount and status read, no reference: EN-20 asks for the reference only; the read values stay as evidence', async () => {
     await atReceiptStep(U);
     await sendFile(U);
     await readerSays({ amountMinor: 300000, status: 'completed', payerSuffix: '4821' });
-    expect(lastReply(U)).toBe(t('en', 'enter_reference_cbe'));
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
+    expect(labels(U)).toEqual(['Send Another Receipt', 'Cancel']);
     await say(U, 'FT26PART001A');
-    expect(lastReply(U)).toMatch(/^Please check the details we found:[\s\S]*FT26PART001A[\s\S]*3,000 ETB/);
-    expect(labels(U)).toEqual(['Confirm', 'Edit Details', 'Send Another Receipt']);
-    await tap(env, U, 'Confirm'); // payer digits were read: no question
-    expect(claimRow()).toEqual({ amount_minor: 300000, entry_method: 'receipt_partial', receipt_amount_minor: 300000, declared_amount_minor: 300000, receipt_reference: null, receipt_receiver_suffix: null, receipt_status: 'completed', edited_fields: null, status: 'pending' });
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(claimRow()).toEqual({ amount_minor: 300000, entry_method: 'receipt_partial', receipt_amount_minor: 300000, declared_amount_minor: null, receipt_reference: null, receipt_receiver_suffix: null, receipt_status: 'completed', edited_fields: null, status: 'pending' });
   });
 
-  it('reference read, no amount: asks for the amount only; nothing is filled in from the fee', async () => {
+  it('reference read, no amount: claimed at once for the fee; no amount is asked for or filled in as evidence', async () => {
     await atReceiptStep(U);
     await sendFile(U);
     await readerSays({ provider: 'cbe', reference: 'FT26PART002B' });
-    expect(q('SELECT step, amount_minor FROM bot_flows')).toEqual({ step: 'claim_edit_amount', amount_minor: null });
-    expect(lastReply(U)).toBe(t('en', 'enter_amount', { fee: '3,000' }));
-    await say(U, '3000');
-    await tap(env, U, 'Confirm');
-    await say(U, '4821');
-    expect(claimRow()).toMatchObject({ entry_method: 'receipt_partial', receipt_amount_minor: null, declared_amount_minor: 300000, receipt_reference: 'FT26PART002B' });
+    expect(q('SELECT count(*) n FROM bot_flows')).toEqual({ n: 0 });
+    expect(lastReply(U)).toBe(t('en', 'claim_received'));
+    expect(claimRow()).toMatchObject({ amount_minor: 300000, entry_method: 'receipt', receipt_amount_minor: null, declared_amount_minor: null, receipt_reference: 'FT26PART002B' });
   });
 
-  it('conflicting readings still go to "another receipt or manual entry"; manual entry keeps the receipt\'s read values attached', async () => {
+  it('conflicting readings ask for the reference only; the typed reference is the claim, the read values stay attached', async () => {
     await atReceiptStep(U);
     await sendFile(U);
     await readerSays({ provider: 'cbe', reference: 'FT26CONF001A', qrReference: 'FT26CONF002B', amountMinor: 290000, receiverSuffix: '9999', conflict: true });
-    expect(lastReply(U)).toBe(t('en', 'receipt_unreadable'));
-    await tap(env, U, 'Enter Reference Manually');
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
+    expect(n('payment_claims')).toBe(0); // neither reading is picked
     await say(U, 'FT26CONF001A');
-    await say(U, '4821');
-    expect(claimRow()).toMatchObject({ entry_method: 'manual', receipt_amount_minor: 290000, declared_amount_minor: null, receipt_receiver_suffix: '9999' });
+    expect(claimRow()).toMatchObject({ entry_method: 'receipt_partial', receipt_amount_minor: 290000, declared_amount_minor: null, receipt_receiver_suffix: '9999' });
+    expect(q('SELECT receipt_flags FROM payment_claims')).toEqual({ receipt_flags: 'conflict' });
   });
 
-  it('status only (nothing to pre-fill): unchanged "could not read" reply', async () => {
+  it('status only (nothing to use): EN-20', async () => {
     await atReceiptStep(U);
     await sendFile(U);
     await readerSays({ status: 'completed' });
-    expect(lastReply(U)).toBe(t('en', 'receipt_unreadable'));
+    expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
   });
 });
 
-describe('WO-143: the claim keeps what the receipt said next to what the customer stated (AUD-01)', () => {
+describe('WO-143: the claim keeps what the receipt said; the reviewer is warned (AUD-01)', () => {
   const U = '7812000002';
 
-  it('underpayment receipt edited to the fee: the claim records the read 2,900, the declared 3,000 and the edit; the reviewer is warned', async () => {
+  it('underpaid, failed receipt to an unknown account: claimed (EN-24), never approvable on the receipt; the reviewer sees every warning', async () => {
     await atReceiptStep(U);
     await sendFile(U);
-    await readerSays({ provider: 'cbe', reference: 'FT26EVID001A', amountMinor: 290000, payerSuffix: '4821', receiverSuffix: '9999', status: 'failed' });
-    await tap(env, U, 'Confirm');
-    expect(lastReply(U)).toMatch(/2,900 ETB\) is different from your enrollment fee \(3,000 ETB\)/); // unchanged gate
-    await tap(env, U, 'Edit Details');
-    await tap(env, U, lastButtons(U)[1]![0]);
-    await say(U, '3000');
-    await tap(env, U, 'Confirm');
-    expect(claimRow()).toMatchObject({ amount_minor: 300000, entry_method: 'receipt', receipt_amount_minor: 290000, declared_amount_minor: 300000, receipt_receiver_suffix: '9999', receipt_status: 'failed', edited_fields: 'amount' });
+    await readerSays({ provider: 'telebirr', reference: 'FT26EVID001A', amountMinor: 290000, payerSuffix: '4821', receiverSuffix: '9999', status: 'failed' });
+    expect(lastReply(U)).toBe(t('en', 'claim_received')); // the customer is not asked to edit or explain the receipt
+    expect(lastReply(U)).not.toMatch(/2,900/);
+    expect(claimRow()).toMatchObject({ amount_minor: 300000, entry_method: 'receipt', receipt_amount_minor: 290000, declared_amount_minor: null, receipt_receiver_suffix: '9999', receipt_status: 'failed', edited_fields: null });
+    expect(q('SELECT provider, receipt_provider, payer_hint, receipt_payer_suffix FROM payment_claims')).toEqual({ provider: 'cbe', receipt_provider: 'telebirr', payer_hint: null, receipt_payer_suffix: '4821' });
     const id = q<{ id: string }>('SELECT id FROM payment_claims').id;
     await command(env, ADMIN, `/claim ${id}`);
     const seen = lastReply(ADMIN);
     expect(seen).toContain('receipt read: amount 2,900 ETB');
-    expect(seen).toMatch(/RECEIPT AMOUNT DIFFERS[\s\S]*status is FAILED[\s\S]*…9999 is not a configured receiving account[\s\S]*customer changed: amount/);
+    expect(seen).toContain('printed provider telebirr, payer …4821 (not ownership proof)');
+    expect(seen).toMatch(/RECEIPT AMOUNT DIFFERS[\s\S]*status is FAILED[\s\S]*…9999 is not a configured receiving account/);
+    expect(seen).not.toMatch(/customer changed/);
   });
 
   it('manual entry without a receipt: entry "manual", no amounts invented', async () => {
     await atReceiptStep(U);
     await tap(env, U, 'Enter Reference Manually');
     await say(U, 'FT26EVID002B');
-    await say(U, '4821');
     expect(claimRow()).toMatchObject({ entry_method: 'manual', receipt_amount_minor: null, declared_amount_minor: null, receipt_status: null, edited_fields: null });
     await command(env, ADMIN, `/claim ${q<{ id: string }>('SELECT id FROM payment_claims').id}`);
     expect(lastReply(ADMIN)).toContain('Entry: manual; customer amount not stated; no receipt read');
@@ -200,7 +194,6 @@ describe('AUD-02: statement approval records the amount the reviewer saw, never 
     await atReceiptStep(U);
     await tap(env, U, 'Enter Reference Manually');
     await say(U, 'FT26STMT001A');
-    await say(U, '4821');
     return q<{ id: string }>('SELECT id FROM payment_claims').id;
   }
 
@@ -221,7 +214,6 @@ describe('WO-142: claim, receipt evidence and receiving-side evidence stay separ
     await atReceiptStep(U);
     await tap(env, U, 'Enter Reference Manually');
     await say(U, ref);
-    await say(U, '4821');
     return q<{ id: string; status: string; review_reason: string | null }>('SELECT id, status, review_reason FROM payment_claims');
   }
 
@@ -242,7 +234,8 @@ describe('WO-142: claim, receipt evidence and receiving-side evidence stay separ
     const c = await manualClaim('FT26SMS0002B');
     const d = await pairDevice(env);
     await signed(d, { events: [creditEvent({ reference: 'FT26SMS0002B', amountMinor: 300000, payerHint: '4821' })] });
-    expect(q('SELECT status, review_reason FROM payment_claims WHERE id = ?', c.id)).toEqual({ status: 'review', review_reason: 'auto_match_disabled' });
+    // payer_hint is empty (a receipt is not ownership), so a reviewer must also bind the payer.
+    expect(q('SELECT status, review_reason FROM payment_claims WHERE id = ?', c.id)).toEqual({ status: 'review', review_reason: 'payer_not_bound,auto_match_disabled' });
     expect(n('entitlements')).toBe(0);
   });
 
@@ -261,7 +254,6 @@ describe('WO-142: claim, receipt evidence and receiving-side evidence stay separ
     await atReceiptStep(V);
     await tap(env, V, 'Enter Reference Manually');
     await say(V, 'FT26SMS0004D');
-    await say(V, '4821');
     const second = q<{ id: string; status: string }>(`SELECT c.id, c.status FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, V);
     expect(second.status).toBe('review');
     expect(await approveWithCredit(env, `admin:${ADMIN}`, second.id, 'statement and payer checked')).toMatch(/^Refused/);

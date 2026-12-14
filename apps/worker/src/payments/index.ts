@@ -21,6 +21,9 @@ interface ClaimRow {
   receipt_receiver_suffix: string | null;
   receipt_status: string | null;
   edited_fields: string | null;
+  receipt_provider?: string | null; // migration 0007
+  receipt_payer_suffix?: string | null;
+  receipt_flags?: string | null;
   price_minor: number;
   enrollment_status: string;
   enrollment_created_at: string;
