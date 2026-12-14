@@ -98,6 +98,27 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-007B (2026-12-14; local, synthetic and fictional; emulator; no physical phone, no live Telegram)
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| 7B-01 | `npm run verify` (secrets, l10n 54 messages / 21 buttons, lint, typecheck, tests, Worker build) | PASS: 337 passed, 2 skipped (opt-in), 0 failed | `docs/evidence/mc-integration-007b/verify-full.txt` |
+| 7B-02 | Kotlin parser tests | PASS 18/18 | `./gradlew :parser:test` |
+| 7B-03 | Isolated smoke on `wrangler dev` (8799, fresh database, migrations 0001–0007) | PASS 31/31 | report §H |
+| 7B-04 | 32-fixture synthetic receipt acceptance | PASS: 14 exact / 9 safe fallback / 4 flagged / 5 rejected as expected; 0 incorrect unflagged (same as 007A) | `docs/evidence/mc-integration-007b/receipt-acceptance-32/` |
+| 7B-05 | 19 eligible fictional fixtures, EN and AM | PASS 19/19 and 19/19 (provider and reference unsupported by design; amount read) | `docs/evidence/mc-integration-007b/fictional-19/` |
+| 7B-06 | Final EN/AM conversation: no confirm/edit, no amount/payer questions, one test notice at /start | PASS (automated) | `telegram-native`, `telegram-first`, `telegram-bot`, `sms-first-007a` tests |
+| 7B-07 | Commission: 500 ETB per verified Influencer 1 payment; 1/10/100/1,000 payments; mixed 100/50/100 = 780,000 / 50,000 / 730,000 ETB; dashboard = email; no duplicate earning | PASS (automated) | `tests/e2e/commission.test.ts` |
+| 7B-08 | Wrong-recipient credit refused on `/approve` | PASS (automated) | `financial-integrity.test.ts` |
+| 7B-09 | Cross-channel corroboration: same facts give one credit and two observations, no alert; different facts give an alert | PASS (automated) | `device-reconciliation.test.ts` |
+| 7B-10 | QA APK 0.3.0 `adb install -r` over 0.2.0 keeps pairing and key | PASS (emulator) | signed heartbeat accepted; `android-qa-0.3.0-after-upgrade.png` |
+| 7B-11 | Ordinary SMS counted (seen 1, ignored 1), no event, no credit | PASS (emulator) | report §D |
+| 7B-12 | Synthetic bank SMS end to end on the emulator with 007B | NOT RUN (would write into the founder's phone database) | covered by 7B-03 and e2e |
+| 7B-13 | Notification channel on a device | NOT RUN (needs notification access on a device) | founder F-15 |
+| 7B-14 | Founder checklist F-01..F-18 (unified env, both Telegram test accounts, physical phone) | NOT RUN (founder) | `docs/runbooks/founder-acceptance-007b.md` |
+| 7B-15 | Genuine receipts, SMS and notification formats | BLOCKED (no genuine evidence) | — |
+| 7B-16 | Production APK | Built, **unsigned, not installable** | report §I |
+
 ## MC-INTEGRATION-007A (2026-12-14; local, synthetic and fictional; no physical phone used)
 
 | ID | Check | Result | Classification | Evidence |

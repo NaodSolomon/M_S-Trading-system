@@ -1,0 +1,2069 @@
+[
+  {
+    "fixture": "0c19a427",
+    "actual": "DUPLICATE",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): TJ99P9RS\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********kzhr</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_4d52uwscdpkq. Entitlement t_duh32uay94ad; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_4d52uwscdpkq need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ይቅርታ፣ ያንን መረዳት አልቻልኩም። እባክዎ ከታች ያሉትን አዝራሮች ይጠቀሙ።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "የማህበረሰብ መዳረሻ",
+          "ድጋፍ ያግኙ",
+          "ቋንቋ ይቀይሩ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "139a2376",
+    "actual": "NEED_INFORMATION",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): FRNCT4XK\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********gcpk</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የአሁኑ ደረጃ ተሰርዟል። ዝግጁ ሲሆኑ መቀጠል ይችላሉ።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ዋና ማውጫ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "373ea615",
+    "actual": "WRONG_AMOUNT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): GNCZKG2S\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********743q</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_t3i7bd3erne3."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_t3i7bd3erne3 need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "4878987b",
+    "actual": "ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): QGX9XTGX\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********u2nk</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_t2uudxxj25nc. Entitlement t_rammfv2232yv; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_t2uudxxj25nc need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "584d7bef",
+    "actual": "REFERENCE_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): WESR7R9Q\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********bxax</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_pzkk7gpwe54i."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "5b5ed519",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 863PHF5T\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********p9ng</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_8wi9nhs5ezeb."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "688bd5e2",
+    "actual": "OVERPAYMENT_REVIEW",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): FP37NJN3\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********ux58</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_76paystzjr5m need review: amount_mismatch. Use /claim <id>."
+      }
+    ]
+  },
+  {
+    "fixture": "7be36965",
+    "actual": "WRONG_AMOUNT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 83NC4ZHW\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********57ix</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_mb4scptktw4m."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_mb4scptktw4m need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "864cdb63",
+    "actual": "ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 78NZBSFJ\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********hwt3</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_wqkapuik6xuv. Entitlement t_fvv899eyqs5y; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_wqkapuik6xuv need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "874bd14e",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): SDXP97JK\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********as7e</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_hx7ffa4s56pr."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "93503218",
+    "actual": "FAILED",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): NPHSKZ4V\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********xznn</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_t2wwdasmbmbi."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "a2c1556b",
+    "actual": "AMOUNT_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): B9S9RPE8\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********rmhe</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_3da3pmrwyx3v."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_3da3pmrwyx3v need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ada2f70b",
+    "actual": "PENDING_THEN_ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 9NN69BYE\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********gdcs</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_i8ezrf9h2vuy. Entitlement t_eq3j5hbhr95h; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_i8ezrf9h2vuy need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ce2382db",
+    "actual": "PENDING_THEN_ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): AY8MZHTK\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********r2zd</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_vyyk9z3tmp6y need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_vyyk9z3tmp6y. Entitlement t_ma89hfqiaiis; invite queued."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "d9d9bb0a",
+    "actual": "ACCEPT_ONCE",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): FM6HEVZ5\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********ibcs</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_dd6e5sux7vie. Entitlement t_3pv26hupthv6; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_dd6e5sux7vie need review: payer_not_bound,auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>M_S Trading Masterclass</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>15/12/2026 09:00</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።",
+        "buttons": [
+          "ማስተርክላሱን ይቀላቀሉ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "e3ef244d",
+    "actual": "AMOUNT_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): J9FHP8E5\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********aqn4</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_yucgcybw4wm7."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_yucgcybw4wm7 need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "e4c49f2e",
+    "actual": "UNTRUSTED_EVENT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): X6TDEHWT\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nየምዝገባ ክፍያዎ <b>3,000 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********gc43</code>\n\nየምዝገባ ክፍያ፦ <b>3,000 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_vp7if75dhv4q."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ead5cbd9",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): USYSB7S7\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********i3km</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_qbbb8nnv7z7c."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "f47827b5",
+    "actual": "WRONG_RECEIVER",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): XP97PAMF\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>Trading Masterclass</b> (የትሬዲንግ ማስተርክላስ)\n\nስለ ማስተርክላሳችን ከየት ሰሙ?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የምዝገባ ክፍያዎ <b>3,300 ብር (ETB)</b> ነው።",
+        "buttons": [
+          "አሁን ይመዝገቡ",
+          "ስለ ማስተርክላሱ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>**********bbzh</code>\n\nየምዝገባ ክፍያ፦ <b>3,300 ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።",
+        "buttons": [
+          "የክፍያ መረጃ",
+          "ደረሰኝ ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ቁጥሩን በእጅ ያስገቡ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።",
+        "buttons": [
+          "ሌላ ደረሰኝ ይላኩ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ።",
+        "buttons": [
+          "እንደገና ይሞክሩ",
+          "ድጋፍ ያግኙ",
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ።",
+        "buttons": [
+          "ሰርዝ"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።",
+        "buttons": [
+          "ሁኔታውን ያረጋግጡ",
+          "ድጋፍ ያግኙ"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_mdamjit3t7ek."
+      },
+      {
+        "to": "customer",
+        "text": "የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።",
+        "buttons": [
+          "ደረሰኝ እንደገና ያስገቡ",
+          "ድጋፍ ያግኙ"
+        ]
+      }
+    ]
+  }
+]

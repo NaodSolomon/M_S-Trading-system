@@ -210,3 +210,16 @@ The 005B package supersedes D24's website role and file handling.
 | D-56 | The QA app build accepts SYNTHETIC-prefixed texts from any sender and carries the provisional genuine templates; every QA event is flagged synthetic, and the production build keeps an empty template list | DEVELOPER |
 | D-57 | Claims store receipt evidence (read amount, recipient digits, status, read reference, edits) alongside the order price, as long as the claim exists | DEVELOPER, retention **PROVISIONAL (owner, MC-AUDIT-001 decision 1)** |
 
+## Decisions (MC-INTEGRATION-007B, 2026-12-14)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-58 | Customer conversation = founder final EN-01..EN-55 (EN master, AM wording). Only the reference is ever entered manually; no confirm or edit screens, no amount or payer questions | CONFIRMED (owner, 007B package) |
+| D-59 | The TEST BOT notice (EN-55) shows once at /start, in the live-test environment only; production shows no test wording | CONFIRMED (owner, 007B package) |
+| D-60 | Affiliate commission: 500 ETB fixed per verified Influencer 1 payment, earned at allocation, put on hold (never deleted) by refund or reversal; no automatic payout; Influencer 2 has no rule | CONFIRMED (owner, 007B package); payout and refund policy **OPEN (owner)** |
+| D-61 | A reference the reader is not certain of (re-reads disagree, letters O/I/L, conflicting sources) is asked for, never used silently | DEVELOPER (safe default from the package rule) |
+| D-62 | No allocation path may use a credit recorded on a non-configured receiving account | DEVELOPER (from WO-163) |
+| D-63 | The same reference with identical facts from another event or channel corroborates the first credit; any difference keeps the first and alerts | DEVELOPER |
+| D-64 | The notification listener exists in the QA build only; production gets one only after genuine notification formats are approved | DEVELOPER (from the package rule) |
+| D-65 | Unified integration = a new isolated Worker and database (8798, `state-unified`); existing databases are never merged | DEVELOPER (from the package rule) |
+

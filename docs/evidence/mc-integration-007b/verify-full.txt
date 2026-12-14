@@ -1,0 +1,121 @@
+
+> verify
+> npm run secrets:check && npm run l10n:check && npm run lint && npm run typecheck && npm test && npm run build
+
+
+> secrets:check
+> node scripts/check-secrets.mjs
+
+secrets:check OK (618 files scanned)
+
+> l10n:check
+> node scripts/l10n-catalog.mjs --check
+
+54 messages, 21 buttons checked.
+
+> lint
+> eslint .
+
+
+> typecheck
+> tsc -p tsconfig.json --noEmit
+
+
+> test
+> vitest run
+
+
+ RUN  v5.1.2 <projects>/Masterclass-enrollment-007b
+
+(node:2476) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:58724) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30792) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:51956) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40096) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:42128) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22000) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:54860) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:49324) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:46800) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:19636) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:26424) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:51416) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:24056) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16844) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:38832) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:26092) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27292) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:58276) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:32680) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31048) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+Estimating resolution as 406
+Estimating resolution as 273
+Estimating resolution as 357
+Estimating resolution as 394
+Estimating resolution as 432
+Estimating resolution as 432
+Estimating resolution as 394
+Estimating resolution as 395
+Estimating resolution as 394
+
+ Test Files  28 passed | 1 skipped (29)
+      Tests  337 passed | 2 skipped (339)
+   Start at  18:49:06
+   Duration  27.95s (tests 85%, import 11%, transform 3%)
+
+
+> build
+> npm run -w apps/worker build
+
+
+> build
+> wrangler deploy --dry-run --outdir dist
+
+
+ ⛅️ wrangler 4.173.1
+────────────────────
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mUSE `cf`, THE CLOUDFLARE CLI[0m
+
+  `cf` 1.0 is now Cloudflare's recommended default CLI.
+  Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+  For Workers, `cf` offers typed configuration and reusable builds.
+  
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+  Each option requires explicit user approval before running or installing `cf` or changing the project.
+  Read the docs at [4mhttps://developers.cloudflare.com/cf/[0m
+  Set WRANGLER_HIDE_BANNER=true to hide the Wrangler banner.
+
+
+Total Upload: 1112.11 KiB / gzip: 232.56 KiB
+Your Worker has access to the following bindings:
+Binding                                                  Resource                  
+env.DB (masterclass-local)                               D1 Database               
+env.ENVIRONMENT ("local")                                Environment Variable      
+env.PAYMENT_FLOW_ENABLED ("false")                       Environment Variable      
+env.AUTO_MATCH_CBE_ENABLED ("false")                     Environment Variable      
+env.AUTO_MATCH_TELEBIRR_ENABLED ("false")                Environment Variable      
+env.TELEGRAM_MODE ("disabled")                           Environment Variable      
+
+--dry-run: exiting now.
+VERIFY EXIT 0
