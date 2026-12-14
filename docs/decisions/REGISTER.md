@@ -64,6 +64,16 @@ One list of everything still waiting on the owner or client. **Recommendations a
 | D-43 | Queue wait limits (D-36: 10 min busy / 3 min down) unchanged in 006B; no new customer "keep waiting" choice added | PROVISIONAL (owner to approve limits) | `queue-regression-results.md` |
 | D-44 | R1-R5 payer-ownership options reviewed again; none adopted; automatic genuine matching stays off; manual review stays | BLOCKED on owner (D-16) | `financial-integrity-results.md` |
 
+## MC-INTEGRATION-006C decisions (2026-12-14)
+
+| ID | Decision | Status | Evidence |
+|---|---|---|---|
+| D-45 | The interactive QA harness's reviewer is a deterministic stand-in for the authorized human, used only in the isolated harness; it is not a production policy and does not enable automatic matching | CONFIRMED (developer; contract §2) | `tests/qa/policy.ts`, `docs/runbooks/interactive-receipt-qa.md` |
+| D-46 | Fictional references are typed without hyphens on both the claim and the device-event side, in the harness only; production reference normalization (D02/D03) is unchanged | CONFIRMED (developer; test boundary) | MC-QA-001 |
+| D-47 | Reader: when the first OCR pass misses the reference or amount, one extra single-column pass (PSM 4) runs; the reading with more fields wins | CONFIRMED (developer; regression 0 incorrect unflagged) | MC-REC-006 |
+| D-48 | "Principal" counts as a principal-amount label | CONFIRMED (developer) | MC-REC-009 |
+| D-49 | A claim with no trusted evidence stays pending until the configured expiry (harness: the manifest's eligibility end); a missing ledger record is never treated as proof of non-payment | CONFIRMED (contract §2); production expiry policy still **PROVISIONAL (owner)** | `review()` |
+
 ## Implementation decisions (developer, MC-OVERNIGHT-002)
 | ID | Decision | Rationale |
 |---|---|---|

@@ -1,0 +1,33 @@
+R01-std        EXACT EXTRACTION                   2415 ms  {"provider":"cbe","reference":"FT26SYN1001A","payerSuffix":"1234","status":"completed","occurredAt":"12 Dec 2026 10:15","amountMinor":330000}
+R01-dense      SAFE FALLBACK                      2057 ms  {"provider":"cbe","reference":"FT26SYN1001A","status":"completed","occurredAt":"12 Dec 2026 10:15","amountMinor":330000}
+R02-std        EXACT EXTRACTION                   2031 ms  {"provider":"telebirr","reference":"TBSYN1002","payerSuffix":"5678","status":"completed","occurredAt":"12 Dec 2026 11:20","amountMinor":300000}
+R02-dense      EXACT EXTRACTION                   1708 ms  {"provider":"telebirr","reference":"TBSYN1002","payerSuffix":"5678","status":"completed","occurredAt":"12 Dec 2026 11:20","amountMinor":300000}
+R03            EXACT EXTRACTION                    805 ms  {"provider":"cbe","reference":"FT26SYN1003B","payerSuffix":"1234","status":"completed","amountMinor":300000}
+R04            EXACT EXTRACTION                   2680 ms  {"provider":"telebirr","reference":"TBSYN1004","payerSuffix":"5678","status":"completed","amountMinor":330000}
+R05            EXACT EXTRACTION                   1091 ms  {"provider":"cbe","reference":"FT26SYN1005A","payerSuffix":"1234","status":"completed","amountMinor":290000}
+R06            EXACT EXTRACTION                   1624 ms  {"provider":"telebirr","reference":"TBSYN1006","payerSuffix":"5678","status":"completed","amountMinor":350000}
+R07            EXACT EXTRACTION                   1044 ms  {"provider":"cbe","reference":"FT26SYN1007A","status":"failed","amountMinor":300000}
+R08            EXACT EXTRACTION                    947 ms  {"provider":"telebirr","reference":"TBSYN1008","status":"pending","amountMinor":330000}
+R09            SAFE FALLBACK                      3001 ms  {"provider":"cbe","status":"completed","amountMinor":300000}
+R10            FLAGGED FOR CUSTOMER CORRECTION     982 ms  {"provider":"telebirr","reference":"TBSYNOO1010","status":"completed","amountMinor":300000,"uncertain":true}
+R11            EXACT EXTRACTION                   2064 ms  {"provider":"cbe","reference":"FT26SYN1001A","payerSuffix":"1234","status":"completed","occurredAt":"12 Dec 2026 10:15","amountMinor":330000}
+R12-rot        SAFE FALLBACK                      3774 ms  {"provider":"telebirr","status":"completed","occurredAt":"12 Dec 2026 11:20"}
+R12-crop       SAFE FALLBACK                      1964 ms  {"provider":"telebirr","status":"completed"}
+R13-24mp       SAFE FALLBACK                      3398 ms  {"error":"unreadable"}
+R13-26mp       REJECTED AS EXPECTED                625 ms  {"error":"too_large"}
+R13-3pages     SAFE FALLBACK                       757 ms  {"error":"unreadable"}
+R13-11pages    REJECTED AS EXPECTED                  4 ms  {"error":"unsupported"}
+R14-text       REJECTED AS EXPECTED                  1 ms  {"error":"unsupported"}
+R14-corrupt    REJECTED AS EXPECTED                  6 ms  {"error":"malformed"}
+R14-encrypted  REJECTED AS EXPECTED                  4 ms  {"error":"encrypted"}
+R15            EXACT EXTRACTION                   1518 ms  {"provider":"cbe","reference":"FT26SYN1001A","payerSuffix":"1234","status":"completed","occurredAt":"12 Dec 2026 10:15","qrReference":"FT26SYN1001A","amountMinor":330000}
+R16            FLAGGED FOR CUSTOMER CORRECTION    1171 ms  {"provider":"cbe","reference":"FT26SYN1001A","payerSuffix":"1234","status":"completed","occurredAt":"12 Dec 2026 10:15","qrReference":"FT26SYN1016Z","amountMinor":330000,"conflict":true}
+R17            SAFE FALLBACK                      3604 ms  {"error":"unreadable"}
+P-page2        EXACT EXTRACTION                    340 ms  {"provider":"cbe","reference":"FT26SYN2002P","status":"completed","amountMinor":300000}
+P-page4        SAFE FALLBACK                       335 ms  {"error":"unreadable"}
+P-tworefs      FLAGGED FOR CUSTOMER CORRECTION     355 ms  {"provider":"cbe","reference":"FT26SYN3001A","status":"completed","amountMinor":300000,"conflict":true}
+P-twoamounts   SAFE FALLBACK                       345 ms  {"provider":"cbe","reference":"FT26SYN3003C"}
+Q-I1L          EXACT EXTRACTION                    844 ms  {"provider":"cbe","reference":"FT26SYN1IL1A","status":"completed","qrReference":"FT26SYN1IL1A","amountMinor":300000}
+Q-provider     FLAGGED FOR CUSTOMER CORRECTION     710 ms  {"provider":"cbe","reference":"FT26SYN4001Q","status":"completed","amountMinor":300000,"conflict":true}
+Q-unsupported  EXACT EXTRACTION                    933 ms  {"provider":"cbe","reference":"FT26SYN4002Q","status":"completed","amountMinor":300000}
+{"EXACT EXTRACTION":14,"SAFE FALLBACK":9,"FLAGGED FOR CUSTOMER CORRECTION":4,"REJECTED AS EXPECTED":5}

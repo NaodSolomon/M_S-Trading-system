@@ -1,0 +1,530 @@
+{
+  "generated": "2026-12-14T09:02:14.633Z",
+  "engine": "tesseract.js eng model + pdf.js text layer + jsQR (production isolated reader)",
+  "counts": {
+    "EXACT EXTRACTION": 14,
+    "SAFE FALLBACK": 9,
+    "FLAGGED FOR CUSTOMER CORRECTION": 4,
+    "REJECTED AS EXPECTED": 5
+  },
+  "results": [
+    {
+      "case_id": "R01-std",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 10:15",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "amountMinor": 330000,
+        "status": "completed",
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 2415,
+      "reader_ms": 1902
+    },
+    {
+      "case_id": "R01-dense",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 10:15",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "amountMinor": 330000,
+        "status": "completed",
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 2057,
+      "reader_ms": 2055
+    },
+    {
+      "case_id": "R02-std",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYN1002",
+        "payerSuffix": "5678",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 11:20",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1002",
+        "amountMinor": 300000,
+        "status": "completed",
+        "payerSuffix": "5678"
+      },
+      "wall_ms": 2031,
+      "reader_ms": 2030
+    },
+    {
+      "case_id": "R02-dense",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYN1002",
+        "payerSuffix": "5678",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 11:20",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1002",
+        "amountMinor": 300000,
+        "status": "completed",
+        "payerSuffix": "5678"
+      },
+      "wall_ms": 1708,
+      "reader_ms": 1706
+    },
+    {
+      "case_id": "R03",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1003B",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1003B",
+        "amountMinor": 300000,
+        "status": "completed",
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 805,
+      "reader_ms": 804
+    },
+    {
+      "case_id": "R04",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYN1004",
+        "payerSuffix": "5678",
+        "status": "completed",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1004",
+        "amountMinor": 330000,
+        "status": "completed",
+        "payerSuffix": "5678"
+      },
+      "wall_ms": 2680,
+      "reader_ms": 2678
+    },
+    {
+      "case_id": "R05",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1005A",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "amountMinor": 290000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1005A",
+        "amountMinor": 290000,
+        "status": "completed",
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 1091,
+      "reader_ms": 1090
+    },
+    {
+      "case_id": "R06",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYN1006",
+        "payerSuffix": "5678",
+        "status": "completed",
+        "amountMinor": 350000
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1006",
+        "amountMinor": 350000,
+        "status": "completed",
+        "payerSuffix": "5678"
+      },
+      "wall_ms": 1624,
+      "reader_ms": 1623
+    },
+    {
+      "case_id": "R07",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1007A",
+        "status": "failed",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1007A",
+        "amountMinor": 300000,
+        "status": "failed"
+      },
+      "wall_ms": 1044,
+      "reader_ms": 1042
+    },
+    {
+      "case_id": "R08",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYN1008",
+        "status": "pending",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1008",
+        "amountMinor": 330000,
+        "status": "pending"
+      },
+      "wall_ms": 947,
+      "reader_ms": 946
+    },
+    {
+      "case_id": "R09",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "provider": "cbe",
+        "status": "completed",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "amountMinor": 300000,
+        "status": "completed"
+      },
+      "wall_ms": 3001,
+      "reader_ms": 3000
+    },
+    {
+      "case_id": "R10",
+      "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+      "observed": {
+        "provider": "telebirr",
+        "reference": "TBSYNOO1010",
+        "status": "completed",
+        "amountMinor": 300000,
+        "uncertain": true
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN0O1010",
+        "amountMinor": 300000,
+        "status": "completed"
+      },
+      "wall_ms": 982,
+      "reader_ms": 980
+    },
+    {
+      "case_id": "R11",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 10:15",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "amountMinor": 330000,
+        "status": "completed",
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 2064,
+      "reader_ms": 2063
+    },
+    {
+      "case_id": "R12-rot",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "provider": "telebirr",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 11:20"
+      },
+      "expected": {
+        "provider": "telebirr",
+        "reference": "TBSYN1002",
+        "amountMinor": 300000,
+        "status": "completed",
+        "payerSuffix": "5678"
+      },
+      "wall_ms": 3774,
+      "reader_ms": 3773
+    },
+    {
+      "case_id": "R12-crop",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "provider": "telebirr",
+        "status": "completed"
+      },
+      "expected": {
+        "provider": "telebirr",
+        "status": "completed"
+      },
+      "wall_ms": 1964,
+      "reader_ms": 1963
+    },
+    {
+      "case_id": "R13-24mp",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "error": "unreadable"
+      },
+      "expected": {},
+      "wall_ms": 3398,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R13-26mp",
+      "classification": "REJECTED AS EXPECTED",
+      "observed": {
+        "error": "too_large"
+      },
+      "expected": {},
+      "wall_ms": 625,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R13-3pages",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "error": "unreadable"
+      },
+      "expected": {},
+      "wall_ms": 757,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R13-11pages",
+      "classification": "REJECTED AS EXPECTED",
+      "observed": {
+        "error": "unsupported"
+      },
+      "expected": {},
+      "wall_ms": 4,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R14-text",
+      "classification": "REJECTED AS EXPECTED",
+      "observed": {
+        "error": "unsupported"
+      },
+      "expected": {},
+      "wall_ms": 1,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R14-corrupt",
+      "classification": "REJECTED AS EXPECTED",
+      "observed": {
+        "error": "malformed"
+      },
+      "expected": {},
+      "wall_ms": 6,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R14-encrypted",
+      "classification": "REJECTED AS EXPECTED",
+      "observed": {
+        "error": "encrypted"
+      },
+      "expected": {},
+      "wall_ms": 4,
+      "reader_ms": null
+    },
+    {
+      "case_id": "R15",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 10:15",
+        "qrReference": "FT26SYN1001A",
+        "amountMinor": 330000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "qrReference": "FT26SYN1001A",
+        "amountMinor": 330000,
+        "payerSuffix": "1234"
+      },
+      "wall_ms": 1518,
+      "reader_ms": 1518
+    },
+    {
+      "case_id": "R16",
+      "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1001A",
+        "payerSuffix": "1234",
+        "status": "completed",
+        "occurredAt": "12 Dec 2026 10:15",
+        "qrReference": "FT26SYN1016Z",
+        "amountMinor": 330000,
+        "conflict": true
+      },
+      "expected": {
+        "provider": "cbe",
+        "qrReference": "FT26SYN1016Z"
+      },
+      "wall_ms": 1171,
+      "reader_ms": 1170
+    },
+    {
+      "case_id": "R17",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "error": "unreadable"
+      },
+      "expected": {},
+      "wall_ms": 3604,
+      "reader_ms": null
+    },
+    {
+      "case_id": "P-page2",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN2002P",
+        "status": "completed",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN2002P",
+        "amountMinor": 300000
+      },
+      "wall_ms": 340,
+      "reader_ms": 339
+    },
+    {
+      "case_id": "P-page4",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "error": "unreadable"
+      },
+      "expected": {},
+      "wall_ms": 335,
+      "reader_ms": null
+    },
+    {
+      "case_id": "P-tworefs",
+      "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN3001A",
+        "status": "completed",
+        "amountMinor": 300000,
+        "conflict": true
+      },
+      "expected": {
+        "provider": "cbe",
+        "amountMinor": 300000
+      },
+      "wall_ms": 355,
+      "reader_ms": 353
+    },
+    {
+      "case_id": "P-twoamounts",
+      "classification": "SAFE FALLBACK",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN3003C"
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN3003C"
+      },
+      "wall_ms": 345,
+      "reader_ms": 343
+    },
+    {
+      "case_id": "Q-I1L",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN1IL1A",
+        "status": "completed",
+        "qrReference": "FT26SYN1IL1A",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN1IL1A",
+        "qrReference": "FT26SYN1IL1A"
+      },
+      "wall_ms": 844,
+      "reader_ms": 843
+    },
+    {
+      "case_id": "Q-provider",
+      "classification": "FLAGGED FOR CUSTOMER CORRECTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN4001Q",
+        "status": "completed",
+        "amountMinor": 300000,
+        "conflict": true
+      },
+      "expected": {
+        "provider": "cbe"
+      },
+      "wall_ms": 710,
+      "reader_ms": 708
+    },
+    {
+      "case_id": "Q-unsupported",
+      "classification": "EXACT EXTRACTION",
+      "observed": {
+        "provider": "cbe",
+        "reference": "FT26SYN4002Q",
+        "status": "completed",
+        "amountMinor": 300000
+      },
+      "expected": {
+        "provider": "cbe",
+        "reference": "FT26SYN4002Q",
+        "amountMinor": 300000
+      },
+      "wall_ms": 933,
+      "reader_ms": 932
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+Dataset .\private-qa\ms-trading-v3
+  PASS  manifest has 20 entries  [20]
+  PASS  run ids and file names are unique
+  PASS  inputs/: 19 files (12 PNG, 7 PDF)  [19]
+  PASS  hold/: 1 PNG  [db0b5c3d-64fa-4193-978b-ca2a7c698baa.png]
+  PASS  no file outside the manifest
+  PASS  held file is not also an input
+  PASS  all 20 SHA-256 hashes match the manifest (recomputed)  [20/20]
+  PASS  all 20 hashes are distinct  [20]
+  PASS  file contents match their extension (magic bytes)  [20/20]
+  PASS  opaque ids are unique
+  PASS  audit CSV agrees with recomputed hashes
+  PASS  audit CSV marks exactly the held file HOLD
+  PASS  QA reference encoding is valid and collision-free  [21 references]
+  19 eligible inputs, 1 held (excluded). Integrity: OK

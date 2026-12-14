@@ -1,0 +1,2310 @@
+[
+  {
+    "fixture": "0c19a427",
+    "actual": "DUPLICATE",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 52A9ZBD6\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********afrx</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C29S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_xfqa35jks464. Entitlement t_p8drkj3iqinj; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_xfqa35jks464 need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Sorry, I did not understand that. Please use the buttons below.",
+        "buttons": [
+          "Check Status",
+          "Community Access",
+          "Contact Support",
+          "Change Language"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "139a2376",
+    "actual": "NEED_INFORMATION",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): A7XTDH74\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********4wyf</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "The current step has been cancelled. You can continue whenever you are ready.",
+        "buttons": [
+          "Check Status",
+          "Main Menu"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "373ea615",
+    "actual": "WRONG_AMOUNT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 6U79TGQV\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********t8bg</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C20S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_txyxg5hg5msv."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_txyxg5hg5msv need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "4878987b",
+    "actual": "ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 2Z54UGV3\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********c8fb</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C01S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_fnvvgbswez8a. Entitlement t_graws8tdhrr2; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_fnvvgbswez8a need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "584d7bef",
+    "actual": "REFERENCE_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): JNVAA33H\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********meiv</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***********10SW</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_7bnggzepdkp4."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "5b5ed519",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 8ECWZ6DT\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********y3dt</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C02S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_fm3trdfcsncm."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "688bd5e2",
+    "actual": "OVERPAYMENT_REVIEW",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 9P2552DS\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********cege</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C05A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_th5q9jjqkbhj need review: amount_mismatch. Use /claim <id>."
+      }
+    ]
+  },
+  {
+    "fixture": "7be36965",
+    "actual": "WRONG_AMOUNT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): DS7YBBRZ\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nWe could not recognize that link. How did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********6xgp</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C03S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_8pirda5bmu4i."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_8pirda5bmu4i need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "864cdb63",
+    "actual": "ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): RU4ZXMQG\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********y6z7</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C45S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_q7hcyc628vse. Entitlement t_4cepasf4zz98; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_q7hcyc628vse need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "874bd14e",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): ZKEP3TDJ\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********knry</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C02A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_shhb5mbwigbz."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "93503218",
+    "actual": "FAILED",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): AW7SSYNK\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********fx45</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C14S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_unbpahevmmgj."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "a2c1556b",
+    "actual": "AMOUNT_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): K8WWZRE3\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********wifm</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C04A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_w6fkvpazsm4m."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_w6fkvpazsm4m need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ada2f70b",
+    "actual": "PENDING_THEN_ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 9FJ9SQ89\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********c683</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C32A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_fstfai5mm9vg. Entitlement t_7px6rgn9rpk5; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_fstfai5mm9vg need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ce2382db",
+    "actual": "PENDING_THEN_ACCEPT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): EAMV5XWP\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********sc9u</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C36S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_v2bbxvxikcti need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_v2bbxvxikcti. Entitlement t_dypsj8ize6x9; invite queued."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "d9d9bb0a",
+    "actual": "ACCEPT_ONCE",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 8WRVH99J\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********2vep</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C55A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Approved c_njmwjjjkz7gw. Entitlement t_zvrevcne5wxj; invite queued."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_njmwjjjkz7gw need review: auto_match_disabled. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "Your payment has been verified. Welcome to the <b>M_S Trading Masterclass</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>15/12/2026 09:00</b> (Addis Ababa time).",
+        "buttons": [
+          "Join Masterclass",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "e3ef244d",
+    "actual": "AMOUNT_MISMATCH",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): W6T9HB82\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********fwm2</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C56A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_5jbjf8ecgcin."
+      },
+      {
+        "to": "admin",
+        "text": "Claim(s) c_5jbjf8ecgcin need review: amount_mismatch. Use /claim <id>."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "e4c49f2e",
+    "actual": "UNTRUSTED_EVENT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): QXMDSAFE\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nYour enrollment fee is <b>3,000 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********hpwx</code>\n\nEnrollment fee: <b>3,000 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,000 ETB</b>\n\nTransaction reference: <code>***C08A</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_26y27crcaenq."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "ead5cbd9",
+    "actual": "PENDING_THEN_REJECT",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): GXCRH6GR\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********wrzq</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction reference from your CBE receipt. It begins with <b>FT</b>.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C07S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_y4n9n9bwzr43."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "f47827b5",
+    "actual": "WRONG_RECEIVER",
+    "transcript": [
+      {
+        "to": "admin",
+        "text": "Pairing code (single use, 15 min): 8RCVD3JB\nEnter it in the receiver app on the merchant phone only."
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።",
+        "buttons": [
+          "🇪🇹 አማርኛ",
+          "English"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Welcome to <b>M_S Trading</b>!\n\n<b>Trading Masterclass</b>\n\nHow did you hear about our masterclass?",
+        "buttons": [
+          "Creator Two (SYNTHETIC)",
+          "M_S Trading"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your enrollment fee is <b>3,300 ETB</b>.",
+        "buttons": [
+          "Register Now",
+          "About the Masterclass"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Your registration has been completed.\n\nEnrollment ID: <code>**********k4rn</code>\n\nEnrollment fee: <b>3,300 ETB</b>.\n\nYour enrollment is pending payment verification.",
+        "buttons": [
+          "Payment Information",
+          "Submit Receipt",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Which payment service did you use?",
+        "buttons": [
+          "CBE",
+          "telebirr",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please send a screenshot or PDF of your payment receipt. If you prefer, you can enter your transaction reference manually.\n\nYour receipt will be processed to extract payment information. Please do not send unrelated documents or secret codes.",
+        "buttons": [
+          "Enter Reference Manually",
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Receipt received. We are reading the payment details.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We could not read all the payment details. Please send a clearer receipt or enter the details manually.",
+        "buttons": [
+          "Send Another Receipt",
+          "Enter Reference Manually"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Please check the transaction reference on your receipt and try again.",
+        "buttons": [
+          "Try Again",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the transaction number from your telebirr receipt or payment SMS.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "Enter the last four digits of the account or phone number you paid from.",
+        "buttons": [
+          "Cancel"
+        ]
+      },
+      {
+        "to": "customer",
+        "text": "We have received your payment details.\n\nAmount submitted: <b>3,300 ETB</b>\n\nTransaction reference: <code>***C06S</code>\n\nYour payment is being checked. We will notify you when the review is complete.",
+        "buttons": [
+          "Check Status",
+          "Contact Support"
+        ]
+      },
+      {
+        "to": "admin",
+        "text": "Rejected c_4ezrtwxjfcd4."
+      },
+      {
+        "to": "customer",
+        "text": "We could not verify your payment details. Please check your receipt and submit the correct information, or contact support.",
+        "buttons": [
+          "Submit Receipt Again",
+          "Contact Support"
+        ]
+      }
+    ]
+  }
+]

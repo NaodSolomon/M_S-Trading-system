@@ -1,0 +1,4 @@
+R02-std.png 1720ms {"provider":"telebirr","reference":"TBSYN1002","payerSuffix":"5678","status":"completed","occurredAt":"12 Dec 2026 11:20","amountMinor":300000}
+R03.pdf 458ms {"provider":"cbe","reference":"FT26SYN1003B","payerSuffix":"1234","status":"completed","amountMinor":300000}
+R14-encrypted.pdf 19ms {"ok":false,"error":"encrypted"}
+RUN EXIT 0

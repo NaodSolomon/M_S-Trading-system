@@ -98,6 +98,23 @@ Synthetic data only, unless a row says otherwise.
 | FIN-04 | Manual review gate (auto-match off) | PASS (smoke "auto-match off -> claim in review") |
 | FIN-05 | Synthetic events isolated (flagged; refused in production config) | PASS (e2e) |
 
+## MC-INTEGRATION-006C (2026-12-14; audited FICTIONAL dataset in an isolated in-memory Worker; mock Telegram; simulated reviewer)
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| 6C-FIX-01 | Dataset integrity: 20 manifest entries, 19 inputs (12 PNG, 7 PDF) + 1 held, 20/20 SHA-256 recomputed and matching, distinct, magic bytes, audit CSV agrees, private-qa/ git-ignored | PASS (13/13 checks) | `docs/evidence/mc-integration-006c/fixture-integrity.txt` |
+| 6C-QA-01 | All 19 eligible scenarios, English conversation, actual vs restricted expected outcome | PASS 19/19 (simulated reviewer; see caveat in the report) | `scenario-results-en.md` |
+| 6C-QA-02 | All 19 eligible scenarios, Amharic conversation | PASS 19/19; extraction identical to English | `scenario-results-am.md`, `transcripts-am.json` |
+| 6C-QA-03 | Test entitlement sink: accepted scenarios end in exactly one mock invite; no real Telegram call; held fixture never runs | PASS (6 simulated entitlements per language) | scenario results |
+| 6C-QA-04 | Harness automated tests (invented scenarios): empty events inject nothing, delayed events, ledger outage/recovery, untrusted + trusted, bad signature 401, replay, amount disagreement EN/AM, scenario independence, unknown/held file refusal | PASS 9/9 | `tests/e2e/qa-harness.test.ts` |
+| 6C-QA-05 | Policy unit tests (adapter, ledger, reviewer, label mapping, restricted-data isolation static check) | PASS 23/23 | `tests/unit/qa-policy.test.ts` |
+| 6C-RCP-01 | Fictional receipt extraction: provider 0/19 (unsupported, by design), reference 0/19 (hyphenated, by design), amount 13/19 exact (was 2/19), status 15/19; 0 incorrect unflagged | RECORDED (not a pass/fail of genuine accuracy) | `receipt-extraction.md` |
+| 6C-RCP-02 | 32-fixture synthetic receipt regression after the reader changes | PASS: 14 exact (was 9), 9 fallback, 4 flagged, 5 rejected, 0 incorrect unflagged | `receipt-regression/` |
+| 6C-VER-01 | `npm run verify` | PASS: 303 passed, 2 skipped (opt-in), 0 failed | `verify-full.txt` |
+| 6C-SMOKE-01 | Isolated Worker smoke on this batch's code (port 8797, own database, example vars) | PASS 31/31 | `smoke-test-results.txt` |
+| 6C-CTR-01 | Linux image rebuilt with the new reader; offline (`--network none`) receipt read inside the image | PASS (R02-std exact, R03 exact, encrypted refused) | `container/` |
+| 6C-LIVE | Genuine receipts, genuine payment verification, live Telegram, real group admission | NOT RUN (not authorized / no evidence) | — |
+
 ## MC-INTEGRATION-006B (2026-12-14; synthetic fixtures; mock Worker/reader on a fake clock; owner results as reported)
 
 Owner results below are as reported by the owner on 2026-12-14 and are not re-run by the agent. Earlier rows are kept as they were.
