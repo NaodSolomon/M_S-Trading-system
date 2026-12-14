@@ -1,0 +1,50 @@
+{
+  "note": "SHA-256 of every model file; the sidecar refuses to start on a mismatch.",
+  "models": {
+    "PP-OCRv5_mobile_det": {
+      "files": {
+        ".cache/huggingface/.gitignore": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+        ".cache/huggingface/CACHEDIR.TAG": "e8893e2dcb3f4545ef67a0a5b7b769113d38eef1aa61c7c7ba14659b02af955f",
+        ".cache/huggingface/download/.gitattributes.metadata": "57e4ed2fcd1e62385ea63f0fd0739f98cb7121ef02a6ef42ec529ecd1edf90c0",
+        ".cache/huggingface/download/config.json.metadata": "a7219e5ce5706767be3158f4ba0d2c9ef9e15ba67588e2312343c38354327dc7",
+        ".cache/huggingface/download/inference.json.metadata": "7ef7f8c8a774ae1cfb66a838668ceae36609b69c8888fdbc3891b14a824a62fe",
+        ".cache/huggingface/download/inference.pdiparams.metadata": "a801c01780f0fe8fa297941b14215e31bbb2608a971cce88ab7d69b97c1246c6",
+        ".cache/huggingface/download/inference.yml.metadata": "b5e2a9bb9c027660b88323aad8941313a92942a6d40bb3d011af20c6de8f5866",
+        ".cache/huggingface/download/README.md.metadata": "01a31231757d8a33afe1628d04b523e573602b0e01b200712c9b569da58f6d53",
+        ".cache/huggingface/trees/0d63e78e2b680928f6b1747d76a08db6e645efb7.json": "52f183ab0177d44d00b03b1978572d9d4991b13fc7cc9854f3807acfab7d903b",
+        ".gitattributes": "a3a43406012ee8c7b9b38dfab1b11610f33e8245cd864a9a9302d042616a859e",
+        "config.json": "7ac1c33f377ba58561f4b89d3180b6add2b7c5c60a4edac90fa4e0ceccdc6665",
+        "inference.json": "05feef1acb00aa4cd7362b15f7f501fc4f99d7b1fa73c1c871e0c7b1504b0f5c",
+        "inference.pdiparams": "afa1820cb16c1fd0dad589d0f8b389139061c1ef6d68019685fd07be997dda5b",
+        "inference.yml": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699",
+        "README.md": "4cc20ad6d41af86b3ce9885ffb0956e152574a2eb14179aeb07fd2d3956161ca"
+      },
+      "bytes": 4946019
+    },
+    "en_PP-OCRv5_mobile_rec": {
+      "files": {
+        ".cache/huggingface/.gitignore": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+        ".cache/huggingface/CACHEDIR.TAG": "e8893e2dcb3f4545ef67a0a5b7b769113d38eef1aa61c7c7ba14659b02af955f",
+        ".cache/huggingface/download/.gitattributes.metadata": "3d8f2841aedf17a4009831b9ed04d54ebbd7b3ac3f3ad24bc2105123db02c4d3",
+        ".cache/huggingface/download/config.json.metadata": "762250968275a8a2b13ee544f33a5886f1b63ddb622d464efc5456a1125546d4",
+        ".cache/huggingface/download/inference.json.metadata": "2cdd81097ab98324715fc86e043b14443f9e2e10b9f01f2ec9dd49316aaa0305",
+        ".cache/huggingface/download/inference.pdiparams.metadata": "d02010cded56e6bfc7c3798e83aa1286fec2ab9011cc4d159ed3ba14062bcb6e",
+        ".cache/huggingface/download/inference.yml.metadata": "b0f317f973110e201c471182b7b9d834aaa57940c2c0db9739673851bf5e5f3c",
+        ".cache/huggingface/download/README.md.metadata": "13e4874bc55730ea9e3a2e6377b0a289022cd490ad70e0f0d4198a7b5d5e4d2d",
+        ".cache/huggingface/trees/267c36e24c331595590fe7bd72bde2436fd286f2.json": "d38d53c7eafc1f99966f3992dba05b0286f584792322af4057699ec0d039f65c",
+        ".gitattributes": "a3a43406012ee8c7b9b38dfab1b11610f33e8245cd864a9a9302d042616a859e",
+        "config.json": "16103ac291a82fca50f0bb000d62a4b8168f6042f03c89c44cf32f241d1eb1f2",
+        "inference.json": "fd1b6ec722ea841a72d3ba43e527df1d1066d5d7808e0503ee3eec7265188753",
+        "inference.pdiparams": "3ec8a97ed6cefe8568d3e2ee90bb193299b566a7661aa4fd52d224b96b59f66b",
+        "inference.yml": "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067",
+        "README.md": "4c1cfd6e103b0966fe97505b5254cfa35a931d47d7effca97a9db47fb57dd699"
+      },
+      "bytes": 8014641
+    }
+  },
+  "versions": {
+    "python": "3.13.7",
+    "paddlepaddle": "3.3.1",
+    "paddleocr": "3.8.0"
+  }
+}

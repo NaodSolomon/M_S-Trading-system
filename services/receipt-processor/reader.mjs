@@ -1,8 +1,9 @@
-// Receipt reader for native Telegram attachments (WO-071..075). Runs on the processor machine only, in memory:
-// bytes in, permitted payment fields out. Nothing is written to disk (tesseract cacheMethod 'none', no temp files)
-// and no network calls are made (the English model is loaded from the local @tesseract.js-data package).
+// Receipt reader for native Telegram attachments (WO-071..075, reworked in MC-INTEGRATION-007C). Runs on the processor
+// machine only, in memory: bytes in, permitted payment fields out. Nothing is written to disk (tesseract cacheMethod
+// 'none', no temp files; PaddleOCR gets PNG bytes over a pipe) and no network calls are made (local models only).
 // QR content is untrusted text: never opened, fetched or navigated to; it only feeds the extractor.
-// Results are suggestions for the customer to confirm; they never authorize a payment.
+// Results are suggestions: they never authorize a payment. Engine (WO-196): OCR_ENGINE = tesseract (default),
+// paddle or hybrid; the measured trade-offs are in docs/evidence/mc-integration-007c/ocr-benchmark/.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,17 +11,19 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import jsQR from 'jsqr';
 import { createWorker, OEM } from 'tesseract.js';
 import { LIMITS } from './limits.mjs';
+import { createPaddle } from './paddle.mjs';
 import { imageSize, sniff } from './sniff.mjs';
 
 export { imageSize, sniff };
 
 const require = createRequire(import.meta.url);
-const { extractReceiptDetails } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+const { extractReceipt, FALLBACK_REASONS } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
 const pdfjs = await import(pathToFileURL(join(dirname(require.resolve('pdfjs-dist/package.json')), 'legacy/build/pdf.mjs')).href);
 const LANG_PATH = join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 const FONT_PATH = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
 
 export { LIMITS };
+export const ENGINES = ['tesseract', 'paddle', 'hybrid'];
 
 export class ReadError extends Error {
   constructor(code) {
@@ -37,38 +40,54 @@ const RESULT_PATTERNS = {
   status: /^[a-z]{3,12}$/,
   occurredAt: /^[\w ,:/.-]{6,40}$/,
   qrReference: /^[A-Z0-9]{6,32}$/,
+  direction: /^(outgoing|incoming)$/,
 };
+const MINOR_FIELDS = ['amountMinor', 'feeMinor', 'totalMinor'];
 
 /** Only the permitted fields, in the shapes the Worker accepts; anything else (names, balances, raw text) is dropped. */
 export function permittedFields(d) {
   const out = {};
   for (const [k, re] of Object.entries(RESULT_PATTERNS)) if (typeof d[k] === 'string' && re.test(d[k])) out[k] = d[k];
-  if (Number.isSafeInteger(d.amountMinor) && d.amountMinor > 0 && d.amountMinor <= 100_000_000) out.amountMinor = d.amountMinor;
+  for (const k of MINOR_FIELDS) if (Number.isSafeInteger(d[k]) && d[k] > 0 && d[k] <= 100_000_000) out[k] = d[k];
   if (d.conflict) out.conflict = true;
   if (d.uncertain) out.uncertain = true;
+  const reasons = [...new Set((d.reasons ?? []).filter((r) => FALLBACK_REASONS.includes(r)))];
+  if (reasons.length) out.reasons = reasons;
   return out;
 }
 
 // OCR misreads 0/O and 1/I/L; those alone are not a real disagreement with the (exact) QR reference.
 const confusable = (ref) => ref.replace(/O/g, '0').replace(/[IL]/g, '1');
 
-/** OCR text + optional QR text -> fields. When OCR and QR name different references, the customer must correct it. */
-export function combine(text, qr) {
-  const fromText = extractReceiptDetails(text ?? '');
-  const fromQr = qr ? extractReceiptDetails(String(qr).slice(0, 2000)) : {};
-  const fields = { ...fromText };
-  if (fromQr.reference) {
+/**
+ * Text or document + optional QR text -> permitted fields. When text and QR name different references, the customer
+ * types the reference. With `diagnostic`, also records the reference candidates (never sent to the Worker).
+ */
+export function combine(input, qr, diagnostic = null) {
+  const fromText = extractReceipt(input ?? '');
+  const fromQr = qr ? extractReceipt(String(qr).slice(0, 2000)) : null;
+  const { candidates, reasons: textReasons, ...fields } = fromText;
+  const reasons = new Set(textReasons);
+  if (fromQr?.reference) {
     fields.qrReference = fromQr.reference;
-    if (fromText.reference && confusable(fromText.reference) !== confusable(fromQr.reference)) fields.conflict = true;
-    else fields.reference = fromQr.reference; // exact where OCR may be noisy
+    if (fromText.reference && confusable(fromText.reference) !== confusable(fromQr.reference)) {
+      fields.conflict = true;
+      reasons.add('reference_conflict');
+    } else {
+      fields.reference = fromQr.reference; // exact where OCR may be noisy
+      reasons.delete('no_reference');
+      reasons.delete('reference_unsupported_format');
+    }
   }
-  fields.provider ??= fromQr.provider;
-  // 006B (WO-124): never pick silently between conflicting values. Two different CBE FT references on one receipt,
-  // or a QR naming another provider than the text, send the customer to correct it.
-  // shortcut: only FT references are counted; extend to labelled telebirr references if genuine samples show two.
-  if (new Set(((text ?? '').match(/\bFT(?=[A-Z0-9]{0,9}\d)[A-Z0-9]{10}(?![A-Z])/g) ?? []).map(confusable)).size > 1) fields.conflict = true;
-  if (fromQr.provider && fromText.provider && fromQr.provider !== fromText.provider) fields.conflict = true;
-  return permittedFields(fields);
+  fields.provider ??= fromQr?.provider;
+  if (fields.provider) reasons.delete('provider_unknown');
+  // A QR naming another provider than the text: no silent choice.
+  if (fromQr?.provider && fromText.provider && fromQr.provider !== fromText.provider) {
+    fields.conflict = true;
+    reasons.add('reference_conflict');
+  }
+  if (diagnostic) diagnostic.candidates = [...candidates, ...(fromQr?.candidates ?? []).map((c) => ({ ...c, source: `qr_${c.source}` }))];
+  return permittedFields({ ...fields, reasons: [...reasons] });
 }
 
 const withTimeout = (p, ms) => {
@@ -98,26 +117,64 @@ function rotated(src, deg) {
   return c;
 }
 
+/** Light text on a dark screen (dark mode): mean luminance of a coarse grid below 100 of 255. */
+export function isDark(canvas) {
+  const s = createCanvas(32, 32);
+  s.getContext('2d').drawImage(canvas, 0, 0, 32, 32);
+  const { data } = s.getContext('2d').getImageData(0, 0, 32, 32);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  return sum / (data.length / 4) < 100;
+}
+
+function inverted(src) {
+  const { c, ctx } = whiteCanvas(src.width, src.height);
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 4) for (let j = 0; j < 3; j++) img.data[i + j] = 255 - img.data[i + j];
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 const found = (f) => !!(f.reference && f.amountMinor);
+const fieldCount = (f) => Object.keys(f).filter((k) => !['reasons', 'conflict', 'uncertain'].includes(k)).length;
 // Tesseract page segmentation: 3 = automatic page layout (default), 8 = one word. Whitelist only for the word pass.
 const PAGE_PARAMS = { tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' };
 const WORD_PARAMS = { tessedit_pageseg_mode: '8', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' };
-// MC-REC-006: automatic layout (3) reads a two-column label/value screen as all labels, then all values. Single-column
-// mode (4) keeps each row together. It runs only when rows rebuilt from the first pass show the layout needs it.
+// MC-REC-006: automatic layout (3) can read a two-column label/value screen as all labels, then all values. 007C: the
+// line boxes are put back into rows (layoutLines), so this second pass in single-column mode (4) now runs only when
+// the first pass still misses the reference or the amount on a page with side-by-side text.
 const ROW_PARAMS = { tessedit_pageseg_mode: '4' };
 /** The reading with more fields; the first one on a tie. */
-const better = (a, b) => (Object.keys(b.fields).length > Object.keys(a.fields).length ? b : a);
+const better = (a, b) => (fieldCount(b.fields) > fieldCount(a.fields) ? b : a);
 // AUD-05: retry rotated copies only when the upright reading is itself poor. Measured (MC-AUDIT-001, synthetic and
 // fictional screens): upright first passes scored 80 or more, pages read the wrong way round 47 or less.
 // shortcut: threshold tuned on synthetic screens only; re-check on genuine receipts (MC-REC-003).
 const MIN_UPRIGHT_CONFIDENCE = 60;
+// 007C: a PaddleOCR line below this recognition score never yields an automatic reference (PP-OCRv5 mobile scores;
+// stress-set references scored 0.97 or more). Not comparable with Tesseract confidences.
+const PADDLE_MIN_SCORE = 0.9;
+
+/** Tesseract lines -> document lines with boxes (page coordinates). */
+function tessLines(data) {
+  const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines));
+  return lines.map((l) => ({ text: l.text.replace(/\n$/, ''), page: 1, box: l.bbox, confidence: l.confidence }));
+}
 
 /**
- * AUD-05: rows rebuilt from the first pass's word boxes (words whose vertical centres lie within half a text height
- * share a row, left to right). Used as a cheap layout test: if the rebuilt rows yield more fields than the page text,
- * the screen is two-column and is read again in single-column mode. The rebuilt text itself is not used for fields:
- * on the scanned R04 fixture it carried a first-pass digit misread (payer 6678 for 5678) that the single-column pass
- * reads correctly (MC-INTEGRATION-007A acceptance run).
+ * 007C (WO-155): a page read sideways. Words of 4+ characters are wider than tall when upright; when most of them are
+ * taller than wide the text runs vertically, whatever confidence Tesseract reports (synthetic stress case S10:
+ * confidence above the upright threshold, amount lost).
+ */
+export function sideways(words) {
+  const long = words.filter((w) => w.text.replace(/[^A-Za-z0-9]/g, '').length >= 4);
+  if (long.length < 3) return false;
+  return long.filter((w) => w.bbox.y1 - w.bbox.y0 > 1.3 * (w.bbox.x1 - w.bbox.x0)).length > long.length / 2;
+}
+
+/**
+ * AUD-05: rows rebuilt from word boxes (words whose vertical centres lie within half a text height share a row, left
+ * to right). The extractor now builds rows from line boxes itself (layoutLines); this stays for the reader tests.
  */
 export function rowsFromWords(words) {
   const ws = words.filter((w) => w.text.trim()).map((w) => ({ t: w.text, x: w.bbox.x0, cy: (w.bbox.y0 + w.bbox.y1) / 2, h: w.bbox.y1 - w.bbox.y0 }));
@@ -133,14 +190,23 @@ export function rowsFromWords(words) {
   }
   return rows.map((r) => r.words.sort((a, b) => a.x - b.x).map((w) => w.t).join(' ')).join('\n');
 }
-/** True when the first pass, rebuilt into rows, yields more fields than its own text: a two-column layout. */
-const needsRowPass = (page, fields, qr) => Object.keys(combine(rowsFromWords(page.words), qr)).length > Object.keys(fields).length;
+/** Side-by-side text (a two-column screen): two words on one row with more than a third of the page between them. */
+function twoColumn(page) {
+  const ws = page.words.filter((w) => w.text.trim());
+  const gap = page.canvas.width / 3;
+  return ws.some((a) => ws.some((b) => Math.abs(a.bbox.y0 + a.bbox.y1 - b.bbox.y0 - b.bbox.y1) < a.bbox.y1 - a.bbox.y0 && b.bbox.x0 - a.bbox.x1 > gap));
+}
+
+const readingOf = (page) => ({ engine: page.engine, lines: page.lines });
 
 /**
- * One reader per processor: a single reused tesseract worker (loading it costs ~0.4 s and ~80 MB).
- * read() is not re-entrant; the server processes one job at a time.
+ * One reader per processor: a single reused tesseract worker (loading it costs ~0.4 s and ~80 MB) and, for the paddle
+ * and hybrid engines, one PaddleOCR sidecar process (models loaded once). read() is not re-entrant; the processor
+ * handles one job at a time.
  */
-export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
+export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.OCR_ENGINE || 'tesseract', diagnostics = false, invertDark = false, paddle: paddleOpts } = {}) {
+  if (!ENGINES.includes(engine)) throw new Error(`OCR_ENGINE must be one of ${ENGINES.join(', ')}`);
+  const paddle = engine === 'tesseract' ? null : createPaddle(paddleOpts);
   // The worker is held as a promise so a reset during loading also terminates the late-arriving worker.
   let worker = null;
   const ensureWorker = () =>
@@ -154,8 +220,8 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     await w?.then((x) => x.terminate()).catch(() => {});
   };
   // A timed-out job keeps running in the background until its next step; this stops it before it touches a worker.
-  // Returns the text and the words (with boxes), so the reference can be re-read on its own (checkReference).
-  const ocr = async (canvas, job, params) => {
+  // Returns the text, lines and words (with boxes), so the reference can be re-read on its own (checkReference).
+  const tesseract = async (canvas, job, params) => {
     if (job.aborted) throw new ReadError('timeout');
     const w = await ensureWorker();
     if (job.aborted) throw new ReadError('timeout');
@@ -164,47 +230,148 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     try {
       const { data } = await w.recognize(canvas.toBuffer('image/png'), {}, { text: true, blocks: true });
       const words = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)));
-      return { text: data.text, words, canvas, confidence: data.confidence ?? 0 };
+      return { engine: 'tesseract', text: data.text, lines: tessLines(data), words, canvas, confidence: data.confidence ?? 0 };
     } finally {
       if (params) await w.setParameters(PAGE_PARAMS);
     }
+  };
+  // PaddleOCR page: detection + recognition in the sidecar, one box per text line. Words are approximated by lines.
+  const paddleRead = async (canvas, job) => {
+    if (job.aborted) throw new ReadError('timeout');
+    job.passes = (job.passes ?? 0) + 1;
+    const r = await paddle.recognize(canvas.toBuffer('image/png'), Math.max(1000, job.deadline - Date.now()));
+    const lines = r.lines.map((l) => ({ text: l.text, page: 1, box: { x0: l.box[0], y0: l.box[1], x1: l.box[2], y1: l.box[3] }, confidence: l.score }));
+    const words = lines.map((l) => ({ text: l.text, bbox: l.box, confidence: l.confidence }));
+    const confidence = lines.length ? (100 * lines.reduce((s, l) => s + l.confidence, 0)) / lines.length : 0;
+    return { engine: 'paddleocr', text: lines.map((l) => l.text).join('\n'), lines, words, canvas, confidence };
+  };
+  const primary = engine === 'paddle' ? paddleRead : (c, job, params) => tesseract(c, job, params);
+
+  /** A box cropped and scaled to a text height of `height` px, on white. */
+  const crop = (page, box, height) => {
+    const { x0, y0, x1, y1 } = box;
+    const pad = Math.round((y1 - y0) * 0.4);
+    const k = height / Math.max(1, y1 - y0);
+    const w = x1 - x0 + 2 * pad;
+    const h = y1 - y0 + 2 * pad;
+    const { c, ctx } = whiteCanvas(w * k, h * k);
+    ctx.drawImage(page.canvas, x0 - pad, y0 - pad, w, h, 0, 0, c.width, c.height);
+    return c;
   };
 
   /**
    * MC-REC-003: OCR of the same reference changes with scale (measured on synthetic receipts: the scanned telebirr
    * PDF read TBSYN00042 at 2x but TBSYNO00042 at 3x/4x; a CBE reference read FT26SYNOOO1A at every scale, letter O
-   * for digit 0). So an OCR-only reference (no QR, no PDF text layer) is re-read from its own word box three times, at
-   * text heights of about 24, 48 and 72 px, as one word limited to A-Z/0-9. The first reading is always the one shown
-   * (a majority vote was tried and made a correct first reading wrong: crops are not more reliable). It is flagged `uncertain` when the readings disagree or when it contains O, I or L (letters OCR puts in place of
-   * 0 and 1): the customer is then asked to compare it with the receipt. Nothing is rewritten character by character,
-   * and matching stays exact, so a wrong reading can only send a claim to manual review, never match another payment.
-   * shortcut: re-read heights were tuned on synthetic receipts only; retune on genuine samples (MC-REC-003).
+   * for digit 0; 007C stress set: "N5" read as "NS" or "NS5"). So an OCR-only reference (no QR, no PDF text layer) is
+   * re-read from its own box and must read identically again; anything else flags it `uncertain` (manual entry).
+   * Nothing is rewritten character by character, and matching stays exact, so a wrong reading can only send a claim to
+   * manual review, never match another payment.
+   *  - Tesseract reference: three Tesseract re-reads at text heights of about 24, 48 and 72 px must all agree.
+   *  - PaddleOCR reference (007C WO-189): its line must score at least PADDLE_MIN_SCORE and a PaddleOCR re-read of the
+   *    reference's own box at another scale must agree. (Tesseract re-reads are not used as the veto here: on the
+   *    007C stress set they misread 17 of 20 references PaddleOCR had read correctly.)
+   *  - O, I or L in the reference (letters OCR puts in place of 0 and 1) needs the second engine: on the tesseract
+   *    engine it is always flagged; otherwise the other engine must read the identical string (PaddleOCR reference:
+   *    at least two of the three Tesseract re-reads). Any disagreement keeps the flag.
+   * shortcut: heights and PADDLE_MIN_SCORE were tuned on synthetic receipts only; retune on genuine samples (MC-REC-003).
    */
-  async function checkReference(fields, page, job) {
+  async function checkReference(fields, page, job, diag) {
     if (!fields.reference || fields.conflict || fields.qrReference === fields.reference) return fields;
-    const word = page.words.find((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === fields.reference);
-    if (!word) return { ...fields, uncertain: true };
-    const { x0, y0, x1, y1 } = word.bbox;
-    const pad = Math.round((y1 - y0) * 0.4);
-    const reads = [fields.reference];
-    for (const height of [24, 48, 72]) {
-      const k = height / Math.max(1, y1 - y0);
-      const w = x1 - x0 + 2 * pad;
-      const h = y1 - y0 + 2 * pad;
-      const { c, ctx } = whiteCanvas(w * k, h * k);
-      ctx.drawImage(page.canvas, x0 - pad, y0 - pad, w, h, 0, 0, c.width, c.height);
-      const r = await ocr(c, job, WORD_PARAMS);
-      reads.push(r.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase());
+    const flag = (why) => {
+      if (diag) diag.referenceCheck = why;
+      return { ...fields, uncertain: true, reasons: [...new Set([...(fields.reasons ?? []), 'reference_uncertain'])] };
+    };
+    const word = page.words.find((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase().includes(fields.reference));
+    if (!word) return flag('box_not_found');
+    // A PaddleOCR line box may hold the label too: re-read only the reference's share of the line.
+    let box = word.bbox;
+    const t = word.text.toUpperCase();
+    if (t.replace(/[^A-Z0-9]/g, '') !== fields.reference) {
+      const at = t.lastIndexOf(fields.reference);
+      const per = (box.x1 - box.x0) / Math.max(1, t.length);
+      box = { ...box, x0: Math.round(box.x0 + per * Math.max(0, at - 0.5)), x1: Math.round(box.x0 + per * Math.min(t.length, at + fields.reference.length + 0.5)) };
     }
-    const agreed = reads.every((r) => r === reads[0]);
-    return agreed && !/[OIL]/.test(fields.reference) ? fields : { ...fields, uncertain: true };
+    const clean = (x) => x.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const tessReads = async () => {
+      const out = [];
+      for (const height of [24, 48, 72]) out.push(clean((await tesseract(crop(page, box, height), job, WORD_PARAMS)).text));
+      return out;
+    };
+    const ambiguous = /[OIL]/.test(fields.reference);
+    if (page.engine === 'paddleocr') {
+      if (!(word.confidence >= PADDLE_MIN_SCORE)) return flag('paddle_low_score');
+      const again = clean((await paddleRead(crop(page, box, 48), job)).text);
+      if (diag) diag.rereads = [fields.reference, again];
+      if (again !== fields.reference) return flag('rereads_disagree');
+      if (!ambiguous) return fields;
+      const other = await tessReads();
+      if (diag) diag.secondEngineReads = other;
+      return other.filter((r) => r === fields.reference).length >= 2 ? fields : flag('ambiguous_characters_engines_disagree');
+    }
+    const reads = [fields.reference, ...(await tessReads())];
+    if (diag) diag.rereads = reads;
+    if (!reads.every((r) => r === reads[0])) return flag('rereads_disagree');
+    if (!ambiguous) return fields;
+    if (engine === 'tesseract') return flag('ambiguous_characters');
+    const other = clean((await paddleRead(crop(page, box, 48), job)).text);
+    if (diag) diag.secondEngineRead = other;
+    return other === fields.reference ? fields : flag('ambiguous_characters_engines_disagree');
   }
 
-  async function readImage(bytes, type, t, job) {
+  /**
+   * Hybrid (WO-198): Tesseract first, its reference checked. PaddleOCR reads the page only when that left something
+   * PaddleOCR could fix: no reference (and no labelled reference in an unsupported format, which a better reading
+   * cannot change), an uncertain reference, a conflict, or no amount. The PaddleOCR reading replaces Tesseract's only
+   * if its own reference passes its own check, or if it has more fields where Tesseract had no reference. Never both
+   * engines on every receipt (007C benchmark: about one page in four on the synthetic sets).
+   */
+  async function readCanvas(src, t, job, diag) {
+    let t0 = Date.now();
+    const qr = qrOf(src);
+    t.qr = (t.qr ?? 0) + Date.now() - t0;
+    t0 = Date.now();
+    const dark = isDark(src);
+    if (diag) diag.dark = dark;
+    const c = invertDark && dark ? inverted(src) : src;
+    let page = await primary(c, job);
+    let fields = combine(readingOf(page), qr, diag);
+    if (page.engine === 'tesseract' && !found(fields) && twoColumn(page)) {
+      const r = await tesseract(c, job, ROW_PARAMS);
+      ({ fields, page } = better({ fields, page }, { fields: combine(readingOf(r), qr), page: r }));
+    }
+    // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout). A confidently read
+    // upright page whose fields are incomplete (unsupported wording, cropped reference) is not re-read: that never
+    // helped. 007C: a page whose words run vertically is not upright, whatever its confidence.
+    const upright = page.confidence >= MIN_UPRIGHT_CONFIDENCE && !sideways(page.words);
+    if (!upright) {
+      for (const deg of [90, 270, 180]) {
+        if (found(fields)) break;
+        const r = await primary(rotated(c, deg), job);
+        const f = combine(readingOf(r), qr);
+        if (fieldCount(f) > fieldCount(fields) || (f.reference && !fields.reference)) [fields, page] = [f, r];
+      }
+    }
+    if (diag) diag.text = page.text;
+    fields = await checkReference(fields, page, job, diag);
+    const reasons = fields.reasons ?? [];
+    const paddleMayHelp = fields.uncertain || fields.conflict || !fields.amountMinor || (!fields.reference && !reasons.includes('reference_unsupported_format'));
+    if (engine === 'hybrid' && paddleMayHelp && !job.aborted) {
+      const r = await paddleRead(c, job);
+      const second = diag ? {} : null;
+      const f = await checkReference(combine(readingOf(r), qr), r, job, second);
+      const take = (f.reference && !f.uncertain && !f.conflict) || (!fields.reference && fieldCount(f) > fieldCount(fields));
+      if (take) [fields, page] = [f, r];
+      if (diag) Object.assign(diag, { secondEngine: 'paddleocr', secondEngineUsed: take, secondEngineCheck: second?.referenceCheck ?? null, ...(take ? { text: r.text } : {}) });
+    }
+    t.ocr = (t.ocr ?? 0) + Date.now() - t0;
+    return { fields, page };
+  }
+
+  async function readImage(bytes, type, t, job, diag) {
     const size = imageSize(bytes, type);
     if (!size) throw new ReadError('malformed');
     if (size.w > LIMITS.maxSidePx || size.h > LIMITS.maxSidePx || size.w * size.h > LIMITS.maxPixels) throw new ReadError('too_large');
-    let t0 = Date.now();
+    const t0 = Date.now();
     const img = await loadImage(bytes).catch(() => {
       throw new ReadError('malformed');
     });
@@ -213,31 +380,10 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
     const { c, ctx } = whiteCanvas(img.width * k, img.height * k);
     ctx.drawImage(img, 0, 0, c.width, c.height);
     t.decode = Date.now() - t0;
-    t0 = Date.now();
-    const qr = qrOf(c);
-    t.qr = Date.now() - t0;
-    t0 = Date.now();
-    let page = await ocr(c, job);
-    const upright = page.confidence >= MIN_UPRIGHT_CONFIDENCE;
-    let fields = combine(page.text, qr);
-    if (!found(fields) && needsRowPass(page, fields, qr)) {
-      const r = await ocr(c, job, ROW_PARAMS);
-      ({ fields, page } = better({ fields, page }, { fields: combine(r.text, qr), page: r }));
-    }
-    // Sideways or upside-down photo: retry rotated, best result wins (bounded by the job timeout). A confidently read
-    // upright page whose fields are incomplete (unsupported wording, cropped reference) is not re-read: that never helped.
-    for (const deg of [90, 270, 180]) {
-      if (found(fields) || upright) break;
-      const r = await ocr(rotated(c, deg), job);
-      const f = combine(r.text, qr);
-      if (Object.keys(f).length > Object.keys(fields).length) [fields, page] = [f, r];
-    }
-    fields = await checkReference(fields, page, job);
-    t.ocr = Date.now() - t0;
-    return fields;
+    return (await readCanvas(c, t, job, diag)).fields;
   }
 
-  async function readPdf(bytes, t, job) {
+  async function readPdf(bytes, t, job, diag) {
     let t0 = Date.now();
     const task = pdfjs.getDocument({
       data: new Uint8Array(bytes), // copy: pdf.js detaches its input
@@ -251,48 +397,55 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
       stopAtErrors: false,
       verbosity: 0,
     });
+    const render = async (page) => {
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: Math.min(3, LIMITS.workSidePx / Math.max(base.width, base.height)) });
+      const { c, ctx } = whiteCanvas(viewport.width, viewport.height);
+      await page.render({ canvasContext: ctx, canvas: c, viewport, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
+      return c;
+    };
     try {
       const pdf = await task.promise;
       if (pdf.numPages > LIMITS.pdfMaxPages) throw new ReadError('unsupported');
       const pages = [];
       for (let p = 1; p <= Math.min(pdf.numPages, LIMITS.pdfReadPages); p++) pages.push(await pdf.getPage(p));
-      let text = '';
-      for (const page of pages) {
+      const lines = [];
+      for (const [i, page] of pages.entries()) {
         const { items } = await page.getTextContent();
-        text += items.map((i) => (i.str ?? '') + (i.hasEOL ? '\n' : ' ')).join('') + '\n';
+        const text = items.map((it) => (it.str ?? '') + (it.hasEOL ? '\n' : ' ')).join('');
+        for (const l of text.split('\n')) lines.push({ text: l, page: i + 1 });
       }
       t.pdfText = Date.now() - t0;
-      const hasText = (text.match(/[A-Za-z0-9]/g) ?? []).length >= 20;
-      let qr = null;
-      let ocrText = '';
-      const ocrPages = [];
+      const hasText = (lines.map((l) => l.text).join('').match(/[A-Za-z0-9]/g) ?? []).length >= 20;
       t0 = Date.now();
-      // Text layer: render page 1 only, for its QR. Image-only (scanned) PDF: render and OCR each page.
-      for (const page of hasText ? pages.slice(0, 1) : pages) {
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.min(3, LIMITS.workSidePx / Math.max(base.width, base.height)) });
-        const { c, ctx } = whiteCanvas(viewport.width, viewport.height);
-        await page.render({ canvasContext: ctx, canvas: c, viewport, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
-        qr ??= qrOf(c);
-        if (!hasText) {
-          const r = await ocr(c, job);
-          ocrPages.push(r);
-          ocrText += r.text + '\n';
-        }
+      // Text layer: exact; page 1 is rendered only for its QR.
+      if (hasText) {
+        const qr = qrOf(await render(pages[0]));
+        t.render = Date.now() - t0;
+        if (diag) diag.text = lines.map((l) => l.text).join('\n');
+        return combine({ engine: 'pdf-text', lines }, qr, diag);
+      }
+      // Image-only (scanned) PDF: each page is read like a photo (same engine, layout, rotation and reference checks).
+      // When no single page has both reference and amount, the pages are read together (fields split across pages).
+      const read = [];
+      for (const page of pages) {
+        const r = await readCanvas(await render(page), t, job, diag);
+        read.push(r);
+        if (found(r.fields)) return r.fields;
       }
       t.render = Date.now() - t0;
-      let fields = combine(hasText ? text : ocrText, qr);
-      if (!hasText && !found(fields) && ocrPages.some((pg) => needsRowPass(pg, fields, qr))) {
-        const rows = [];
-        for (const pg of ocrPages) rows.push(await ocr(pg.canvas, job, ROW_PARAMS));
-        const r = better({ fields, pages: ocrPages }, { fields: combine(rows.map((x) => x.text).join('\n'), qr), pages: rows });
-        fields = r.fields;
-        ocrPages.splice(0, ocrPages.length, ...r.pages);
+      if (read.length > 1) {
+        const all = read.flatMap((r, i) => r.page.lines.map((l) => ({ ...l, page: i + 1 })));
+        const f = combine({ engine: read[0].page.engine, lines: all }, null);
+        // A reference from the joined pages has not been re-read: it may only be used when one page already had it.
+        if (f.reference && !read.some((r) => r.fields.reference === f.reference && !r.fields.uncertain)) {
+          f.uncertain = true;
+          f.reasons = [...new Set([...(f.reasons ?? []), 'reference_uncertain'])];
+        }
+        const best = read.reduce((a, b) => (fieldCount(b.fields) > fieldCount(a.fields) ? b : a)).fields;
+        return fieldCount(f) > fieldCount(best) ? f : best;
       }
-      // Scanned PDF: re-check an OCR-only reference on the page it was read from. A text layer is exact.
-      const page = ocrPages.find((pg) => pg.words.some((w) => w.text.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === fields.reference)) ?? ocrPages[0];
-      if (page) fields = await checkReference(fields, page, job);
-      return fields;
+      return read[0]?.fields ?? {};
     } catch (e) {
       if (e instanceof ReadError) throw e;
       if (e?.name === 'PasswordException') throw new ReadError('encrypted');
@@ -303,30 +456,38 @@ export async function createReader({ jobMs = LIMITS.jobMs } = {}) {
   }
 
   return {
+    engine,
     /** bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. */
     async read(input) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const t = {};
-      const job = { aborted: false };
       const started = Date.now();
+      const job = { aborted: false, deadline: started + jobMs };
+      const diag = diagnostics ? { engine } : null;
       try {
         if (bytes.length > LIMITS.maxBytes) throw new ReadError('too_large');
         const type = sniff(bytes);
         if (!type) throw new ReadError('unsupported');
-        const work = type === 'pdf' ? readPdf(bytes, t, job) : readImage(bytes, type, t, job);
+        const work = type === 'pdf' ? readPdf(bytes, t, job, diag) : readImage(bytes, type, t, job, diag);
         work.catch(() => {}); // after a timeout nobody awaits it
         const fields = await withTimeout(work, jobMs);
         t.total = Date.now() - started;
         t.ocrPasses = job.passes ?? 0;
-        return Object.keys(fields).length ? { ok: true, fields, timingsMs: t } : { ok: false, error: 'unreadable' };
+        const res = fieldCount(fields) ? { ok: true, fields, timingsMs: t } : { ok: false, error: 'unreadable' };
+        return diag ? { ...res, diagnostic: diag } : res;
       } catch (e) {
         if (e instanceof ReadError && e.code === 'timeout') {
           job.aborted = true;
           await resetWorker(); // possibly mid-recognize: replace it
+          await paddle?.restart();
         }
-        return { ok: false, error: e instanceof ReadError ? e.code : 'internal' };
+        const res = { ok: false, error: e instanceof ReadError ? e.code : 'internal' };
+        return diag ? { ...res, diagnostic: { ...diag, exception: String(e?.message ?? e).slice(0, 200) } } : res;
       }
     },
-    close: resetWorker,
+    async close() {
+      await resetWorker();
+      await paddle?.close();
+    },
   };
 }

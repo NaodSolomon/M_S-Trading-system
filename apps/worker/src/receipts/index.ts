@@ -5,6 +5,7 @@
 // approves a payment (independent incoming-credit verification and review still decide).
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { FALLBACK_REASONS } from '@mc/domain';
 import { auditStmt, clock, config, getSetting, nowIso, outboxStmt, randomId, setSetting, timingSafeEqual, type Env } from '../core.ts';
 import { downloadFile, FileTooLargeError } from '../telegram/client.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -109,6 +110,11 @@ export const receiptResult = z.discriminatedUnion('ok', [
         qrReference: z.string().regex(/^[A-Z0-9]{6,32}$/).optional(),
         conflict: z.boolean().optional(), // OCR and QR disagree on the reference
         uncertain: z.boolean().optional(), // OCR-only reference that may be misread: the customer is asked to compare it
+        // 007C: evidence only (never revenue, never a condition for the claim) and why a field fell back.
+        feeMinor: z.number().int().positive().max(100_000_000).optional(),
+        totalMinor: z.number().int().positive().max(100_000_000).optional(),
+        direction: z.enum(['incoming', 'outgoing']).optional(),
+        reasons: z.array(z.enum(FALLBACK_REASONS)).max(FALLBACK_REASONS.length).optional(),
       })
       .strict(),
     timingsMs: z.record(z.string(), z.number().nonnegative()).optional(),

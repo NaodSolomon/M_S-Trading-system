@@ -14,5 +14,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["apps/worker/src", "packages/*/src", "tests", "vitest.config.ts"]
+  "include": ["apps/worker/src", "packages/*/src", "tests", "vitest.config.ts"],
+  "exclude": ["tests/bench/.baseline", "tests/bench/results"]
 }

@@ -263,6 +263,19 @@ describe('WO-120 result submission recovery', () => {
     }
   });
 
+  it('007C: a pre-007C Worker refusing the new evidence fields (400) gets one resend in the 007B shape, then never again', async () => {
+    const withNew = { ok: true, fields: { ...FIELDS.fields, feeMinor: 500, totalMinor: 330500, direction: 'outgoing', reasons: ['status_missing'] }, timingsMs: { total: 10 } };
+    for (const second of [200, 400]) {
+      const h = harness((path, n) => (path === 'lease' ? lease200(n) : path === 'file' ? { status: 200 } : { status: n === 1 ? 400 : second }), { read: async () => withNew });
+      await h.p.run();
+      const posts = h.calls.filter((c) => c.path === 'result').map((c) => JSON.parse(c.body!).fields);
+      expect(posts).toHaveLength(2);
+      expect(posts[0]).toEqual(withNew.fields);
+      expect(posts[1]).toEqual(FIELDS.fields);
+      expect(h.sleeps).toEqual([]);
+    }
+  });
+
   it('Worker down until the lease ends: stops posting before expiry (post 0), never re-reads', async () => {
     const h = harness((path, n) => (path === 'lease' ? lease200(n) : path === 'file' ? { status: 200 } : { status: 503 }));
     await h.p.run();

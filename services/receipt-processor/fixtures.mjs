@@ -5,6 +5,15 @@ import { deflateSync } from 'node:zlib';
 import QRCode from 'qrcode';
 import { imageSize } from './sniff.mjs';
 
+/** 007C benchmark (WO-185): when `lines` is an array, every generator appends the text it draws (ground truth) and
+ *  `qr` takes the QR payload. Off (null) by default; never read by the reader. */
+export const recorder = { lines: null, qr: null };
+const record = (lines, qr) => {
+  if (!recorder.lines) return;
+  recorder.lines.push(...lines.filter(Boolean));
+  if (qr) recorder.qr = qr;
+};
+
 export const SYNTHETIC = {
   cbe: {
     lines: [
@@ -46,6 +55,7 @@ export async function receiptImage({ provider = 'cbe', format = 'png', scale = 1
   const spec = SYNTHETIC[provider];
   const rows = lines ?? spec.lines;
   const qrText = qr === undefined ? spec.qr : qr;
+  record(rows, qrText);
   const W = 900, lineH = 54, top = 60, qrSize = qrText ? 260 : 0;
   const H = top + rows.length * lineH + qrSize + 80;
   let c = createCanvas(W, H);
@@ -194,6 +204,7 @@ const PROFILES = {
  */
 export async function profileImage({ profile = 'A', headline, rows = [], status = 'ok', variant = 'standard', qr = null, width = 1080, raw = false }) {
   const p = PROFILES[profile];
+  record([p.app, QA_LABEL, headline, ...rows.map(([l, v]) => `${l} ${v}`), 'Fictional QA screen. Values are test data only.'], qr);
   const dense = variant === 'dense';
   const fs = dense ? 30 : 38, rowH = dense ? 58 : 84, pad = 64;
   const qrSize = qr ? 300 : 0;
@@ -270,6 +281,50 @@ export async function profileImage({ profile = 'A', headline, rows = [], status 
   return raw ? c : new Uint8Array(await c.encode('png'));
 }
 
+/**
+ * 007C stress set: a message-style screen (an SMS bubble or a sentence receipt), word-wrapped to `width`.
+ * Fictional sender only; `dark` draws light text on a dark background (dark-mode screenshots).
+ */
+export async function messageImage({ sender = 'QA Messages (fictional)', paragraphs = [], dark = false, width = 1080, fontPx = 40, raw = false }) {
+  const pad = 70, lineH = Math.round(fontPx * 1.45);
+  const probe = createCanvas(10, 10).getContext('2d');
+  probe.font = `${fontPx}px sans-serif`;
+  const lines = [];
+  for (const p of paragraphs) {
+    let cur = '';
+    for (const w of p.split(' ')) {
+      const t = cur ? `${cur} ${w}` : w;
+      if (probe.measureText(t).width > width - 2 * pad - 40 && cur) {
+        lines.push(cur);
+        cur = w;
+      } else cur = t;
+    }
+    if (cur) lines.push(cur);
+  }
+  record([sender, QA_LABEL, ...lines]);
+  const H = 330 + lines.length * lineH + 160;
+  const c = createCanvas(width, H);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = dark ? '#121317' : '#f5f6f8';
+  ctx.fillRect(0, 0, width, H);
+  ctx.fillStyle = dark ? '#1f2128' : '#ffffff';
+  ctx.fillRect(0, 0, width, 150);
+  ctx.fillStyle = dark ? '#e8e9ec' : '#1d1d1f';
+  ctx.font = `bold ${fontPx + 4}px sans-serif`;
+  ctx.fillText(sender, pad, 96);
+  ctx.fillStyle = dark ? '#3b2a63' : '#fff3c4';
+  ctx.fillRect(pad - 16, 185, width - 2 * pad + 32, 70);
+  ctx.fillStyle = dark ? '#e7dcff' : '#7a4b00';
+  ctx.font = `bold ${fontPx - 6}px sans-serif`;
+  ctx.fillText(QA_LABEL, pad, 232);
+  ctx.fillStyle = dark ? '#2a2d35' : '#e9ebef';
+  ctx.fillRect(pad - 30, 280, width - 2 * pad + 60, lines.length * lineH + 60);
+  ctx.fillStyle = dark ? '#eceef2' : '#111111';
+  ctx.font = `${fontPx}px sans-serif`;
+  lines.forEach((l, i) => ctx.fillText(l, pad, 330 + (i + 1) * lineH - lineH * 0.3));
+  return raw ? c : new Uint8Array(await c.encode('png'));
+}
+
 /** Re-encodes / transforms a canvas: scale to width, rotate 90/180/270, crop to the top `cropH` px, format. */
 export async function transformCanvas(src, { width, rotate = 0, cropH, format = 'png', quality = 80 } = {}) {
   let c = src;
@@ -300,6 +355,7 @@ export function textPdf(pages) {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', null, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   const kids = [];
   for (const lines of pages) {
+    record(lines);
     const draw = lines.map((l, i) => `BT /F1 11 Tf 40 ${780 - i * 20} Td (${esc(l)}) Tj ET`).join('\n');
     objs.push(stream('', draw || ' '));
     objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objs.length} 0 R >>`);

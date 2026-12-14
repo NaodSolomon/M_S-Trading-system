@@ -118,7 +118,7 @@ describe('restricted data isolation', () => {
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {
         const p = join(dir, f);
-        if (f === 'node_modules' || f === '.wrangler') continue;
+        if (['node_modules', '.wrangler', '.venv', '.cache'].includes(f)) continue; // git-ignored tool and model caches
         if (statSync(p).isDirectory()) walk(p);
         else if (/\.(ts|mjs|js|json|toml)$/.test(f) && /private-qa|test_data_with_sha256|fixture_audit|SMS_Fixture_Contract/.test(readFileSync(p, 'utf8'))) hits.push(p);
       }

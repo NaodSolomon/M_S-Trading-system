@@ -2,6 +2,7 @@
 // fields back. Pull model: the processor needs no inbound port from the internet; the Worker never calls it.
 //
 //   node services/receipt-processor/server.mjs [--worker http://127.0.0.1:8787] [--vars apps/worker/.dev.vars] [--once]
+//     [--ocr-engine tesseract|paddle|hybrid]   (or OCR_ENGINE; default tesseract; trusted deployment config, never per customer)
 //
 // Token: RECEIPT_PROCESSOR_TOKEN from the environment, else from the vars file. Never printed or logged.
 // Single instance: the health port (127.0.0.1:8790, loopback only) is the lock; a second start exits.
@@ -22,6 +23,12 @@ const WORKER = new URL(arg('--worker', process.env.RECEIPT_WORKER_URL ?? 'http:/
 const VARS = arg('--vars', fileURLToPath(new URL('../../apps/worker/.dev.vars', import.meta.url)));
 const HEALTH_PORT = Number(arg('--health-port', process.env.RECEIPT_HEALTH_PORT ?? 8790));
 const ONCE = process.argv.includes('--once');
+const OCR_ENGINE = arg('--ocr-engine', process.env.OCR_ENGINE ?? 'tesseract');
+if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
+  console.error('--ocr-engine / OCR_ENGINE must be tesseract, paddle or hybrid');
+  process.exit(2);
+}
+process.env.OCR_ENGINE = OCR_ENGINE; // inherited by the reader child (isolated.mjs strips only secrets)
 const REQUEST_MS = 30_000;
 
 const log = (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
@@ -55,7 +62,7 @@ let poller; // set below; the health port is bound first because it is the singl
 const health = createServer((req, res) => {
   // /health: liveness (always 200 while the process runs; the container health check uses it).
   // /ready: 200 only when polling the Worker works, 503 while reconnecting, disconnected or misconfigured.
-  const h = poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' };
+  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), ocrEngine: OCR_ENGINE };
   if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   if (req.url === '/ready') return void res.writeHead(h.ready ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   res.writeHead(404).end();
@@ -73,7 +80,7 @@ poller = createPoller({ api, reader, log, once: ONCE });
 process.on('SIGINT', poller.stop);
 process.on('SIGTERM', poller.stop);
 
-log(`receipt processor polling ${WORKER.origin} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
+log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
 process.exitCode = await poller.run();
 await reader.close();
 await new Promise((r) => health.close(r));

@@ -6,6 +6,9 @@
 // 429 waits for Retry-After (at least 4 s, at most 5 min). A rejected token (401/403) is a configuration error:
 // the processor stops polling and stays up reporting it (no restart loop); with --once it exits 1.
 
+
+/** Result fields added in 007C; older Workers reject them (strict schema). */
+const NEW_FIELDS = ['feeMinor', 'totalMinor', 'direction', 'reasons'];
 export const RETRY_INTERVAL_MS = 4_000;
 export const IDLE_MS = 2_000; // empty healthy queue: unchanged from before
 export const MAX_RETRY_AFTER_MS = 5 * 60_000;
@@ -143,9 +146,16 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
 
   /** Posts the result (kept in memory, never re-read) every 4 s on transient failures while the lease lasts. */
   async function post(job, result, leaseOk) {
-    const body = JSON.stringify(result);
+    let body = JSON.stringify(result);
+    let legacy = !result.ok || !NEW_FIELDS.some((k) => k in result.fields);
     for (;;) {
       const { res, err } = await request(`/receipts/jobs/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body });
+      if (!err && res.status === 400 && !legacy) {
+        // A pre-007C Worker refuses the new evidence fields: resend once with the 007B shape.
+        legacy = true;
+        body = JSON.stringify({ ...result, fields: Object.fromEntries(Object.entries(result.fields).filter(([k]) => !NEW_FIELDS.includes(k))) });
+        continue;
+      }
       if (!err && (res.ok || res.status === 409 || res.status === 400)) return res.status; // 409: already stored/cancelled/superseded/expired; 400: never resend a rejected body
       const c = classify(err ? null : res, err);
       if (c.config) return configError(c.why), res.status;
