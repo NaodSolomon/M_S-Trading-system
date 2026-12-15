@@ -62,7 +62,9 @@ describe('serialized result contract', () => {
     // compiled bundles were compared separately (docs/evidence/mc-integration-007f/worker-bundle-identity.md); this
     // pins the only shared file that changed, so any further change to it fails here and needs a new bundle check.
     const domainDiff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'packages'], { encoding: 'utf8' });
-    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/receipt.ts', '2']); // those files, "2 files changed"
+    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/attribution.ts', 'packages/domain/src/receipt.ts', '3']); // those files, "3 files changed"
+    // MC-HOTFIX-002 added the pricing helper referencePrice to packages/domain/src/attribution.ts: price arithmetic only, no receipt or
+    // processor-facing type (receipt.ts is still pinned by blob below).
     // MC-SMS-FASTTRACK-002 added one device event type to packages/contracts/src/index.ts. The receipt-result schema lives
     // in apps/worker/src/receipts (pinned identical above), so the processor contract is untouched.
     expect(execFileSync('git', ['rev-parse', 'HEAD:packages/domain/src/receipt.ts'], { encoding: 'utf8' }).trim()).toBe(CHECKED_DOMAIN_BLOB);

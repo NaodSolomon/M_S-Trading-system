@@ -58,6 +58,18 @@
       "en": "Approve a payment from the statement"
     },
     {
+      "command": "sms_candidates",
+      "en": "View captured merchant SMS awaiting review"
+    },
+    {
+      "command": "sms_accept",
+      "en": "Record a reviewed merchant SMS as a credit"
+    },
+    {
+      "command": "sms_reject",
+      "en": "Reject a captured merchant SMS"
+    },
+    {
       "command": "link_credit",
       "en": "Link a credit to a payment claim"
     },

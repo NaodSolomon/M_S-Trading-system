@@ -13,7 +13,7 @@ let db: ReturnType<typeof makeEnv>['db'];
 let d: Device;
 const q = <T = Record<string, unknown>>(sql: string, ...a: (string | number)[]) => db.raw.prepare(sql).get(...a) as T;
 const SENDER = 'TESTSENDER';
-const GOOD = 'SYNTHETIC payment notice: You have received ETB 3,300.00 from A. Person. Ref FT26ABCDE001. Not a real message.';
+const GOOD = 'SYNTHETIC payment notice: You have received ETB 3,150.00 from A. Person. Ref FT26ABCDE001. Not a real message.';
 let n = 0;
 const raw = (body: string, p: Record<string, unknown> = {}) => ({ eventId: `rawsms-${Date.now().toString(36)}-${++n}`, type: 'sms_raw', sender: SENDER, body, occurredAt: new Date(clock.now() - 30_000).toISOString(), ...p });
 
@@ -62,11 +62,11 @@ describe('backend screening and extraction', () => {
 
   it('extracts an incoming payment into a REVIEW CANDIDATE only: no credit, no claim change, admin alerted, no text in the audit log', async () => {
     const claim = await enroll(env, '7400000001');
-    await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 330000 }, claim.cookie);
+    await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 315000 }, claim.cookie);
     const r = await sendEvents(env, d, [raw(GOOD)]);
     expect(r.json.acks?.[0]).toMatchObject({ status: 'accepted' });
     expect(q(`SELECT parse_status, provider, reference_norm, amount_minor, currency, direction, verification_status FROM sms_candidates`)).toEqual({
-      parse_status: 'extracted', provider: 'cbe', reference_norm: 'FT26ABCDE001', amount_minor: 330000, currency: 'ETB', direction: 'incoming', verification_status: 'pending',
+      parse_status: 'extracted', provider: 'cbe', reference_norm: 'FT26ABCDE001', amount_minor: 315000, currency: 'ETB', direction: 'incoming', verification_status: 'pending',
     });
     expect(q(`SELECT count(*) n FROM incoming_credits`)).toEqual({ n: 0 }); // not a credit
     expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' }); // sender + amount + reference alone never matched it
@@ -108,7 +108,7 @@ describe('verified payment history', () => {
   it('lists nothing for captured, accepted or synced messages; lists a payment only after a human approval allocates it', async () => {
     env.MERCHANT_SMS_SENDERS = `${SENDER}:cbe`;
     const e = await enroll(env, '7400000002');
-    const claimId = String((await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 330000 }, e.cookie)).json.claimId);
+    const claimId = String((await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 315000 }, e.cookie)).json.claimId);
     await sendEvents(env, d, [raw(GOOD)]);
     expect((await signed('/device/payments', {})).json.payments).toEqual([]); // captured and synced is not verified
 
@@ -119,11 +119,14 @@ describe('verified payment history', () => {
     expect((await signed('/device/payments', {})).json.payments).toEqual([]); // a recorded credit is still not verified
     expect(q(`SELECT status FROM payment_claims WHERE id = ?`, claimId)).toEqual({ status: 'review' }); // held for a human: no allocation, no automatic approval
     expect(q(`SELECT count(*) n FROM allocations`)).toEqual({ n: 0 });
+    // Neither the receipt claim nor an accepted SMS candidate grants access: no entitlement, no invitation, enrollment still unpaid.
+    expect(q(`SELECT (SELECT count(*) FROM entitlements) ent, (SELECT count(*) FROM invites) inv, (SELECT count(*) FROM enrollments WHERE status = 'paid') paid`)).toEqual({ ent: 0, inv: 0, paid: 0 });
 
-    await command(env, ADMIN, `/approve_statement ${claimId} 3300 verified in the merchant statement`);
+    await command(env, ADMIN, `/approve_statement ${claimId} 3150 verified in the merchant statement`);
+    expect(q(`SELECT count(*) n FROM entitlements`)).toEqual({ n: 1 }); // only the human approval grants access
     const h = (await signed('/device/payments', {})).json.payments ?? [];
     expect(h).toHaveLength(1);
-    expect(h[0]).toMatchObject({ status: 'verified', provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 330000, sender: SENDER, body: GOOD });
+    expect(h[0]).toMatchObject({ status: 'verified', provider: 'cbe', reference: 'FT26ABCDE001', amountMinor: 315000, sender: SENDER, body: GOOD });
     // The verified text survives retention; an unverified one would not.
     { const t = clock.now() + 40 * 86400_000; clock.now = () => t; }
     await runScheduled(env, '*/5 * * * *');
