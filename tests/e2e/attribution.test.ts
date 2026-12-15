@@ -49,12 +49,12 @@ describe('Flow B questionnaire', () => {
     ['M_S Trading', 'client_ads', 330000],
   ])('%s -> %s, price %i decided server-side', async (label, source, price) => {
     await answer(U, label);
-    expect(lastCallback()).toBe('Thank you!');
+    expect(lastCallback()).toBe('✔️ Thank you!');
     // 007C WO-210: the Bertemios (Influencer 2) answer shows standard fee, discount and fee; M_S Trading only the fee.
     expect(lastReply(U)).toBe(
       source === 'influencer2'
-        ? 'Original enrollment fee: 3,300 ETB\nYour discount: 150 ETB\nYour enrollment fee: <b>3,150 ETB</b>'
-        : `Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`,
+        ? '💰 Original enrollment fee: 3,300 ETB\n🎁 Your discount: 150 ETB\n🎟 Your enrollment fee: <b>3,150 ETB</b>'
+        : `🎟 Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`,
     );
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
@@ -79,7 +79,7 @@ describe('Flow B questionnaire', () => {
   it('unanswered question: source stays pending, no price is fixed, and it is never counted as M_S Trading', async () => {
     await begin(U);
     await command(env, U, '/register');
-    expect(lastReply(U)).toBe('Before you register, how did you hear about our masterclass?');
+    expect(lastReply(U)).toBe('📍 Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT acquisition_source, registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ acquisition_source: null, started: 1 });
     expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 });
     expect(categoryOf(null, null)).toBe('pending');
@@ -101,7 +101,7 @@ describe('Flow B questionnaire', () => {
     // Expired.
     clock.now = () => T0 + 3 * 3600_000;
     await press(env, U, data);
-    expect(lastReply(U)).toBe('This question is no longer active. Please return to the main menu to continue.');
+    expect(lastReply(U)).toBe('⚠️ This question is no longer active. Please return to the main menu to continue.');
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
     // Fresh question, answered once; replaying the same press and pressing another answer are refused.
     await begin(U);
@@ -116,10 +116,10 @@ describe('Flow B questionnaire', () => {
   it('interrupted conversation: free text steers back to the question; /start reopens it', async () => {
     await begin(U);
     await webhook(env, { message: { text: 'hello?', chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
-    expect(lastReply(U)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\nHow did you hear about our masterclass?');
+    expect(lastReply(U)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\n📍 How did you hear about our masterclass?');
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     await command(env, U, '/register');
-    expect(lastReply(U)).toBe('Before you register, how did you hear about our masterclass?');
+    expect(lastReply(U)).toBe('📍 Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ started: 1 });
   });
 
@@ -133,9 +133,9 @@ describe('Flow B questionnaire', () => {
     expect(lastReply(U)).toMatch(/^<b>✨ 2027 The Elite Circle Masterclass<\/b>\n\n⭐️ HELLO EVERYONE! How are you doing?/);
     expect(lastReply(U)).not.toContain('Retired variable');
     await command(env, U, '/payment');
-    expect(lastReply(U)).toBe('You have not registered yet.');
+    expect(lastReply(U)).toBe('📍 You have not registered yet.');
     await command(env, U, '/access');
-    expect(lastReply(U)).toBe('You have not registered yet.');
+    expect(lastReply(U)).toBe('📍 You have not registered yet.');
   });
 });
 
@@ -171,7 +171,7 @@ describe('Flow A and first touch', () => {
   it('self-report first: a later valid link does not change source or price', async () => {
     await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toBe('Your enrollment fee is <b>3,300 ETB</b>.'); // nothing about the link: first touch is kept silently
+    expect(lastReply(U)).toBe('🎟 Your enrollment fee is <b>3,300 ETB</b>.'); // nothing about the link: first touch is kept silently
     const e = await enroll(env, U, 'CREATOR');
     expect(e.json).toMatchObject({ priceMinor: 330000, pricingBasis: 'client_ads' });
   });

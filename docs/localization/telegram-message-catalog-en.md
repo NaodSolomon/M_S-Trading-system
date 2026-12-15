@@ -10,58 +10,58 @@ Totals: 64 messages, 24 buttons, 13 entries awaiting owner review.
 |---|---|---|---|---|
 | `welcome_language` | EN-01 | approved (spec) | — | Welcome to M_S Trading!<br>እንኳን ወደ M_S Trading በደህና መጡ!<br><br>Please select your preferred language.<br>እባክዎ የሚመርጡትን ቋንቋ ይምረጡ። |
 | `language_choose` | EN-02 | approved (spec) | — | Please select your preferred language.<br>እባክዎ የሚመርጡትን ቋንቋ ይምረጡ። |
-| `language_updated` | EN-03 | approved (spec) | — | Your language has been updated to English. |
-| `affiliate_welcome` | EN-04 | approved (spec) | fee | Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>Your enrollment fee is <b>{fee} ETB</b>. |
-| `direct_welcome` | EN-05 | approved (spec) | — | Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>How did you hear about our masterclass? |
-| `invalid_link` | EN-06 | approved (spec) | — | Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>We could not recognize that link. How did you hear about our masterclass? |
-| `source_thanks` | EN-07 | approved (spec) | — | Thank you! |
-| `fee` | EN-08 | approved (spec) | fee | Your enrollment fee is <b>{fee} ETB</b>. |
-| `fee_discount` | WO-210 | approved (spec) | standard_fee, discount, fee | Original enrollment fee: {standard_fee} ETB<br>Your discount: {discount} ETB<br>Your enrollment fee: <b>{fee} ETB</b> |
-| `registration_closed` | EN-09 | approved (spec) | — | Registration is not open at the moment. Please check again later. |
-| `no_campaign` | EN-10 | approved (spec) | — | No masterclass is open for registration right now. |
-| `register_needs_source` | EN-11 | approved (spec) | — | Before you register, how did you hear about our masterclass? |
-| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee | Your registration has been completed.<br><br>Enrollment ID: <code>{masked_enrollment_id}</code><br><br>Enrollment fee: <b>{fee} ETB</b>.<br><br>Your enrollment is pending payment verification. |
-| `not_registered` | EN-13 | approved (spec) | — | You have not registered yet. |
-| `payment_info` | EN-14 | approved (spec) | payment_information | {payment_information}<br><br>Never share your PIN, password or one-time verification code. |
-| `payment_info_fallback` | EN-15 | approved (spec) | — | Payment details will be provided by M_S Trading. |
-| `choose_provider` | EN-16 | approved (spec) | — | Which M_S Trading account did you send your payment to? |
-| `send_receipt` | EN-17 | approved (spec) | — | Please send a screenshot or PDF of your payment receipt, or enter your transaction reference, transaction number or transaction ID. |
-| `receipt_received` | EN-18 | approved (spec) | — | Receipt received. We are checking your payment details. |
-| `still_reading` | EN-19 | approved (spec) | — | We are still checking your previous receipt. |
-| `reference_unreadable` | EN-20 | approved (spec) | — | We could not read the transaction reference from your receipt. Please enter the transaction reference, transaction number or transaction ID. |
-| `enter_reference` | EN-21/EN-22 | approved (spec) | — | Enter the transaction reference, transaction number or transaction ID from your payment receipt or payment notification. |
-| `invalid_reference` | EN-23 | approved (spec) | — | Please enter a valid transaction reference, transaction number or transaction ID and try again. |
-| `claim_received` | EN-24 | approved (spec) | — | We have received your payment details. Your payment is being verified. |
-| `claim_open` | EN-25 | approved (spec) | — | Your payment details are already being checked. |
-| `status_awaiting_credit` | EN-26 | approved (spec) | — | We have received your payment details and are waiting to confirm the transaction. |
-| `status_review` | EN-27 | approved (spec) | — | Your payment is under review. We will notify you when the review is complete. |
-| `amount_discrepancy` | EN-28 | approved (spec) | — | The payment amount does not match your enrollment fee. Please contact support so we can review your payment. |
-| `claim_rejected` | EN-29 | approved (spec) | — | We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support. |
-| `payment_used` | EN-30 | approved (spec) | — | This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake. |
-| `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | Your payment has been verified. Welcome to <b>2027 The Elite Circle Masterclass</b>!<br><br>Open your personal invitation and select <b>Request to join</b>.<br><br>Your invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time). |
-| `invite_existing` | EN-32 | approved (spec) | — | Your payment has been verified. Open your personal invitation and select <b>Request to join</b>. |
-| `invite_expired` | EN-33 | approved (spec) | — | Your previous invitation has expired. You can request a new one. |
-| `invite_renewed` | EN-34 | approved (spec) | expiry_date_time_EAT | Your new personal invitation is ready. Open it and select <b>Request to join</b>.<br><br>Your invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time). |
-| `invite_unavailable` | EN-35 | approved (spec) | — | Your payment has been verified, but we could not create your invitation at the moment. Please try again or contact support. |
-| `admitted` | EN-36 | approved (spec) | — | Welcome back! Your enrollment is confirmed, and you have joined the masterclass community. |
-| `access_inactive` | EN-37 | approved (spec) | — | Your masterclass access is not active. Please contact support. |
-| `help` | EN-38 | approved (spec) | — | How can we help?<br><br>Register for the masterclass, submit your receipt, check your enrollment or request assistance using the options below. |
+| `language_updated` | EN-03 | approved (spec) | — | ✔️ Your language has been updated to English. |
+| `affiliate_welcome` | EN-04 | approved (spec) | fee | ✨ Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ If you are a Grade 12 student, please use the following Telegram username to register: <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>🎟 Your enrollment fee is <b>{fee} ETB</b>. |
+| `direct_welcome` | EN-05 | approved (spec) | — | ✨ Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ If you are a Grade 12 student, please use the following Telegram username to register: <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>📍 How did you hear about our masterclass? |
+| `invalid_link` | EN-06 | approved (spec) | — | ✨ Welcome to <b>M_S Trading</b>!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ If you are a Grade 12 student, please use the following Telegram username to register: <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>⚠️ We could not recognize that link. How did you hear about our masterclass? |
+| `source_thanks` | EN-07 | approved (spec) | — | ✔️ Thank you! |
+| `fee` | EN-08 | approved (spec) | fee | 🎟 Your enrollment fee is <b>{fee} ETB</b>. |
+| `fee_discount` | WO-210 | approved (spec) | standard_fee, discount, fee | 💰 Original enrollment fee: {standard_fee} ETB<br>🎁 Your discount: {discount} ETB<br>🎟 Your enrollment fee: <b>{fee} ETB</b> |
+| `registration_closed` | EN-09 | approved (spec) | — | ⌛ Registration is not open at the moment. Please check again later. |
+| `no_campaign` | EN-10 | approved (spec) | — | ⌛ No masterclass is open for registration right now. |
+| `register_needs_source` | EN-11 | approved (spec) | — | 📍 Before you register, how did you hear about our masterclass? |
+| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee | 🎉 Your registration has been completed.<br><br>Enrollment ID: <code>{masked_enrollment_id}</code><br><br>Enrollment fee: <b>{fee} ETB</b>.<br><br>Your enrollment is pending payment verification. |
+| `not_registered` | EN-13 | approved (spec) | — | 📍 You have not registered yet. |
+| `payment_info` | EN-14 | approved (spec) | payment_information | 💸 {payment_information}<br><br>⚠️ Never share your PIN, password or one-time verification code. |
+| `payment_info_fallback` | EN-15 | approved (spec) | — | ⌛ Payment details will be provided by M_S Trading. |
+| `choose_provider` | EN-16 | approved (spec) | — | 💵 Which M_S Trading account did you send your payment to? |
+| `send_receipt` | EN-17 | approved (spec) | — | ✉️ Please send a screenshot or PDF of your payment receipt, or enter your transaction reference, transaction number or transaction ID. |
+| `receipt_received` | EN-18 | approved (spec) | — | ✔️ Receipt received. We are checking your payment details. |
+| `still_reading` | EN-19 | approved (spec) | — | ⌛ We are still checking your previous receipt. |
+| `reference_unreadable` | EN-20 | approved (spec) | — | ⚠️ We could not read the transaction reference from your receipt. Please enter the transaction reference, transaction number or transaction ID. |
+| `enter_reference` | EN-21/EN-22 | approved (spec) | — | ✏️ Enter the transaction reference, transaction number or transaction ID from your payment receipt or payment notification. |
+| `invalid_reference` | EN-23 | approved (spec) | — | ⚠️ Please enter a valid transaction reference, transaction number or transaction ID and try again. |
+| `claim_received` | EN-24 | approved (spec) | — | ⌛ We have received your payment details. Your payment is being verified. |
+| `claim_open` | EN-25 | approved (spec) | — | ⌛ Your payment details are already being checked. |
+| `status_awaiting_credit` | EN-26 | approved (spec) | — | ⌛ We have received your payment details and are waiting to confirm the transaction. |
+| `status_review` | EN-27 | approved (spec) | — | ⌛ Your payment is under review. We will notify you when the review is complete. |
+| `amount_discrepancy` | EN-28 | approved (spec) | — | ⚠️ The payment amount does not match your enrollment fee. Please contact support so we can review your payment. |
+| `claim_rejected` | EN-29 | approved (spec) | — | ⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support. |
+| `payment_used` | EN-30 | approved (spec) | — | ⚠️ This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake. |
+| `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | 🎉 Your payment has been verified. Welcome to <b>2027 The Elite Circle Masterclass</b>!<br><br>Open your personal invitation and select <b>Request to join</b>.<br><br>Your invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time). |
+| `invite_existing` | EN-32 | approved (spec) | — | 🎟 Your payment has been verified. Open your personal invitation and select <b>Request to join</b>. |
+| `invite_expired` | EN-33 | approved (spec) | — | ⌛ Your previous invitation has expired. You can request a new one. |
+| `invite_renewed` | EN-34 | approved (spec) | expiry_date_time_EAT | 🎟 Your new personal invitation is ready. Open it and select <b>Request to join</b>.<br><br>Your invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time). |
+| `invite_unavailable` | EN-35 | approved (spec) | — | ⚠️ Your payment has been verified, but we could not create your invitation at the moment. Please try again or contact support. |
+| `admitted` | EN-36 | approved (spec) | — | 🎉 Welcome back! Your enrollment is confirmed, and you have joined the masterclass community. |
+| `access_inactive` | EN-37 | approved (spec) | — | ⚠️ Your masterclass access is not active. Please contact support. |
+| `help` | EN-38 | approved (spec) | — | 📍 How can we help?<br><br>Register for the masterclass, submit your receipt, check your enrollment or request assistance using the options below. |
 | `about` | EN-39 | approved (spec) | masterclass_title, course_description | <b>{masterclass_title}</b><br><br>{course_description} |
 | `course_fallback` | EN-40 | approved (spec) | — | Course details will be shared by M_S Trading. |
 | `support` | EN-41 | approved (spec) | support_contact | For assistance, please contact M_S Trading through <b>{support_contact}</b>. |
-| `support_official` | P-FC-01 | **PROPOSED — owner review** | — | For assistance with registration, payments or masterclass access, please contact our official customer support team through one of the following Telegram accounts.<br><br>@M_STrading_MASTERCLASS<br>@M_STrading2 |
-| `payment_unavailable` | P-FC-02 | **PROPOSED — owner review** | — | Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open. |
+| `support_official` | P-FC-01 | **PROPOSED — owner review** | — | ✉️ For assistance with registration, payments or masterclass access, please contact our official customer support team through one of the following Telegram accounts.<br><br>@M_STrading_MASTERCLASS<br>@M_STrading2 |
+| `payment_unavailable` | P-FC-02 | **PROPOSED — owner review** | — | ⌛ Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open. |
 | `support_fallback` | EN-42 | approved (spec) | — | For assistance, please contact M_S Trading through the official channel where you found this masterclass. |
-| `inactive_button` | EN-43 | approved (spec) | — | This option is no longer available. Please return to the main menu. |
-| `question_inactive` | EN-44 | approved (spec) | — | This question is no longer active. Please return to the main menu to continue. |
+| `inactive_button` | EN-43 | approved (spec) | — | ⚠️ This option is no longer available. Please return to the main menu. |
+| `question_inactive` | EN-44 | approved (spec) | — | ⚠️ This question is no longer active. Please return to the main menu to continue. |
 | `answer_recorded` | EN-45 | approved (spec) | — | We have already received your answer. If you need help, please contact support. |
 | `cancelled` | EN-46 | approved (spec) | — | The current step has been cancelled. You can continue whenever you are ready. |
-| `file_unsupported` | EN-47 | approved (spec) | — | We could not open this file. Please send a supported image or an unprotected PDF within the file size limit, or enter the transaction reference manually. |
-| `processing_unavailable` | EN-48 | approved (spec) | — | Receipt processing is temporarily unavailable. Please try again or enter your transaction reference manually. |
+| `file_unsupported` | EN-47 | approved (spec) | — | ⚠️ We could not open this file. Please send a supported image or an unprotected PDF within the file size limit, or enter the transaction reference manually. |
+| `processing_unavailable` | EN-48 | approved (spec) | — | ⚠️ Receipt processing is temporarily unavailable. Please try again or enter your transaction reference manually. |
 | `receipt_not_expected` | EN-49 | approved (spec) | — | To send a receipt, tap Submit Receipt first. |
-| `too_many_receipts` | EN-50 | approved (spec) | — | Too many receipts were sent. Please enter the transaction reference manually. |
-| `too_many_claims` | EN-51 | approved (spec) | — | Too many payment submissions were made for this enrollment. Please contact support. |
-| `claim_failed` | EN-52 | approved (spec) | — | Your payment details could not be submitted. Please try again or contact support. |
+| `too_many_receipts` | EN-50 | approved (spec) | — | ⚠️ Too many receipts were sent. Please enter the transaction reference manually. |
+| `too_many_claims` | EN-51 | approved (spec) | — | ⚠️ Too many payment submissions were made for this enrollment. Please contact support. |
+| `claim_failed` | EN-52 | approved (spec) | — | ⚠️ Your payment details could not be submitted. Please try again or contact support. |
 | `forwarded` | EN-53 | approved (spec) | — | Forwarded messages are not processed. Please type your transaction reference when requested, or use the buttons. |
 | `not_understood` | EN-54 | approved (spec) | — | Sorry, I did not understand that. Please use the buttons below. |
 | `support_prompt` | P-SUP-01 | **PROPOSED — owner review** | — | Please describe your question or problem in one message. Our support team will reply to you here. |
@@ -69,9 +69,9 @@ Totals: 64 messages, 24 buttons, 13 entries awaiting owner review.
 | `support_sent` | P-SUP-03 | **PROPOSED — owner review** | — | Thank you. Your message has been sent to our support team. We will reply to you here. |
 | `support_reply` | P-SUP-04 | **PROPOSED — owner review** | reply | <b>M_S Trading support</b><br><br>{reply} |
 | `support_limit` | P-SUP-05 | **PROPOSED — owner review** | — | You have sent several messages to support. Please wait for our reply. |
-| `status_step_account` | P-TG-01 | **PROPOSED — owner review** | — | Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to choose the M_S Trading account you sent your payment to. |
-| `status_step_receipt` | P-TG-02 | **PROPOSED — owner review** | — | Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to send a screenshot or PDF of your receipt, or to enter your transaction reference. |
-| `status_step_reference` | P-TG-03 | **PROPOSED — owner review** | — | Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to enter your transaction reference. |
+| `status_step_account` | P-TG-01 | **PROPOSED — owner review** | — | ⌛ Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to choose the M_S Trading account you sent your payment to. |
+| `status_step_receipt` | P-TG-02 | **PROPOSED — owner review** | — | ⌛ Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to send a screenshot or PDF of your receipt, or to enter your transaction reference. |
+| `status_step_reference` | P-TG-03 | **PROPOSED — owner review** | — | ⌛ Your enrollment is pending payment verification.<br><br>You have not finished submitting your payment details. Tap Continue to enter your transaction reference. |
 
 ## Buttons
 

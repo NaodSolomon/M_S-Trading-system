@@ -20,8 +20,10 @@ interface Entry {
 }
 
 // 007C WO-217: the canonical title replaces the generic "Trading Masterclass" (and its Amharic gloss) everywhere.
-const HEADER_EN = `Welcome to <b>M_S Trading</b>!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
-const HEADER_AM = `እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
+const GRADE12_EN = '✏️ If you are a Grade 12 student, please use the following Telegram username to register: <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>';
+const GRADE12_AM = '✏️ የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>';
+const HEADER_EN = `✨ Welcome to <b>M_S Trading</b>!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
+const HEADER_AM = `✨ እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
 const ENTER_REF_AM = 'የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID)';
 
 export const MESSAGES = {
@@ -33,140 +35,140 @@ export const MESSAGES = {
     am: 'Welcome to M_S Trading!\nእንኳን ወደ M_S Trading በደህና መጡ!\n\nPlease select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።',
   },
   language_choose: { ids: 'EN-02', approved: true, en: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።', am: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።' },
-  language_updated: { ids: 'EN-03', approved: true, en: 'Your language has been updated to English.', am: 'ቋንቋዎ ወደ አማርኛ ተቀይሯል።' },
-  affiliate_welcome: { ids: 'EN-04', approved: true, en: `${HEADER_EN}Your enrollment fee is <b>{fee} ETB</b>.`, am: `${HEADER_AM}የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።` },
-  direct_welcome: { ids: 'EN-05', approved: true, en: `${HEADER_EN}How did you hear about our masterclass?`, am: `${HEADER_AM}ስለ ማስተርክላሳችን ከየት ሰሙ?` },
+  language_updated: { ids: 'EN-03', approved: true, en: '✔️ Your language has been updated to English.', am: '✔️ ቋንቋዎ ወደ አማርኛ ተቀይሯል።' },
+  affiliate_welcome: { ids: 'EN-04', approved: true, en: `${HEADER_EN}${GRADE12_EN}\n\n🎟 Your enrollment fee is <b>{fee} ETB</b>.`, am: `${HEADER_AM}${GRADE12_AM}\n\n🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።` },
+  direct_welcome: { ids: 'EN-05', approved: true, en: `${HEADER_EN}${GRADE12_EN}\n\n📍 How did you hear about our masterclass?`, am: `${HEADER_AM}${GRADE12_AM}\n\n📍 ስለ ማስተርክላሳችን ከየት ሰሙ?` },
   invalid_link: {
     ids: 'EN-06',
     approved: true,
-    en: `${HEADER_EN}We could not recognize that link. How did you hear about our masterclass?`,
-    am: `${HEADER_AM}ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ?`,
+    en: `${HEADER_EN}${GRADE12_EN}\n\n⚠️ We could not recognize that link. How did you hear about our masterclass?`,
+    am: `${HEADER_AM}${GRADE12_AM}\n\n⚠️ ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ?`,
   },
 
   // ---- 02 Acquisition and registration ----
-  source_thanks: { ids: 'EN-07', approved: true, en: 'Thank you!', am: 'እናመሰግናለን!' },
-  fee: { ids: 'EN-08', approved: true, en: 'Your enrollment fee is <b>{fee} ETB</b>.', am: 'የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።' },
+  source_thanks: { ids: 'EN-07', approved: true, en: '✔️ Thank you!', am: '✔️ እናመሰግናለን!' },
+  fee: { ids: 'EN-08', approved: true, en: '🎟 Your enrollment fee is <b>{fee} ETB</b>.', am: '🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።' },
   // 007C WO-210, founder-supplied wording: only after the Bertemios answer, in place of EN-08 (no extra step).
   fee_discount: {
     ids: 'WO-210',
     approved: true,
-    en: 'Original enrollment fee: {standard_fee} ETB\nYour discount: {discount} ETB\nYour enrollment fee: <b>{fee} ETB</b>',
-    am: 'መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\nየተሰጥዎት ቅናሽ፦ {discount} ብር\nየሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
+    en: '💰 Original enrollment fee: {standard_fee} ETB\n🎁 Your discount: {discount} ETB\n🎟 Your enrollment fee: <b>{fee} ETB</b>',
+    am: '💰 መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\n🎁 የተሰጥዎት ቅናሽ፦ {discount} ብር\n🎟 የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
   },
-  registration_closed: { ids: 'EN-09', approved: true, en: 'Registration is not open at the moment. Please check again later.', am: 'ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
-  no_campaign: { ids: 'EN-10', approved: true, en: 'No masterclass is open for registration right now.', am: 'በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
-  register_needs_source: { ids: 'EN-11', approved: true, en: 'Before you register, how did you hear about our masterclass?', am: 'ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ?' },
+  registration_closed: { ids: 'EN-09', approved: true, en: '⌛ Registration is not open at the moment. Please check again later.', am: '⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
+  no_campaign: { ids: 'EN-10', approved: true, en: '⌛ No masterclass is open for registration right now.', am: '⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
+  register_needs_source: { ids: 'EN-11', approved: true, en: '📍 Before you register, how did you hear about our masterclass?', am: '📍 ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ?' },
   registered: {
     ids: 'EN-12',
     approved: true,
-    en: 'Your registration has been completed.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: <b>{fee} ETB</b>.\n\nYour enrollment is pending payment verification.',
-    am: 'ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ <b>{fee} ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
+    en: '🎉 Your registration has been completed.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: <b>{fee} ETB</b>.\n\nYour enrollment is pending payment verification.',
+    am: '🎉 ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ <b>{fee} ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
   },
-  not_registered: { ids: 'EN-13', approved: true, en: 'You have not registered yet.', am: 'እስካሁን አልተመዘገቡም።' },
+  not_registered: { ids: 'EN-13', approved: true, en: '📍 You have not registered yet.', am: '📍 እስካሁን አልተመዘገቡም።' },
 
   // ---- 03 Payment and receipt submission ----
   // The security reminder appears here only (EN-14), not in support, receipt or other messages.
   payment_info: {
     ids: 'EN-14',
     approved: true,
-    en: '{payment_information}\n\nNever share your PIN, password or one-time verification code.',
-    am: '{payment_information}\n\nየይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ።',
+    en: '💸 {payment_information}\n\n⚠️ Never share your PIN, password or one-time verification code.',
+    am: '💸 {payment_information}\n\n⚠️ የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ።',
   },
-  payment_info_fallback: { ids: 'EN-15', approved: true, en: 'Payment details will be provided by M_S Trading.', am: 'የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ።' },
-  choose_provider: { ids: 'EN-16', approved: true, en: 'Which M_S Trading account did you send your payment to?', am: 'ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?' },
+  payment_info_fallback: { ids: 'EN-15', approved: true, en: '⌛ Payment details will be provided by M_S Trading.', am: '⌛ የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ።' },
+  choose_provider: { ids: 'EN-16', approved: true, en: '💵 Which M_S Trading account did you send your payment to?', am: '💵 ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?' },
   send_receipt: {
     ids: 'EN-17',
     approved: true,
-    en: 'Please send a screenshot or PDF of your payment receipt, or enter your transaction reference, transaction number or transaction ID.',
-    am: `እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።`,
+    en: '✉️ Please send a screenshot or PDF of your payment receipt, or enter your transaction reference, transaction number or transaction ID.',
+    am: `✉️ እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።`,
   },
-  receipt_received: { ids: 'EN-18', approved: true, en: 'Receipt received. We are checking your payment details.', am: 'ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።' },
-  still_reading: { ids: 'EN-19', approved: true, en: 'We are still checking your previous receipt.', am: 'ቀደም ብለው የላኩትን ደረሰኝ አሁንም እያረጋገጥን ነው።' },
+  receipt_received: { ids: 'EN-18', approved: true, en: '✔️ Receipt received. We are checking your payment details.', am: '✔️ ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው።' },
+  still_reading: { ids: 'EN-19', approved: true, en: '⌛ We are still checking your previous receipt.', am: '⌛ ቀደም ብለው የላኩትን ደረሰኝ አሁንም እያረጋገጥን ነው።' },
 
   // ---- 04 Reference-only fallback (no amount, payer, date or status is ever asked for) ----
   reference_unreadable: {
     ids: 'EN-20',
     approved: true,
-    en: 'We could not read the transaction reference from your receipt. Please enter the transaction reference, transaction number or transaction ID.',
-    am: `ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።`,
+    en: '⚠️ We could not read the transaction reference from your receipt. Please enter the transaction reference, transaction number or transaction ID.',
+    am: `⚠️ ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ።`,
   },
   enter_reference: {
     ids: 'EN-21/EN-22',
     approved: true,
-    en: 'Enter the transaction reference, transaction number or transaction ID from your payment receipt or payment notification.',
-    am: `ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን ${ENTER_REF_AM} ያስገቡ።`,
+    en: '✏️ Enter the transaction reference, transaction number or transaction ID from your payment receipt or payment notification.',
+    am: `✏️ ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን ${ENTER_REF_AM} ያስገቡ።`,
   },
   invalid_reference: {
     ids: 'EN-23',
     approved: true,
-    en: 'Please enter a valid transaction reference, transaction number or transaction ID and try again.',
-    am: `እባክዎ ትክክለኛ ${ENTER_REF_AM} ያስገቡና እንደገና ይሞክሩ።`,
+    en: '⚠️ Please enter a valid transaction reference, transaction number or transaction ID and try again.',
+    am: `⚠️ እባክዎ ትክክለኛ ${ENTER_REF_AM} ያስገቡና እንደገና ይሞክሩ።`,
   },
 
   // ---- 05 Payment verification ----
-  claim_received: { ids: 'EN-24', approved: true, en: 'We have received your payment details. Your payment is being verified.', am: 'የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።' },
-  claim_open: { ids: 'EN-25', approved: true, en: 'Your payment details are already being checked.', am: 'የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው።' },
-  status_awaiting_credit: { ids: 'EN-26', approved: true, en: 'We have received your payment details and are waiting to confirm the transaction.', am: 'የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው።' },
-  status_review: { ids: 'EN-27', approved: true, en: 'Your payment is under review. We will notify you when the review is complete.', am: 'ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን።' },
+  claim_received: { ids: 'EN-24', approved: true, en: '⌛ We have received your payment details. Your payment is being verified.', am: '⌛ የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።' },
+  claim_open: { ids: 'EN-25', approved: true, en: '⌛ Your payment details are already being checked.', am: '⌛ የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው።' },
+  status_awaiting_credit: { ids: 'EN-26', approved: true, en: '⌛ We have received your payment details and are waiting to confirm the transaction.', am: '⌛ የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው።' },
+  status_review: { ids: 'EN-27', approved: true, en: '⌛ Your payment is under review. We will notify you when the review is complete.', am: '⌛ ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን።' },
   amount_discrepancy: {
     ids: 'EN-28',
     approved: true,
-    en: 'The payment amount does not match your enrollment fee. Please contact support so we can review your payment.',
-    am: 'የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
+    en: '⚠️ The payment amount does not match your enrollment fee. Please contact support so we can review your payment.',
+    am: '⚠️ የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
   },
   claim_rejected: {
     ids: 'EN-29',
     approved: true,
-    en: 'We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support.',
-    am: 'የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
+    en: '⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support.',
+    am: '⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
   payment_used: {
     ids: 'EN-30',
     approved: true,
-    en: 'This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.',
-    am: 'ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
+    en: '⚠️ This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.',
+    am: '⚠️ ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
   },
 
   // ---- 06 Community invitation (sent only with the actual link; no "preparing" or "on its way" messages) ----
   access_granted: {
     ids: 'EN-31',
     approved: true,
-    en: `Your payment has been verified. Welcome to <b>${CAMPAIGN_TITLE}</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).`,
-    am: `ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>${CAMPAIGN_TITLE}</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።`,
+    en: `🎉 Your payment has been verified. Welcome to <b>${CAMPAIGN_TITLE}</b>!\n\nOpen your personal invitation and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).`,
+    am: `🎉 ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>${CAMPAIGN_TITLE}</b> በደህና መጡ!\n\nየግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።`,
   },
   invite_existing: {
     ids: 'EN-32',
     approved: true,
-    en: 'Your payment has been verified. Open your personal invitation and select <b>Request to join</b>.',
-    am: 'ክፍያዎ ተረጋግጧል። የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።',
+    en: '🎟 Your payment has been verified. Open your personal invitation and select <b>Request to join</b>.',
+    am: '🎟 ክፍያዎ ተረጋግጧል። የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።',
   },
-  invite_expired: { ids: 'EN-33', approved: true, en: 'Your previous invitation has expired. You can request a new one.', am: 'የቀድሞ መጋበዣዎ ጊዜው አልፎበታል። አዲስ መጋበዣ መጠየቅ ይችላሉ።' },
+  invite_expired: { ids: 'EN-33', approved: true, en: '⌛ Your previous invitation has expired. You can request a new one.', am: '⌛ የቀድሞ መጋበዣዎ ጊዜው አልፎበታል። አዲስ መጋበዣ መጠየቅ ይችላሉ።' },
   invite_renewed: {
     ids: 'EN-34',
     approved: true,
-    en: 'Your new personal invitation is ready. Open it and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).',
-    am: 'አዲሱ የግል መጋበዣዎ ዝግጁ ነው። ይክፈቱትና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።',
+    en: '🎟 Your new personal invitation is ready. Open it and select <b>Request to join</b>.\n\nYour invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time).',
+    am: '🎟 አዲሱ የግል መጋበዣዎ ዝግጁ ነው። ይክፈቱትና «Request to join» የሚለውን ይምረጡ።\n\nመጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል።',
   },
   invite_unavailable: {
     ids: 'EN-35',
     approved: true,
-    en: 'Your payment has been verified, but we could not create your invitation at the moment. Please try again or contact support.',
-    am: 'ክፍያዎ ተረጋግጧል፣ ነገር ግን በአሁኑ ጊዜ መጋበዣዎን መፍጠር አልቻልንም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
+    en: '⚠️ Your payment has been verified, but we could not create your invitation at the moment. Please try again or contact support.',
+    am: '⚠️ ክፍያዎ ተረጋግጧል፣ ነገር ግን በአሁኑ ጊዜ መጋበዣዎን መፍጠር አልቻልንም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
   admitted: {
     ids: 'EN-36',
     approved: true,
-    en: 'Welcome back! Your enrollment is confirmed, and you have joined the masterclass community.',
-    am: 'እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን ማህበረሰብም ተቀላቅለዋል።',
+    en: '🎉 Welcome back! Your enrollment is confirmed, and you have joined the masterclass community.',
+    am: '🎉 እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን ማህበረሰብም ተቀላቅለዋል።',
   },
-  access_inactive: { ids: 'EN-37', approved: true, en: 'Your masterclass access is not active. Please contact support.', am: 'የማስተርክላስ መዳረሻዎ (Access) አሁን ንቁ አይደለም። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።' },
+  access_inactive: { ids: 'EN-37', approved: true, en: '⚠️ Your masterclass access is not active. Please contact support.', am: '⚠️ የማስተርክላስ መዳረሻዎ (Access) አሁን ንቁ አይደለም። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።' },
 
   // ---- 07 Help and course information ----
   help: {
     ids: 'EN-38',
     approved: true,
-    en: 'How can we help?\n\nRegister for the masterclass, submit your receipt, check your enrollment or request assistance using the options below.',
-    am: 'እንዴት ልንረዳዎ እንችላለን?\n\nከታች ያሉትን አማራጮች በመጠቀም ለማስተርክላሱ ይመዝገቡ፣ ደረሰኝዎን ያስገቡ፣ ምዝገባዎን ያረጋግጡ ወይም እገዛ ይጠይቁ።',
+    en: '📍 How can we help?\n\nRegister for the masterclass, submit your receipt, check your enrollment or request assistance using the options below.',
+    am: '📍 እንዴት ልንረዳዎ እንችላለን?\n\nከታች ያሉትን አማራጮች በመጠቀም ለማስተርክላሱ ይመዝገቡ፣ ደረሰኝዎን ያስገቡ፣ ምዝገባዎን ያረጋግጡ ወይም እገዛ ይጠይቁ።',
   },
   about: { ids: 'EN-39', approved: true, en: '<b>{masterclass_title}</b>\n\n{course_description}', am: '<b>{masterclass_title}</b>\n\n{course_description}' },
   course_fallback: { ids: 'EN-40', approved: true, en: 'Course details will be shared by M_S Trading.', am: 'የኮርሱ ዝርዝር መረጃዎች በ M_S Trading በኩል ይጋራሉ።' },
@@ -175,15 +177,15 @@ export const MESSAGES = {
   support_official: {
     ids: 'P-FC-01',
     approved: false,
-    en: 'For assistance with registration, payments or masterclass access, please contact our official customer support team through one of the following Telegram accounts.\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
-    am: 'ስለ ምዝገባ፣ ክፍያ ወይም ማስተርክላሱን ስለመቀላቀል እገዛ ከፈለጉ፣ ከሚከተሉት ይፋዊ የቴሌግራም አካውንቶች በአንዱ የደንበኞች አገልግሎት ቡድናችንን ያነጋግሩ።\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
+    en: '✉️ For assistance with registration, payments or masterclass access, please contact our official customer support team through one of the following Telegram accounts.\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
+    am: '✉️ ስለ ምዝገባ፣ ክፍያ ወይም ማስተርክላሱን ስለመቀላቀል እገዛ ከፈለጉ፣ ከሚከተሉት ይፋዊ የቴሌግራም አካውንቶች በአንዱ የደንበኞች አገልግሎት ቡድናችንን ያነጋግሩ።\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
   },
   // Shown instead of payment details while PAYMENT_FLOW_ENABLED is false: never solicits a transfer.
   payment_unavailable: {
     ids: 'P-FC-02',
     approved: false,
-    en: 'Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open.',
-    am: 'ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን።',
+    en: '⌛ Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open.',
+    am: '⌛ ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን።',
   },
   support_fallback: {
     ids: 'EN-42',
@@ -193,33 +195,33 @@ export const MESSAGES = {
   },
 
   // ---- 08 Errors and recovery ----
-  inactive_button: { ids: 'EN-43', approved: true, en: 'This option is no longer available. Please return to the main menu.', am: 'ይህ አማራጭ ከአሁን በኋላ አይሰራም። እባክዎ ወደ ዋናው ማውጫ ይመለሱ።' },
-  question_inactive: { ids: 'EN-44', approved: true, en: 'This question is no longer active. Please return to the main menu to continue.', am: 'ይህ ጥያቄ ከአሁን በኋላ አይሰራም። ለመቀጠል እባክዎ ወደ ዋናው ማውጫ ይመለሱ።' },
+  inactive_button: { ids: 'EN-43', approved: true, en: '⚠️ This option is no longer available. Please return to the main menu.', am: '⚠️ ይህ አማራጭ ከአሁን በኋላ አይሰራም። እባክዎ ወደ ዋናው ማውጫ ይመለሱ።' },
+  question_inactive: { ids: 'EN-44', approved: true, en: '⚠️ This question is no longer active. Please return to the main menu to continue.', am: '⚠️ ይህ ጥያቄ ከአሁን በኋላ አይሰራም። ለመቀጠል እባክዎ ወደ ዋናው ማውጫ ይመለሱ።' },
   answer_recorded: { ids: 'EN-45', approved: true, en: 'We have already received your answer. If you need help, please contact support.', am: 'መልስዎን ቀድሞውኑ ተቀብለናል። እገዛ ከፈለጉ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።' },
   cancelled: { ids: 'EN-46', approved: true, en: 'The current step has been cancelled. You can continue whenever you are ready.', am: 'የአሁኑ ደረጃ ተሰርዟል። ዝግጁ ሲሆኑ መቀጠል ይችላሉ።' },
   file_unsupported: {
     ids: 'EN-47',
     approved: true,
-    en: 'We could not open this file. Please send a supported image or an unprotected PDF within the file size limit, or enter the transaction reference manually.',
-    am: 'ይህንን ፋይል መክፈት አልቻልንም። እባክዎ የሚደገፍ ምስል ወይም በይለፍ ቃል ያልተቆለፈ እና ከተፈቀደው የፋይል መጠን ያልበለጠ PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።',
+    en: '⚠️ We could not open this file. Please send a supported image or an unprotected PDF within the file size limit, or enter the transaction reference manually.',
+    am: '⚠️ ይህንን ፋይል መክፈት አልቻልንም። እባክዎ የሚደገፍ ምስል ወይም በይለፍ ቃል ያልተቆለፈ እና ከተፈቀደው የፋይል መጠን ያልበለጠ PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።',
   },
   processing_unavailable: {
     ids: 'EN-48',
     approved: true,
-    en: 'Receipt processing is temporarily unavailable. Please try again or enter your transaction reference manually.',
-    am: 'ደረሰኝ የማንበብ አገልግሎት ለጊዜው አይሰራም። እባክዎ እንደገና ይሞክሩ ወይም የግብይት ማጣቀሻ ቁጥርዎን በእጅ ያስገቡ።',
+    en: '⚠️ Receipt processing is temporarily unavailable. Please try again or enter your transaction reference manually.',
+    am: '⚠️ ደረሰኝ የማንበብ አገልግሎት ለጊዜው አይሰራም። እባክዎ እንደገና ይሞክሩ ወይም የግብይት ማጣቀሻ ቁጥርዎን በእጅ ያስገቡ።',
   },
   receipt_not_expected: { ids: 'EN-49', approved: true, en: 'To send a receipt, tap Submit Receipt first.', am: 'ደረሰኝ ለመላክ፣ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ።' },
 
   // ---- 09 Other recovery messages ----
-  too_many_receipts: { ids: 'EN-50', approved: true, en: 'Too many receipts were sent. Please enter the transaction reference manually.', am: 'በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።' },
+  too_many_receipts: { ids: 'EN-50', approved: true, en: '⚠️ Too many receipts were sent. Please enter the transaction reference manually.', am: '⚠️ በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።' },
   too_many_claims: {
     ids: 'EN-51',
     approved: true,
-    en: 'Too many payment submissions were made for this enrollment. Please contact support.',
-    am: 'ለዚህ ምዝገባ በጣም ብዙ የክፍያ ማረጋገጫ ጥያቄዎች ቀርበዋል። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
+    en: '⚠️ Too many payment submissions were made for this enrollment. Please contact support.',
+    am: '⚠️ ለዚህ ምዝገባ በጣም ብዙ የክፍያ ማረጋገጫ ጥያቄዎች ቀርበዋል። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
   },
-  claim_failed: { ids: 'EN-52', approved: true, en: 'Your payment details could not be submitted. Please try again or contact support.', am: 'የክፍያ ዝርዝርዎን ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ።' },
+  claim_failed: { ids: 'EN-52', approved: true, en: '⚠️ Your payment details could not be submitted. Please try again or contact support.', am: '⚠️ የክፍያ ዝርዝርዎን ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ።' },
   forwarded: {
     ids: 'EN-53',
     approved: true,
@@ -250,20 +252,20 @@ export const MESSAGES = {
   status_step_account: {
     ids: 'P-TG-01',
     approved: false,
-    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to choose the M_S Trading account you sent your payment to.',
-    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። ክፍያዎን የላኩበትን የ M_S Trading ሂሳብ ለመምረጥ «ቀጥል» የሚለውን ይንኩ።',
+    en: '⌛ Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to choose the M_S Trading account you sent your payment to.',
+    am: '⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። ክፍያዎን የላኩበትን የ M_S Trading ሂሳብ ለመምረጥ «ቀጥል» የሚለውን ይንኩ።',
   },
   status_step_receipt: {
     ids: 'P-TG-02',
     approved: false,
-    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to send a screenshot or PDF of your receipt, or to enter your transaction reference.',
-    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
+    en: '⌛ Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to send a screenshot or PDF of your receipt, or to enter your transaction reference.',
+    am: '⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
   },
   status_step_reference: {
     ids: 'P-TG-03',
     approved: false,
-    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to enter your transaction reference.',
-    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
+    en: '⌛ Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to enter your transaction reference.',
+    am: '⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
   },
 } as const satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;

@@ -24,15 +24,15 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
     expect(lastReply(user)).not.toMatch(/ETB/); // no price before the source is known
     await tap(env, user, how.answer);
   }
-  expect(lastReply(user)).toMatch(/Your enrollment fee is <b>3,[03]00 ETB<\/b>\.|Your discount: 150 ETB\nYour enrollment fee: <b>3,150 ETB<\/b>/);
+  expect(lastReply(user)).toMatch(/Your enrollment fee is <b>3,[03]00 ETB<\/b>\.|Your discount: 150 ETB\n🎟 Your enrollment fee: <b>3,150 ETB<\/b>/);
   await tap(env, user, 'Register Now');
-  expect(lastReply(user)).toMatch(/^Your registration has been completed\.[\s\S]*Enrollment fee: <b>3,[0-3][05]0 ETB<\/b>/);
+  expect(lastReply(user)).toMatch(/^🎉 Your registration has been completed\.[\s\S]*Enrollment fee: <b>3,[0-3][05]0 ETB<\/b>/);
   await tap(env, user, 'Submit Receipt');
   expect(lastButtons(user).map(([l]) => l)).toEqual(['CBE', 'telebirr', 'Cancel']);
   await tap(env, user, provider);
   await tap(env, user, 'Enter Reference Manually');
   await say(user, reference);
-  expect(lastReply(user)).toBe('We have received your payment details. Your payment is being verified.'); // EN-24, no payer digits asked
+  expect(lastReply(user)).toBe('⌛ We have received your payment details. Your payment is being verified.'); // EN-24, no payer digits asked
   return q<{ id: string; amount_minor: number; payer_hint: string | null; status: string }>(
     `SELECT c.id, c.amount_minor, c.payer_hint, c.status FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`,
     user,
@@ -71,14 +71,14 @@ describe('Telegram-first customer journey (no website)', () => {
     const d = await telegramJourney(D, { answer: 'Creator Two (SYNTHETIC)' }, 'CBE', 'FT26TGFIRSTA');
     expect(q(`SELECT status, review_reason FROM payment_claims WHERE id = ?`, d.id)).toMatchObject({ status: 'review', review_reason: expect.stringContaining('credit_allocated') });
     await say(D, '/status');
-    expect(lastReply(D)).toBe('This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.');
+    expect(lastReply(D)).toBe('⚠️ This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.');
     expect(lastReply(D)).not.toMatch(/7700000001|Synthetic/);
     expect(n(`enrollments WHERE status = 'paid'`)).toBe(3);
     await processOutbox(env);
     for (const u of [A, B, C]) await joinRequest(env, u, inviteLinkFor(u)!);
     expect(n('joins')).toBe(3);
     await say(C, '/start');
-    expect(lastReply(C)).toMatch(/^Welcome back! Your enrollment is confirmed/);
+    expect(lastReply(C)).toMatch(/^🎉 Welcome back! Your enrollment is confirmed/);
     expect(lastButtons(C).map(([l]) => l)).not.toContain('M_S Trading'); // a finalized source is never asked again
 
     const an = computeAnalytics((await loadDataset(env.DB))!, resolveRange('today', clock.now(), { opens_at: '2026-12-10T21:00:00.000Z' })!, {}, clock.now());

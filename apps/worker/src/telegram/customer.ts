@@ -10,7 +10,8 @@ import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, pr
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
 import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
-import { telegram } from './client.ts';
+import { telegram, TelegramApiError } from './client.ts';
+import { buttonIcon, hasCustomEmoji, withCustomEmoji } from './emoji.ts';
 import { ABOUT } from './about.ts';
 import { splitMessage } from './split.ts';
 import { customerMessage, endCompose, openCompose, supportEnabled, takeCompose, type Stage } from '../support/index.ts';
@@ -20,7 +21,7 @@ const REF_PAYLOAD = /^ref_([A-Za-z0-9_-]{2,32})$/;
 const FLOW_TTL_MS = 30 * 60_000;
 const NAV_BUTTON_MAX_AGE_S = 7 * 86400; // menu and language buttons on older messages are refused (M37)
 
-type Button = { text: string; callback_data: string } | { text: string; url: string };
+type Button = ({ text: string; callback_data: string } | { text: string; url: string }) & { icon_custom_emoji_id?: string };
 export type BotReply = string | { text: string; reply_markup?: unknown; parse_mode?: 'HTML' };
 export type Who = { id: string; name: string | null };
 interface Ctx {
@@ -44,7 +45,7 @@ export const CUSTOMER_HELP = [
 ].join('\n');
 
 // ---- Rendering ----
-const nav = (lang: Lang, key: ButtonKey, action: string): Button => ({ text: label(lang, key), callback_data: `n:${action}` });
+const nav = (lang: Lang, key: ButtonKey, action: string): Button => ({ text: label(lang, key), callback_data: `n:${action}`, ...buttonIcon(key) });
 const flowBtn = (lang: Lang, key: ButtonKey, nonce: string, action: string): Button => ({ text: label(lang, key), callback_data: `f:${nonce}:${action}` });
 
 function view(ctx: Ctx, parts: string | string[], rows: Button[][] = []): BotReply {
@@ -597,7 +598,19 @@ export async function sendReply(env: Env, chatId: string, r: BotReply) {
   const send = telegram(env);
   for (const [i, part] of parts.entries()) {
     const last = i === parts.length - 1;
-    await send('sendMessage', { chat_id: chatId, text: part, link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(last && reply_markup ? { reply_markup } : {}) });
+    const body = (text: string, markup: unknown) => ({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(markup ? { reply_markup: markup } : {}) });
+    const markup = last ? reply_markup : undefined;
+    // Custom emoji (WO-14) are an upgrade only: if Telegram refuses them, the same part goes out once as standard Unicode.
+    if (parse_mode && hasCustomEmoji()) {
+      try {
+        await send('sendMessage', body(withCustomEmoji(part), markup));
+        continue;
+      } catch (e) {
+        if (!(e instanceof TelegramApiError && e.code === 400)) throw e;
+        if (markup) (markup as { inline_keyboard: Button[][] }).inline_keyboard.forEach((row) => row.forEach((b) => delete b.icon_custom_emoji_id));
+      }
+    }
+    await send('sendMessage', body(part, markup));
   }
 }
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');

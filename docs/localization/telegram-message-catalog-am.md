@@ -10,58 +10,58 @@ Totals: 64 messages, 24 buttons, 13 entries awaiting owner review.
 |---|---|---|---|---|
 | `welcome_language` | EN-01 | approved (spec) | — | Welcome to M_S Trading!<br>እንኳን ወደ M_S Trading በደህና መጡ!<br><br>Please select your preferred language.<br>እባክዎ የሚመርጡትን ቋንቋ ይምረጡ። |
 | `language_choose` | EN-02 | approved (spec) | — | Please select your preferred language.<br>እባክዎ የሚመርጡትን ቋንቋ ይምረጡ። |
-| `language_updated` | EN-03 | approved (spec) | — | ቋንቋዎ ወደ አማርኛ ተቀይሯል። |
-| `affiliate_welcome` | EN-04 | approved (spec) | fee | እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው። |
-| `direct_welcome` | EN-05 | approved (spec) | — | እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>ስለ ማስተርክላሳችን ከየት ሰሙ? |
-| `invalid_link` | EN-06 | approved (spec) | — | እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ? |
-| `source_thanks` | EN-07 | approved (spec) | — | እናመሰግናለን! |
-| `fee` | EN-08 | approved (spec) | fee | የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው። |
-| `fee_discount` | WO-210 | approved (spec) | standard_fee, discount, fee | መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር<br>የተሰጥዎት ቅናሽ፦ {discount} ብር<br>የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b> |
-| `registration_closed` | EN-09 | approved (spec) | — | ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ። |
-| `no_campaign` | EN-10 | approved (spec) | — | በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም። |
-| `register_needs_source` | EN-11 | approved (spec) | — | ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ? |
-| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee | ምዝገባዎ ተጠናቋል።<br><br>የምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code><br><br>የምዝገባ ክፍያ፦ <b>{fee} ብር (ETB)</b>።<br><br>ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው። |
-| `not_registered` | EN-13 | approved (spec) | — | እስካሁን አልተመዘገቡም። |
-| `payment_info` | EN-14 | approved (spec) | payment_information | {payment_information}<br><br>የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ። |
-| `payment_info_fallback` | EN-15 | approved (spec) | — | የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ። |
-| `choose_provider` | EN-16 | approved (spec) | — | ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው? |
-| `send_receipt` | EN-17 | approved (spec) | — | እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ። |
-| `receipt_received` | EN-18 | approved (spec) | — | ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው። |
-| `still_reading` | EN-19 | approved (spec) | — | ቀደም ብለው የላኩትን ደረሰኝ አሁንም እያረጋገጥን ነው። |
-| `reference_unreadable` | EN-20 | approved (spec) | — | ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ። |
-| `enter_reference` | EN-21/EN-22 | approved (spec) | — | ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ። |
-| `invalid_reference` | EN-23 | approved (spec) | — | እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ። |
-| `claim_received` | EN-24 | approved (spec) | — | የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው። |
-| `claim_open` | EN-25 | approved (spec) | — | የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው። |
-| `status_awaiting_credit` | EN-26 | approved (spec) | — | የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው። |
-| `status_review` | EN-27 | approved (spec) | — | ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን። |
-| `amount_discrepancy` | EN-28 | approved (spec) | — | የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
-| `claim_rejected` | EN-29 | approved (spec) | — | የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
-| `payment_used` | EN-30 | approved (spec) | — | ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
-| `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>2027 The Elite Circle Masterclass</b> በደህና መጡ!<br><br>የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።<br><br>መጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል። |
-| `invite_existing` | EN-32 | approved (spec) | — | ክፍያዎ ተረጋግጧል። የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ። |
-| `invite_expired` | EN-33 | approved (spec) | — | የቀድሞ መጋበዣዎ ጊዜው አልፎበታል። አዲስ መጋበዣ መጠየቅ ይችላሉ። |
-| `invite_renewed` | EN-34 | approved (spec) | expiry_date_time_EAT | አዲሱ የግል መጋበዣዎ ዝግጁ ነው። ይክፈቱትና «Request to join» የሚለውን ይምረጡ።<br><br>መጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል። |
-| `invite_unavailable` | EN-35 | approved (spec) | — | ክፍያዎ ተረጋግጧል፣ ነገር ግን በአሁኑ ጊዜ መጋበዣዎን መፍጠር አልቻልንም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
-| `admitted` | EN-36 | approved (spec) | — | እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን ማህበረሰብም ተቀላቅለዋል። |
-| `access_inactive` | EN-37 | approved (spec) | — | የማስተርክላስ መዳረሻዎ (Access) አሁን ንቁ አይደለም። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
-| `help` | EN-38 | approved (spec) | — | እንዴት ልንረዳዎ እንችላለን?<br><br>ከታች ያሉትን አማራጮች በመጠቀም ለማስተርክላሱ ይመዝገቡ፣ ደረሰኝዎን ያስገቡ፣ ምዝገባዎን ያረጋግጡ ወይም እገዛ ይጠይቁ። |
+| `language_updated` | EN-03 | approved (spec) | — | ✔️ ቋንቋዎ ወደ አማርኛ ተቀይሯል። |
+| `affiliate_welcome` | EN-04 | approved (spec) | fee | ✨ እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው። |
+| `direct_welcome` | EN-05 | approved (spec) | — | ✨ እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>📍 ስለ ማስተርክላሳችን ከየት ሰሙ? |
+| `invalid_link` | EN-06 | approved (spec) | — | ✨ እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!<br><br><b>2027 The Elite Circle Masterclass</b><br><br>✏️ የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a><br><br>⚠️ ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ? |
+| `source_thanks` | EN-07 | approved (spec) | — | ✔️ እናመሰግናለን! |
+| `fee` | EN-08 | approved (spec) | fee | 🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው። |
+| `fee_discount` | WO-210 | approved (spec) | standard_fee, discount, fee | 💰 መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር<br>🎁 የተሰጥዎት ቅናሽ፦ {discount} ብር<br>🎟 የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b> |
+| `registration_closed` | EN-09 | approved (spec) | — | ⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ። |
+| `no_campaign` | EN-10 | approved (spec) | — | ⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም። |
+| `register_needs_source` | EN-11 | approved (spec) | — | 📍 ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ? |
+| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee | 🎉 ምዝገባዎ ተጠናቋል።<br><br>የምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code><br><br>የምዝገባ ክፍያ፦ <b>{fee} ብር (ETB)</b>።<br><br>ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው። |
+| `not_registered` | EN-13 | approved (spec) | — | 📍 እስካሁን አልተመዘገቡም። |
+| `payment_info` | EN-14 | approved (spec) | payment_information | 💸 {payment_information}<br><br>⚠️ የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ። |
+| `payment_info_fallback` | EN-15 | approved (spec) | — | ⌛ የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ። |
+| `choose_provider` | EN-16 | approved (spec) | — | 💵 ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው? |
+| `send_receipt` | EN-17 | approved (spec) | — | ✉️ እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ። |
+| `receipt_received` | EN-18 | approved (spec) | — | ✔️ ደረሰኝዎ ደርሶናል። የክፍያ ዝርዝርዎን እያረጋገጥን ነው። |
+| `still_reading` | EN-19 | approved (spec) | — | ⌛ ቀደም ብለው የላኩትን ደረሰኝ አሁንም እያረጋገጥን ነው። |
+| `reference_unreadable` | EN-20 | approved (spec) | — | ⚠️ ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ። |
+| `enter_reference` | EN-21/EN-22 | approved (spec) | — | ✏️ ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ። |
+| `invalid_reference` | EN-23 | approved (spec) | — | ⚠️ እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ። |
+| `claim_received` | EN-24 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው። |
+| `claim_open` | EN-25 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው። |
+| `status_awaiting_credit` | EN-26 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው። |
+| `status_review` | EN-27 | approved (spec) | — | ⌛ ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን። |
+| `amount_discrepancy` | EN-28 | approved (spec) | — | ⚠️ የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
+| `claim_rejected` | EN-29 | approved (spec) | — | ⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
+| `payment_used` | EN-30 | approved (spec) | — | ⚠️ ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
+| `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | 🎉 ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>2027 The Elite Circle Masterclass</b> በደህና መጡ!<br><br>የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።<br><br>መጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል። |
+| `invite_existing` | EN-32 | approved (spec) | — | 🎟 ክፍያዎ ተረጋግጧል። የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ። |
+| `invite_expired` | EN-33 | approved (spec) | — | ⌛ የቀድሞ መጋበዣዎ ጊዜው አልፎበታል። አዲስ መጋበዣ መጠየቅ ይችላሉ። |
+| `invite_renewed` | EN-34 | approved (spec) | expiry_date_time_EAT | 🎟 አዲሱ የግል መጋበዣዎ ዝግጁ ነው። ይክፈቱትና «Request to join» የሚለውን ይምረጡ።<br><br>መጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል። |
+| `invite_unavailable` | EN-35 | approved (spec) | — | ⚠️ ክፍያዎ ተረጋግጧል፣ ነገር ግን በአሁኑ ጊዜ መጋበዣዎን መፍጠር አልቻልንም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
+| `admitted` | EN-36 | approved (spec) | — | 🎉 እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን ማህበረሰብም ተቀላቅለዋል። |
+| `access_inactive` | EN-37 | approved (spec) | — | ⚠️ የማስተርክላስ መዳረሻዎ (Access) አሁን ንቁ አይደለም። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
+| `help` | EN-38 | approved (spec) | — | 📍 እንዴት ልንረዳዎ እንችላለን?<br><br>ከታች ያሉትን አማራጮች በመጠቀም ለማስተርክላሱ ይመዝገቡ፣ ደረሰኝዎን ያስገቡ፣ ምዝገባዎን ያረጋግጡ ወይም እገዛ ይጠይቁ። |
 | `about` | EN-39 | approved (spec) | masterclass_title, course_description | <b>{masterclass_title}</b><br><br>{course_description} |
 | `course_fallback` | EN-40 | approved (spec) | — | የኮርሱ ዝርዝር መረጃዎች በ M_S Trading በኩል ይጋራሉ። |
 | `support` | EN-41 | approved (spec) | support_contact | እገዛ ለማግኘት፣ እባክዎ M_S Tradingን በ <b>{support_contact}</b> በኩል ያነጋግሩ። |
-| `support_official` | P-FC-01 | **PROPOSED — owner review** | — | ስለ ምዝገባ፣ ክፍያ ወይም ማስተርክላሱን ስለመቀላቀል እገዛ ከፈለጉ፣ ከሚከተሉት ይፋዊ የቴሌግራም አካውንቶች በአንዱ የደንበኞች አገልግሎት ቡድናችንን ያነጋግሩ።<br><br>@M_STrading_MASTERCLASS<br>@M_STrading2 |
-| `payment_unavailable` | P-FC-02 | **PROPOSED — owner review** | — | ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን። |
+| `support_official` | P-FC-01 | **PROPOSED — owner review** | — | ✉️ ስለ ምዝገባ፣ ክፍያ ወይም ማስተርክላሱን ስለመቀላቀል እገዛ ከፈለጉ፣ ከሚከተሉት ይፋዊ የቴሌግራም አካውንቶች በአንዱ የደንበኞች አገልግሎት ቡድናችንን ያነጋግሩ።<br><br>@M_STrading_MASTERCLASS<br>@M_STrading2 |
+| `payment_unavailable` | P-FC-02 | **PROPOSED — owner review** | — | ⌛ ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን። |
 | `support_fallback` | EN-42 | approved (spec) | — | እገዛ ለማግኘት፣ እባክዎ ይህንን ማስተርክላስ ባገኙበት ይፋዊ ቻናል በኩል M_S Tradingን ያነጋግሩ። |
-| `inactive_button` | EN-43 | approved (spec) | — | ይህ አማራጭ ከአሁን በኋላ አይሰራም። እባክዎ ወደ ዋናው ማውጫ ይመለሱ። |
-| `question_inactive` | EN-44 | approved (spec) | — | ይህ ጥያቄ ከአሁን በኋላ አይሰራም። ለመቀጠል እባክዎ ወደ ዋናው ማውጫ ይመለሱ። |
+| `inactive_button` | EN-43 | approved (spec) | — | ⚠️ ይህ አማራጭ ከአሁን በኋላ አይሰራም። እባክዎ ወደ ዋናው ማውጫ ይመለሱ። |
+| `question_inactive` | EN-44 | approved (spec) | — | ⚠️ ይህ ጥያቄ ከአሁን በኋላ አይሰራም። ለመቀጠል እባክዎ ወደ ዋናው ማውጫ ይመለሱ። |
 | `answer_recorded` | EN-45 | approved (spec) | — | መልስዎን ቀድሞውኑ ተቀብለናል። እገዛ ከፈለጉ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
 | `cancelled` | EN-46 | approved (spec) | — | የአሁኑ ደረጃ ተሰርዟል። ዝግጁ ሲሆኑ መቀጠል ይችላሉ። |
-| `file_unsupported` | EN-47 | approved (spec) | — | ይህንን ፋይል መክፈት አልቻልንም። እባክዎ የሚደገፍ ምስል ወይም በይለፍ ቃል ያልተቆለፈ እና ከተፈቀደው የፋይል መጠን ያልበለጠ PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ። |
-| `processing_unavailable` | EN-48 | approved (spec) | — | ደረሰኝ የማንበብ አገልግሎት ለጊዜው አይሰራም። እባክዎ እንደገና ይሞክሩ ወይም የግብይት ማጣቀሻ ቁጥርዎን በእጅ ያስገቡ። |
+| `file_unsupported` | EN-47 | approved (spec) | — | ⚠️ ይህንን ፋይል መክፈት አልቻልንም። እባክዎ የሚደገፍ ምስል ወይም በይለፍ ቃል ያልተቆለፈ እና ከተፈቀደው የፋይል መጠን ያልበለጠ PDF ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ። |
+| `processing_unavailable` | EN-48 | approved (spec) | — | ⚠️ ደረሰኝ የማንበብ አገልግሎት ለጊዜው አይሰራም። እባክዎ እንደገና ይሞክሩ ወይም የግብይት ማጣቀሻ ቁጥርዎን በእጅ ያስገቡ። |
 | `receipt_not_expected` | EN-49 | approved (spec) | — | ደረሰኝ ለመላክ፣ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ። |
-| `too_many_receipts` | EN-50 | approved (spec) | — | በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ። |
-| `too_many_claims` | EN-51 | approved (spec) | — | ለዚህ ምዝገባ በጣም ብዙ የክፍያ ማረጋገጫ ጥያቄዎች ቀርበዋል። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
-| `claim_failed` | EN-52 | approved (spec) | — | የክፍያ ዝርዝርዎን ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
+| `too_many_receipts` | EN-50 | approved (spec) | — | ⚠️ በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ። |
+| `too_many_claims` | EN-51 | approved (spec) | — | ⚠️ ለዚህ ምዝገባ በጣም ብዙ የክፍያ ማረጋገጫ ጥያቄዎች ቀርበዋል። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
+| `claim_failed` | EN-52 | approved (spec) | — | ⚠️ የክፍያ ዝርዝርዎን ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
 | `forwarded` | EN-53 | approved (spec) | — | ወደ ፊት የተላለፉ (Forwarded) መልዕክቶች አይስተናገዱም። ሲጠየቁ እባክዎ የግብይት ማጣቀሻ ቁጥርዎን ይጻፉ ወይም አዝራሮቹን ይጠቀሙ። |
 | `not_understood` | EN-54 | approved (spec) | — | ይቅርታ፣ ያንን መረዳት አልቻልኩም። እባክዎ ከታች ያሉትን አዝራሮች ይጠቀሙ። |
 | `support_prompt` | P-SUP-01 | **PROPOSED — owner review** | — | እባክዎ ጥያቄዎን ወይም ችግርዎን በአንድ መልዕክት ይግለጹ። የድጋፍ ቡድናችን እዚሁ ምላሽ ይሰጥዎታል። |
@@ -69,9 +69,9 @@ Totals: 64 messages, 24 buttons, 13 entries awaiting owner review.
 | `support_sent` | P-SUP-03 | **PROPOSED — owner review** | — | እናመሰግናለን። መልዕክትዎ ወደ ድጋፍ ቡድናችን ተልኳል። እዚሁ ምላሽ እንሰጥዎታለን። |
 | `support_reply` | P-SUP-04 | **PROPOSED — owner review** | reply | <b>የ M_S Trading ድጋፍ</b><br><br>{reply} |
 | `support_limit` | P-SUP-05 | **PROPOSED — owner review** | — | ወደ ድጋፍ ብዙ መልዕክቶችን ልከዋል። እባክዎ ምላሻችንን ይጠብቁ። |
-| `status_step_account` | P-TG-01 | **PROPOSED — owner review** | — | ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። ክፍያዎን የላኩበትን የ M_S Trading ሂሳብ ለመምረጥ «ቀጥል» የሚለውን ይንኩ። |
-| `status_step_receipt` | P-TG-02 | **PROPOSED — owner review** | — | ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ። |
-| `status_step_reference` | P-TG-03 | **PROPOSED — owner review** | — | ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ። |
+| `status_step_account` | P-TG-01 | **PROPOSED — owner review** | — | ⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። ክፍያዎን የላኩበትን የ M_S Trading ሂሳብ ለመምረጥ «ቀጥል» የሚለውን ይንኩ። |
+| `status_step_receipt` | P-TG-02 | **PROPOSED — owner review** | — | ⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ። |
+| `status_step_reference` | P-TG-03 | **PROPOSED — owner review** | — | ⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።<br><br>የክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ። |
 
 ## Buttons
 

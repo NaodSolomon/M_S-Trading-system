@@ -88,3 +88,69 @@ describe('real email never carries synthetic or staging reports to the genuine r
     expect(liveEmailProblems(live({ ENVIRONMENT: 'production', INFLUENCER_1_EMAIL: 'affiliate@mstrading.et' }))).toEqual([]);
   });
 });
+
+describe('questionnaire, Grade 12 notice and emoji (WO-11, WO-12, WO-13, WO-14)', () => {
+  const labelsOf = () => [...mockTelegram.calls].reverse().find((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U)!;
+  const G12 = { en: 'If you are a Grade 12 student, please use the following Telegram username to register:', am: 'የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦' };
+
+  for (const l of ['en', 'am'] as const) {
+    it(`${l}: the question shows two plain source buttons, no price or discount; the Grade 12 notice is a clickable username, once`, async () => {
+      ({ env, db } = makeEnv({ INFLUENCER_2_NAME: 'Bertemios' }));
+      await startIn(env, U, l);
+      const m = labelsOf();
+      const text = String(m.params.text);
+      expect(text).toContain(G12[l]);
+      expect(text).toContain('<a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>');
+      expect(text.split('@M_STrading_MASTERCLASS</a>')).toHaveLength(2); // exactly once
+      expect(text).not.toMatch(/\d{1,3},\d{3}|ETB|ብር|discount|ቅናሽ/);
+      const buttons = (m.params.reply_markup as { inline_keyboard: { text: string }[][] }).inline_keyboard.flat().map((b) => b.text);
+      expect(buttons).toEqual(['Bertemios', 'M_S Trading']);
+      for (const b of buttons) expect(b).not.toMatch(/\d|ETB|%|\p{Extended_Pictographic}/u);
+    });
+  }
+
+  it('the answers show the right fee: Bertemios 3,150 with the 150 discount, M_S Trading 3,300 without any discount line', async () => {
+    ({ env, db } = makeEnv({ INFLUENCER_2_NAME: 'Bertemios' }));
+    await startIn(env, U, 'en');
+    await tap(env, U, 'Bertemios');
+    expect(lastReply(U)).toContain('Original enrollment fee: 3,300 ETB');
+    expect(lastReply(U)).toContain('Your discount: 150 ETB');
+    expect(lastReply(U)).toContain('Your enrollment fee: <b>3,150 ETB</b>');
+    const V = '7900000051';
+    await startIn(env, V, 'en');
+    await tap(env, V, 'M_S Trading');
+    expect(lastReply(V)).toContain('Your enrollment fee is <b>3,300 ETB</b>');
+    expect(lastReply(V)).not.toMatch(/discount/i);
+  });
+
+  it('an affiliate-link customer still gets 3,000 ETB with no question, and sees the Grade 12 notice', async () => {
+    await startIn(env, U, 'en', 'ref_CREATOR');
+    expect(lastReply(U)).toContain(G12.en);
+    expect(lastReply(U)).toContain('Your enrollment fee is <b>3,000 ETB</b>');
+    expect(db.raw.prepare('SELECT acquisition_source s, attribution_method m FROM participants').get()).toEqual({ s: 'influencer1', m: 'affiliate_link' });
+  });
+
+  it('custom emoji ids render as tg-emoji with the Unicode inside; a refused custom emoji is retried once as plain Unicode, buttons and data intact', async () => {
+    const { CUSTOM_EMOJI } = await import('../../apps/worker/src/telegram/emoji.ts');
+    const { sendReply } = await import('../../apps/worker/src/telegram/customer.ts');
+    CUSTOM_EMOJI['🎟'] = '5368324170671202286';
+    try {
+      const markup = { inline_keyboard: [[{ text: 'Register Now', callback_data: 'n:register', icon_custom_emoji_id: '5368324170671202286' }]] };
+      await sendReply(env, U, { text: '🎟 Fee <b>3,000 ETB</b> &amp; more', parse_mode: 'HTML', reply_markup: markup });
+      const sent = mockTelegram.calls.filter((c) => c.method === 'sendMessage');
+      expect(sent[0]!.params.text).toBe('<tg-emoji emoji-id="5368324170671202286">🎟</tg-emoji> Fee <b>3,000 ETB</b> &amp; more');
+      mockTelegram.calls.length = 0;
+      const { TelegramApiError } = await import('../../apps/worker/src/telegram/client.ts');
+      let n = 0;
+      mockTelegram.fail = (m) => (m === 'sendMessage' && ++n === 1 ? new TelegramApiError('sendMessage', 'Bad Request: invalid custom emoji', 400) : undefined);
+      await sendReply(env, U, { text: '🎟 Fee <b>3,000 ETB</b>', parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Register Now', callback_data: 'n:register', icon_custom_emoji_id: '5368324170671202286' }]] } });
+      const after = mockTelegram.calls.filter((c) => c.method === 'sendMessage');
+      expect(after).toHaveLength(2);
+      expect(after[1]!.params.text).toBe('🎟 Fee <b>3,000 ETB</b>');
+      expect(JSON.stringify(after[1]!.params.reply_markup)).toBe('{"inline_keyboard":[[{"text":"Register Now","callback_data":"n:register"}]]}');
+    } finally {
+      delete CUSTOM_EMOJI['🎟'];
+      mockTelegram.fail = null;
+    }
+  });
+});

@@ -130,7 +130,7 @@ describe('language selection and persistence (WO-065/066)', () => {
     expect(q('SELECT language FROM participants WHERE telegram_user_id = ?', '7800000099')).toBeUndefined();
     // Pressing the same language again (a replay) only re-confirms it.
     await press(env, U, 'l:en:m');
-    expect(lastReply(U)).toMatch(/^Your language has been updated to English\./);
+    expect(lastReply(U)).toMatch(/^✔️ Your language has been updated to English\./);
     expect(lang(U)).toBe('en');
   });
 });

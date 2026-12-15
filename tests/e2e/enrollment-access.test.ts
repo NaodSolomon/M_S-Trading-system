@@ -118,7 +118,7 @@ describe('claim validation and payment safety', () => {
     await command(env, ADMIN, `/reject ${c.json.claimId} reference not in statement`);
     expect(lastReply(ADMIN)).toMatch(/^Rejected/);
     await processOutbox(env);
-    expect(lastReply('7000000020')).toMatch(/^We could not verify your payment details/);
+    expect(lastReply('7000000020')).toMatch(/^⚠️ We could not verify your payment details/);
     expect((await claim(e.cookie!, 'FT1234567891', 300000)).status).toBe(201);
   });
 
@@ -251,7 +251,7 @@ describe('access edge cases', () => {
     expect(mockTelegram.calls.at(-1)?.method).toBe('declineChatJoinRequest');
 
     await command(env, '7000000091', '/link');
-    expect(lastReply('7000000091')).toMatch(/^You have not registered yet/);
+    expect(lastReply('7000000091')).toMatch(/^📍 You have not registered yet/);
     await command(env, '7000000090', '/link');
     await processOutbox(env);
     const link2 = inviteLinkFor('7000000090')!;

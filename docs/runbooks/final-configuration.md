@@ -64,3 +64,17 @@ Changing the private values later: `npx wrangler versions secret put <NAME> --co
 3. Live email needs a Resend account and a verified sender domain, then the acceptance run above.
 4. Wording marked P-FC-01..03 awaits founder approval.
 5. Git history still holds the merchant numbers in earlier commits (they are removed from every current tracked file). Publishing the repository would expose them; history is not rewritten here.
+
+## Questionnaire, Grade 12 notice, emoji (WO-11..14)
+
+- The source question has exactly two plain buttons, `Bertemios` and `M_S Trading`; neither the question nor the buttons show a price, discount or emoji. The discount (150 ETB, fee 3,150) appears only after Bertemios is chosen; M_S Trading shows 3,300 ETB with no discount line; a valid Kmoney link skips the question (3,000 ETB). Attribution is first-touch.
+- The Grade 12 notice (English and the founder's Amharic wording, with a clickable `@M_STrading_MASTERCLASS`) is part of the first welcome after the language is chosen, including for affiliate links. It is not sent again to registered customers. There is no automated Grade 12 discount or document collection.
+- Emoji: the founder's palette is used in message text (not on buttons, not in the About copy). Editable full exports for review: `docs/localization/telegram-message-catalog-en.md` and `-am.md` (regenerate with `npm run l10n:catalog`).
+
+### Importing the client's custom emoji ids
+
+Nothing is invented: until ids are added the bot sends standard Unicode emoji.
+1. The client sends the bot's owner (or a private chat) a message containing the custom emoji, then exports that chat from Telegram Desktop as JSON (Settings > Advanced > Export), or saves a Bot API message/update JSON.
+2. `node scripts/custom-emoji-ids.mjs <result.json>` (offline, no network) prints lines such as `'🎟': '5368324170671202286',`.
+3. Paste only the verified lines into `CUSTOM_EMOJI` in `apps/worker/src/telegram/emoji.ts` (the key must be one of the palette emoji), run `npm run verify`, deploy.
+4. Text: each mapped emoji is sent as `<tg-emoji emoji-id="…">🎟</tg-emoji>` with the Unicode emoji inside. Buttons: the keys in `BUTTON_EMOJI` get `icon_custom_emoji_id` (button text stays plain). If Telegram answers 400 to a custom emoji, the same message is sent once more as plain Unicode, so registration, payment replies and invitations are never blocked. Whether Telegram displays custom emoji for this bot depends on Telegram's own bot rules; the Unicode fallback is always valid.
