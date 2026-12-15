@@ -51,19 +51,19 @@
     },
     {
       "command": "approve",
-      "en": "Approve a payment with its recorded credit"
+      "en": "Emergency override only: approve with a recorded credit"
     },
     {
       "command": "approve_statement",
-      "en": "Approve a payment from the statement"
+      "en": "Emergency override only: approve from the statement"
     },
     {
       "command": "sms_candidates",
-      "en": "View captured merchant SMS awaiting review"
+      "en": "View captured merchant SMS"
     },
     {
       "command": "sms_accept",
-      "en": "Record a reviewed merchant SMS as a credit"
+      "en": "Emergency override only: record a reviewed SMS"
     },
     {
       "command": "sms_reject",
@@ -71,7 +71,7 @@
     },
     {
       "command": "link_credit",
-      "en": "Link a credit to a payment claim"
+      "en": "Emergency override only: link a credit to a claim"
     },
     {
       "command": "reject",

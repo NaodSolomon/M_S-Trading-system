@@ -85,13 +85,13 @@ function claimEvidenceLines(env: Env, c: NonNullable<Awaited<ReturnType<typeof l
 export const commands: Record<string, Command> = {
   async help() {
     return [
-      'Payments: /pending  /claim <id>  /credits  /approve <claimId> <reason>  /approve_statement <claimId> <amount ETB> <reason>',
-      '/link_credit <claimId> <creditId> <reason>  /reject <claimId> <reason>  /refund <enrollmentId> <reason>',
+      'Payments (verified automatically): /pending  /claim <id>  /credits  /reject <claimId> <reason>  /refund <enrollmentId> <reason>',
+      'Emergency override only (MANUAL_APPROVAL_OVERRIDE): /approve <claimId> <reason>  /approve_statement <claimId> <amount ETB> <reason>  /link_credit <claimId> <creditId> <reason>',
       'Enrollment: /participant <telegramUserId|participantId>  /enrollment <id or last 4+ characters>  /revoke_access <enrollmentId> <reason>',
       '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>  /pause  /resume  /automatch on|off',
       'Reports: /stats  /health  /dashboard  /affiliate_links  /report  /resend_report <reportId> <reason>  /export',
       'Devices: /devices  /paircode  /revoke_device <id>',
-      'Merchant SMS: /sms_candidates  /sms_accept <id> <reason>  /sms_reject <id> <reason>',
+      'Merchant SMS: /sms_candidates  /sms_reject <id> <reason>  (/sms_accept: emergency override only)',
       'Other: /retry <outboxId>  /videoid (reply to a video)  /video',
     ].join('\n');
   },
@@ -119,8 +119,10 @@ export const commands: Record<string, Command> = {
         `Last activity: ${lastUpdate ? addisLong(lastUpdate) : 'None'}`,
         '',
         `Payment collection: ${cfg.paymentFlow ? 'Enabled' : 'Disabled'}`,
-        `Automatic CBE verification: ${cfg.autoMatchEnv.cbe && runtimeAuto ? 'Enabled' : 'Disabled'}`,
-        `Automatic Telebirr verification: ${cfg.autoMatchEnv.telebirr && runtimeAuto ? 'Enabled' : 'Disabled'}`,
+        // Automatic approval runs only with the provider flag, the runtime switch and the reference-redemption policy (or the emergency override's payer-bound path).
+        `Automatic CBE verification: ${cfg.autoMatchEnv.cbe && runtimeAuto && (cfg.referenceRedemption || cfg.manualApprovalOverride) ? 'Enabled' : 'Disabled'}`,
+        `Automatic Telebirr verification: ${cfg.autoMatchEnv.telebirr && runtimeAuto && (cfg.referenceRedemption || cfg.manualApprovalOverride) ? 'Enabled' : 'Disabled'}`,
+        ...(cfg.manualApprovalOverride ? ['Manual approval: EMERGENCY OVERRIDE ON'] : []),
         `Connected devices: ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND last_seen_at >= ?`).bind(recent).first<{ n: number }>())?.n ?? 0}`,
         `Last payment received: ${lastCredit ? addisLong(lastCredit) : 'None'}`,
         '',
