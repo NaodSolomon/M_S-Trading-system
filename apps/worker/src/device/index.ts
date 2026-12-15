@@ -9,6 +9,7 @@ import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { matchOpenClaims } from '../payments/sms-match.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { NEVER_CAPTURE, extractSms } from './sms.ts';
+import { enrichmentStmt } from '../merchant/index.ts';
 
 const MAX_BODY = 64 * 1024;
 const FRESHNESS_MS = 5 * 60_000;
@@ -173,13 +174,17 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
   const x = extractSms(ev.body, cfg.merchantSenders[senderKey] ?? null);
   const id = randomId('sc_');
   const now = nowIso();
+  const purgeAfter = new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString();
+  // MC-CBE-ENRICHMENT-008: a CBE SMS with one official receipt link queues its receipt for retrieval (the SMS row is unchanged).
+  const enrich = await enrichmentStmt(db, { candidateId: id, deviceId, sender: ev.sender.trim(), receivedAt: ev.occurredAt, body: ev.body, provider: x.provider, purgeAfter });
   await db.batch([
     db
       .prepare(
         `INSERT OR IGNORE INTO sms_candidates (id, device_id, event_id, sender, body, occurred_at, received_at, provider, reference_norm, amount_minor, currency, account_ref, direction, status_word, parse_status, review_reason, purge_after)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, deviceId, ev.eventId, ev.sender.trim(), ev.body, ev.occurredAt, now, x.provider, x.reference, x.amountMinor, x.currency, x.accountRef, x.direction, x.statusWord, x.parseStatus, x.reviewReason, new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString()),
+      .bind(id, deviceId, ev.eventId, ev.sender.trim(), ev.body, ev.occurredAt, now, x.provider, x.reference, x.amountMinor, x.currency, x.accountRef, x.direction, x.statusWord, x.parseStatus, x.reviewReason, purgeAfter),
+    ...(enrich ? [enrich] : []),
     auditStmt(db, `device:${deviceId}`, 'sms_candidate_captured', id, { parse_status: x.parseStatus, provider: x.provider }), // no text in the audit log
     ...alertAdmins(db, env, `smsc:${id}`, `SMS payment candidate ${id} (${x.parseStatus === 'extracted' ? 'extracted' : 'needs review: ' + x.reviewReason}). It is NOT a verified payment. /sms_candidates`),
   ]);

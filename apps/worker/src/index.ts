@@ -4,6 +4,7 @@ import { mountWebhook } from './telegram/webhook.ts';
 import { mountDevice } from './device/index.ts';
 import { mountDashboard } from './dashboard/index.ts';
 import { mountReceipts } from './receipts/index.ts';
+import { mountMerchantEnrichment } from './merchant/index.ts';
 import { runScheduled } from './jobs/scheduled.ts';
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -12,6 +13,7 @@ mountWebhook(app);
 mountDevice(app);
 mountDashboard(app);
 mountReceipts(app);
+mountMerchantEnrichment(app); // after mountReceipts: its /receipts/* token middleware guards these routes
 app.onError((err, c) => {
   console.error('unhandled', err.message); // message only: never log bodies, tokens or keys
   return c.json({ error: 'internal_error' }, 500);

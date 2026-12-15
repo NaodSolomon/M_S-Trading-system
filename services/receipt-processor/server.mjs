@@ -11,6 +11,9 @@
 // Stop: Ctrl+C (finishes the current job first). --once: process until the queue is empty, then exit.
 // Transient failures retry every 4 s without a give-up count (poller.mjs); a rejected token stops polling.
 // Reading happens in a child process (isolated.mjs): a runaway file is killed, the processor keeps polling.
+// CBE receipt enrichment (MC-CBE-ENRICHMENT-008, off by default): CBE_RECEIPT_ENRICHMENT=on also leases official CBE receipt
+// links from merchant SMS and retrieves them (cbe-receipt.mjs). Enable only after the owner acceptance test in
+// docs/runbooks/cbe-receipt-enrichment.md.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +22,7 @@ import { createPoller } from './poller.mjs';
 import { managedFromEnv } from './mistral.mjs';
 import { ManagedStateError } from './state.mjs';
 import { createRoutedReader } from './routed.mjs';
+import { createEnrichmentWorker, serialReader } from './cbe-receipt.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -28,6 +32,8 @@ const WORKER = new URL(arg('--worker', process.env.RECEIPT_WORKER_URL ?? 'http:/
 const VARS = arg('--vars', fileURLToPath(new URL('../../apps/worker/.dev.vars', import.meta.url)));
 const HEALTH_PORT = Number(arg('--health-port', process.env.RECEIPT_HEALTH_PORT ?? 8790));
 const ONCE = process.argv.includes('--once');
+const ENRICH = process.env.CBE_RECEIPT_ENRICHMENT === 'on';
+const ENRICH_IDLE_MS = 30_000;
 const OCR_ENGINE = arg('--ocr-engine', process.env.OCR_ENGINE ?? 'tesseract');
 if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
   console.error('--ocr-engine / OCR_ENGINE must be tesseract, paddle or hybrid');
@@ -98,12 +104,33 @@ await new Promise((resolve) => {
 
 const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
 reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log }) : isolated;
+if (ENRICH) reader = serialReader(reader); // customer receipts and CBE receipts share one reader, one document at a time
 poller = createPoller({ api, reader, log, once: ONCE });
-process.on('SIGINT', poller.stop);
-process.on('SIGTERM', poller.stop);
+let enriching = ENRICH && !ONCE;
+let wake = () => {};
+const stop = () => {
+  enriching = false;
+  wake();
+  poller.stop();
+};
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+async function enrichLoop() {
+  const worker = createEnrichmentWorker({ api, reader, log });
+  while (enriching) {
+    const r = await worker.runOnce();
+    // Idle or failed: wait (a stop wakes it). Retries of a receipt are paced by the Worker, not here.
+    if (r !== 'done' && enriching) await new Promise((res) => ((wake = res), setTimeout(res, ENRICH_IDLE_MS).unref()));
+  }
+}
 
 log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE}${managed ? `, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback}, environment ${managed.store.environment})` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
+if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ON (idle poll ${ENRICH_IDLE_MS / 1000} s)`);
+const enrichment = enriching ? enrichLoop() : null;
 process.exitCode = await poller.run();
+enriching = false;
+wake();
+await enrichment;
 await reader.close();
 managed?.store.close();
 await new Promise((r) => health.close(r));

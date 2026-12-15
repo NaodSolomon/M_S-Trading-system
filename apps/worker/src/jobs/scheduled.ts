@@ -13,6 +13,13 @@ export async function runScheduled(env: Env, _cron: string) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM device_nonces WHERE created_at < ?').bind(dayAgo),
     env.DB.prepare('DELETE FROM auth_replays WHERE created_at < ?').bind(dayAgo),
+    // MC-CBE-ENRICHMENT-008: a rejected SMS keeps its merchant transaction ineligible after the SMS row is purged, and
+    // payer/recipient names are cleared at the SMS retention deadline unless the payment is allocated. Before the purge below.
+    env.DB.prepare(`UPDATE merchant_transactions SET verification_status = 'rejected', updated_at = ? WHERE verification_status <> 'rejected' AND sms_candidate_id IN (SELECT id FROM sms_candidates WHERE verification_status = 'rejected')`).bind(new Date(clock.now()).toISOString()),
+    env.DB.prepare(
+      `UPDATE merchant_transactions SET payer_name = NULL, recipient_name = NULL WHERE purge_after < ? AND (payer_name IS NOT NULL OR recipient_name IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM incoming_credits k JOIN allocations a ON a.credit_id = k.id WHERE k.provider = merchant_transactions.provider AND k.reference_norm = merchant_transactions.reference_norm)`,
+    ).bind(new Date(clock.now()).toISOString()),
     // MC-SMS-FASTTRACK-002: unverified SMS candidates expire; only the text of an allocated (verified) payment is kept.
     env.DB.prepare('DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations))').bind(new Date(clock.now()).toISOString()),
   ]);
