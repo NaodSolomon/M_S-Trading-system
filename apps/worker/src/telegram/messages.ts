@@ -64,8 +64,8 @@ export const MESSAGES = {
   registered: {
     ids: 'EN-12',
     approved: true,
-    en: '🎉 Your registration has been completed.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: <b>{fee} ETB</b>.\n\nYour enrollment is pending payment verification.',
-    am: '🎉 ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ <b>{fee} ብር (ETB)</b>።\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
+    en: '🎉 Your registration has been completed.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: {fee_line}\n\nYour enrollment is pending payment verification.',
+    am: '🎉 ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ {fee_line}\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
   },
   not_registered: { ids: 'EN-13', approved: true, en: '📍 You have not registered yet.', am: '📍 እስካሁን አልተመዘገቡም።' },
 

@@ -20,7 +20,7 @@ Totals: 65 messages, 25 buttons, 15 entries awaiting owner review.
 | `registration_closed` | EN-09 | approved (spec) | — | ⌛ Registration is not open at the moment. Please check again later. |
 | `no_campaign` | EN-10 | approved (spec) | — | ⌛ No masterclass is open for registration right now. |
 | `register_needs_source` | EN-11 | approved (spec) | — | 📍 Before you register, how did you hear about our masterclass? |
-| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee | 🎉 Your registration has been completed.<br><br>Enrollment ID: <code>{masked_enrollment_id}</code><br><br>Enrollment fee: <b>{fee} ETB</b>.<br><br>Your enrollment is pending payment verification. |
+| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee_line | 🎉 Your registration has been completed.<br><br>Enrollment ID: <code>{masked_enrollment_id}</code><br><br>Enrollment fee: {fee_line}<br><br>Your enrollment is pending payment verification. |
 | `not_registered` | EN-13 | approved (spec) | — | 📍 You have not registered yet. |
 | `payment_info` | EN-14 | approved (spec) | payment_information | 💸 {payment_information}<br><br>⚠️ Never share your PIN, password or one-time verification code. |
 | `payment_info_fallback` | EN-15 | approved (spec) | — | ⌛ Payment details will be provided by M_S Trading. |

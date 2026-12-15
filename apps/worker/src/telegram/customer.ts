@@ -292,8 +292,13 @@ async function register(ctx: Ctx): Promise<BotReply> {
   return registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!);
 }
 
-const registeredView = (ctx: Ctx, e: { id: string; price_minor: number }) =>
-  view(ctx, msg(ctx, 'registered', { masked_enrollment_id: maskId(e.id), fee: birr(e.price_minor) }), [[nav(ctx.lang, 'payinfo', 'payinfo'), nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
+/** The fee the customer was quoted (frozen on the enrollment), compact against the reference price when it is a discount. */
+async function registeredView(ctx: Ctx, e: { id: string; price_minor: number }) {
+  const camp = await getCampaign(ctx.env.DB);
+  const reference = camp ? referencePrice(camp) : 0;
+  const fee_line = { raw: e.price_minor < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), fee: birr(e.price_minor) }) : `<b>${birr(e.price_minor)} ${ctx.lang === 'am' ? 'ብር' : 'birr'}</b>` };
+  return view(ctx, msg(ctx, 'registered', { masked_enrollment_id: maskId(e.id), fee_line }), [[nav(ctx.lang, 'payinfo', 'payinfo'), nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
+}
 
 async function status(ctx: Ctx): Promise<BotReply> {
   const db = ctx.env.DB;
@@ -312,7 +317,7 @@ async function status(ctx: Ctx): Promise<BotReply> {
     if (claim && (claim.status === 'pending' || claim.status === 'review')) return claimStatusView(ctx, claim);
     const f = await getFlow(db, ctx.who.id);
     if (f && f.enrollment_id === e.id) return stepStatusView(ctx, f);
-    return claim ? claimStatusView(ctx, claim) : registeredView(ctx, e);
+    return claim ? claimStatusView(ctx, claim) : await registeredView(ctx, e);
   }
   if (e.status !== 'paid' || e.entitlement !== 'active') return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
   return inviteView(ctx, await customerInvite(ctx.env, ctx.who.id, false));

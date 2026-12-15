@@ -68,7 +68,7 @@ describe('customer commands', () => {
     expect(lastReply(USER)).toBe('📍 You have not registered yet.');
     const e = await enroll(env, USER);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/^🎉 Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b>3,150 ETB<\/b>\./);
+    expect(lastReply(USER)).toMatch(/^🎉 Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b><s>3,300 birr<\/s> ➔ 3,150 birr<\/b>/);
     const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 315000 }, e.cookie);
     await command(env, USER, '/status');
     expect(lastReply(USER)).toBe('⌛ We have received your payment details and are waiting to confirm the transaction.');
