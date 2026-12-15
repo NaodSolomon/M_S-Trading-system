@@ -21,7 +21,7 @@
     // Create with: npx wrangler d1 create ms-trading-enrollment  (prints the id)
     { "binding": "DB", "database_name": "ms-trading-enrollment", "database_id": "REPLACE_WITH_D1_DATABASE_ID", "migrations_dir": "migrations" }
   ],
-  "triggers": { "crons": ["*/5 * * * *", "5 21 * * *"] },
+  "triggers": { "crons": ["* * * * *", "5 21 * * *"] },
   "observability": { "enabled": true },
   "vars": {
     "ENVIRONMENT": "production",

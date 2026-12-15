@@ -22,6 +22,9 @@ export interface Env {
   PAYMENT_FLOW_ENABLED?: string;
   AUTO_MATCH_CBE_ENABLED?: string;
   AUTO_MATCH_TELEBIRR_ENABLED?: string;
+  // MC-FINAL-OCR-011B. Automatic approval needs AUTO_MATCH_<PROVIDER>_ENABLED AND REFERENCE_REDEMPTION; both default off (fail closed).
+  REFERENCE_REDEMPTION?: string; // 'true': an independently verified, unused merchant reference may be redeemed by the customer who submits it (no payer binding)
+  MANUAL_APPROVAL_OVERRIDE?: string; // 'true': EMERGENCY ONLY, re-enables /approve, /approve_statement, /sms_accept, /link_credit and the human review queue
   PAYMENT_WINDOW_HOURS?: string;
   PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
@@ -69,6 +72,8 @@ export function config(env: Env) {
   return {
     production,
     paymentFlow: env.PAYMENT_FLOW_ENABLED === 'true',
+    referenceRedemption: env.REFERENCE_REDEMPTION === 'true',
+    manualApprovalOverride: env.MANUAL_APPROVAL_OVERRIDE === 'true',
     autoMatchEnv: { cbe: env.AUTO_MATCH_CBE_ENABLED === 'true', telebirr: env.AUTO_MATCH_TELEBIRR_ENABLED === 'true' } as Record<string, boolean>,
     allowSynthetic: env.ALLOW_SYNTHETIC_EVENTS === 'true' && devLike,
     admins: list(env.ADMIN_TELEGRAM_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
@@ -120,6 +125,9 @@ export function supportStaff(env: Env) {
   const cfg = config(env);
   return [...new Set([...cfg.admins, ...Object.keys(cfg.dashboardRoles)])].filter((id) => can(env, id, 'support'));
 }
+
+/** MC-FINAL-OCR-011B: one customer verification attempt (receipt reading, or waiting for merchant evidence) may take this long. */
+export const ATTEMPT_DEADLINE_MS = 60_000;
 
 /** Test seam: override in tests to control time. */
 export const clock = { now: () => Date.now() };

@@ -83,7 +83,7 @@ Rollback:
   from receipts stay (financial records are never deleted); they are ordinary available credits.
 * Processor: run the previous image tag; or set `CBE_RECEIPT_ENRICHMENT` off, which stops retrieval at once.
 
-Retention (WO-23): the existing scheduled job (`*/5 * * * *`, when the owner enables cron triggers) deletes SMS text
+Retention (WO-23): the existing scheduled job (`* * * * *`, when the owner enables cron triggers) deletes SMS text
 after `SMS_CANDIDATE_RETENTION_DAYS` (default 7) unless the payment is allocated, clears payer/recipient names from
 unallocated merchant transactions at the same deadline, and keeps references, amounts and associations. No cron was
 activated.

@@ -232,6 +232,7 @@ export async function recordMatch(env: Env, m: SmsMatch | null): Promise<void> {
 
 /** Best effort after a claim or a candidate arrives: matching must never block or fail the flow that triggered it. */
 export async function matchAndRecord(env: Env, claimId: string): Promise<void> {
+  if (!config(env).manualApprovalOverride) return; // MC-FINAL-OCR-011B: the advisory lines exist for a human reviewer; automatic verification has none
   try {
     await recordMatch(env, await matchClaim(env, claimId));
   } catch {

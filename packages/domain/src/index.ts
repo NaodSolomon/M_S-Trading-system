@@ -100,6 +100,35 @@ export interface MatchContext {
   otherOpenClaimsForReference: number;
   /** The credit prints no account, but an active owner-verified association of its device establishes a receiving account. */
   accountEstablished?: boolean;
+  /**
+   * MC-FINAL-OCR-011B: the founder-authorized reference-redemption policy is active. An independently verified, unused
+   * merchant transaction reference may be redeemed by the customer submitting it, so payer binding is not required.
+   * Without it (the default) payer binding stays a condition for automatic approval.
+   */
+  referenceRedemption?: boolean;
+  /** Customer-receipt contradictions found by receiptEvidenceReasons; each is a hard reject. */
+  receiptReasons?: string[];
+}
+
+/** The founder-authorized transaction-fee tolerance: the customer's receipt total may exceed the frozen price by 0..100 ETB, inclusive. */
+export const FEE_TOLERANCE_MINOR = 10_000;
+const FAILED_RECEIPT_STATUS = /^(?:fail|declin|revers|cancel|reject|pending|unsuccess)/i;
+
+/**
+ * What the customer's own receipt says about the payment, judged against the frozen price. Never positive evidence
+ * of payment: it can only contradict. The merchant's principal must equal the price exactly (evaluateMatch); the
+ * tolerance applies to the receipt TOTAL only, and only when a total is printed. An explicit principal that differs from
+ * the price is never reinterpreted as a total debit. Missing receipt values (manual reference entry) contradict nothing.
+ */
+export function receiptEvidenceReasons(priceMinor: number, r: { amountMinor?: number | null; totalMinor?: number | null; status?: string | null } | null): string[] {
+  if (!r) return [];
+  const out: string[] = [];
+  const principal = r.amountMinor ?? null;
+  const total = r.totalMinor ?? null;
+  if (principal !== null && principal !== priceMinor) out.push('receipt_principal_mismatch');
+  else if (total !== null && (total < priceMinor || total > priceMinor + FEE_TOLERANCE_MINOR)) out.push('receipt_total_out_of_tolerance');
+  if (r.status && FAILED_RECEIPT_STATUS.test(r.status)) out.push('receipt_status_not_completed');
+  return out;
 }
 
 export type MatchDecision = { kind: 'auto' } | { kind: 'review'; reasons: string[] } | { kind: 'reject'; reasons: string[] };
@@ -118,6 +147,7 @@ export function evaluateMatch(claim: MatchClaim, credit: MatchCredit, ctx: Match
   if (credit.currency !== CURRENCY) hard.push('currency_mismatch');
   if (credit.amount_minor !== ctx.expectedAmountMinor || claim.amount_minor !== ctx.expectedAmountMinor) hard.push('amount_mismatch');
   if (credit.status !== 'available') hard.push(`credit_${credit.status}`);
+  hard.push(...(ctx.receiptReasons ?? []));
   if (hard.length) return { kind: 'reject', reasons: hard };
 
   const soft: string[] = [];
@@ -127,7 +157,7 @@ export function evaluateMatch(claim: MatchClaim, credit: MatchCredit, ctx: Match
   const occurred = Date.parse(credit.occurred_at);
   const opened = Date.parse(ctx.enrollmentCreatedAt) - CLOCK_SKEW_MS;
   if (!(occurred >= opened && occurred <= opened + CLOCK_SKEW_MS + ctx.windowHours * 3600_000)) soft.push('outside_payment_window');
-  if (!claim.payer_hint || !credit.payer_hint || claim.payer_hint.toUpperCase() !== credit.payer_hint.toUpperCase()) soft.push('payer_not_bound');
+  if (!ctx.referenceRedemption && (!claim.payer_hint || !credit.payer_hint || claim.payer_hint.toUpperCase() !== credit.payer_hint.toUpperCase())) soft.push('payer_not_bound');
   if (ctx.otherOpenClaimsForReference > 0) soft.push('duplicate_claim_for_reference');
   if (!ctx.autoMatchEnabled) soft.push('auto_match_disabled');
   return soft.length ? { kind: 'review', reasons: soft } : { kind: 'auto' };

@@ -417,30 +417,26 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(mockTelegram.calls.length).toBe(sent);
   }, 30_000);
 
-  it('SEC-06: a stale lease holder cannot read or post; an expired lease nobody renews fails and the customer is told', async () => {
+  it('SEC-06 / MC-FINAL-OCR-011B: a wrong or missing lease token cannot read or post; a job whose processor died fails at the 60-second deadline and the customer is told', async () => {
     await atReceiptStep(U, 'CBE');
     await sendFile(U, await receiptImage({ provider: 'cbe' }));
     const first = await processor.lease();
     const id = (first.json as { id: string }).id;
-    const stale = leases.get(id)!;
-    clock.now = () => T0 + 2 * 60_000 + 1_000; // first lease expired; a second processor run takes the job
-    expect((await processor.lease()).status).toBe(200);
-    expect(leases.get(id)).not.toBe(stale);
-    const staleHeaders = { ...AUTH, 'x-receipt-lease': stale };
-    expect((await app.request(`/receipts/jobs/${id}/file`, { headers: staleHeaders }, env)).status).toBe(409);
-    expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, staleHeaders)).status).toBe(409);
+    const wrongHeaders = { ...AUTH, 'x-receipt-lease': 'not-the-lease-token' };
+    expect((await app.request(`/receipts/jobs/${id}/file`, { headers: wrongHeaders }, env)).status).toBe(409);
+    expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, wrongHeaders)).status).toBe(409);
     expect((await call(env, 'POST', `/receipts/jobs/${id}/result`, { ok: true, fields: { reference: 'FT26SYN0001A' } }, undefined, AUTH)).status).toBe(409);
     expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000, uncertain: true } })).status).toBe(200);
     expect(q('SELECT status, lease_token FROM receipt_jobs')).toEqual({ status: 'done', lease_token: null });
     await processOutbox(env);
     expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
 
-    // Next file: leased once, then the processor dies. Before, the job stayed "processing" until someone re-leased it.
+    // Next file: leased once, then the processor dies. The job fails at its 60-second deadline and the customer is released.
     await tap(env, U, 'Send Another Receipt');
     await sendFile(U, await receiptImage({ provider: 'cbe' }), 'photo', 'second');
     await processor.lease();
-    clock.now = () => T0 + 2 * 60_000 + 1_000 + 4 * 60_000 + 2_000; // lease expired more than one lease period ago
-    await runScheduled(env, '*/5 * * * *');
+    clock.now = () => T0 + 61_000;
+    await runScheduled(env, '* * * * *');
     await processOutbox(env);
     expect(q(`SELECT status, lease_token FROM receipt_jobs WHERE file_unique_id = 'second'`)).toEqual({ status: 'failed', lease_token: null });
     expect(lastReply(U)).toBe(t('en', 'processing_unavailable')); // the customer is released from "still reading"

@@ -1,11 +1,15 @@
 import { clock, type Env } from '../core.ts';
 import { processOutbox } from './outbox.ts';
 import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
-import { tryMatchClaim } from '../payments/index.ts';
+import { expireClaimAttempts, tryMatchClaim } from '../payments/index.ts';
+import { recognizeCandidates } from '../merchant/candidates.ts';
 import { sweepReceiptJobs } from '../receipts/index.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
-  // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next 5-minute tick.
+  // MC-FINAL-OCR-011B: the 60-second customer attempt deadline and automatic Telebirr credit recognition are enforced every tick (every minute).
+  await recognizeCandidates(env);
+  await expireClaimAttempts(env);
+  // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next tick.
   // The former 6-hour Telegram affiliate reports are no longer sent (WO-048); /report keeps an on-demand preview.
   await generateDailyReports(env);
   const dayAgo = new Date(clock.now() - 86400_000).toISOString();

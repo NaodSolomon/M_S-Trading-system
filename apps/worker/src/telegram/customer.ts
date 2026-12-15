@@ -368,8 +368,8 @@ async function status(ctx: Ctx): Promise<BotReply> {
  */
 function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: string | null }): BotReply {
   const L = ctx.lang;
-  if (claim.status === 'rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
-  const reasons = claim.status === 'review' ? (claim.review_reason ?? '').split(',') : [];
+  const reasons = claim.status === 'review' || claim.status === 'rejected' ? (claim.review_reason ?? '').split(',') : [];
+  if (claim.status === 'rejected' && !reasons.includes('credit_allocated') && !reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
   if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [supportRow(ctx)]);
   if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[nav(L, 'support', 'support'), nav(L, 'status', 'status')]]);
   return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
@@ -513,7 +513,8 @@ async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string
   await endFlow(db, tgId);
   if (!e || !f.provider) return 'status';
   const r = await submitClaim(env, e, f.provider, reference, undefined, `tg:${tgId}`, evidence);
-  if (!('error' in r)) return 'claim_received';
+  // An attempt the automatic verification already ended is answered from the claim itself (EN-29/EN-28/EN-30), never as "being verified".
+  if (!('error' in r)) return r.outcome === 'rejected' ? 'status' : 'claim_received';
   if (r.error === 'claim_already_open') return 'claim_open';
   if (r.error === 'too_many_claims') return 'too_many_claims';
   if (r.error === 'invalid_reference') return 'invalid_reference';

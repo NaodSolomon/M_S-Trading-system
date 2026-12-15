@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded } from '../payments/index.ts';
+import { processOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
 // Retrieval (25 s at most) plus the reader's managed-first budget (110 s, routed.mjs) and the post fit inside one lease.
@@ -238,6 +239,11 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
       .bind(c.req.param('id'), lease, nowIso())
       .first<LeasedRow>();
     if (!row || !(await recordResult(c.env, row, lease, body.data))) return c.json({ error: 'not_leased' }, 409);
+    try {
+      c.executionCtx.waitUntil(processOutbox(c.env)); // an automatic approval queues the invitation: deliver it now, not at the next tick
+    } catch {
+      // no ExecutionContext in unit tests; cron drains the outbox
+    }
     return c.json({ ok: true });
   });
 }

@@ -3,7 +3,7 @@
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Provider } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
 import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
-import { tryMatchClaim } from '../payments/index.ts';
+import { tryMatchClaim, verificationAvailable } from '../payments/index.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
 const MAX_CLAIMS_PER_ENROLLMENT = 5;
@@ -57,7 +57,7 @@ export interface ClaimEvidence {
   receiptFlags?: string | null;
 }
 
-export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' };
+export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' | 'verification_unavailable' };
 
 /**
  * Records a payment claim. amount_minor is the order price (the allocation guard needs it); what the receipt said and
@@ -68,6 +68,8 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   if (!config(env).paymentFlow) return { error: 'enrollment_payments_unavailable' };
   if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
   if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
+  // MC-FINAL-OCR-011B: fail closed. With automatic verification off (or shut down) no claim is taken, so nobody waits in a queue nobody works.
+  if (!(await verificationAvailable(env, provider))) return { error: 'verification_unavailable' };
   const ref = normalizeReference(rawReference);
   if (!ref || isUnresolvedReference(ref)) return { error: 'invalid_reference' };
   const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
@@ -94,5 +96,5 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
     return { error: 'claim_already_open' };
   }
   await matchAndRecord(env, claimId); // advisory three-field SMS match (amount, date, payer name): audit and administrator alert only
-  return { claimId, outcome: await tryMatchClaim(env, claimId) };
+  return { claimId, outcome: await tryMatchClaim(env, claimId, { notify: false }) }; // the caller answers the customer inline
 }

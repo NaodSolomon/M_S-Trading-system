@@ -33,7 +33,7 @@ The block shows:
 | Timezone | Africa/Addis_Ababa (UTC+3, no daylight saving) |
 | Reporting day | completed calendar day, 00:00 inclusive to next 00:00 exclusive |
 | Delivery | 00:05 EAT = **21:05 UTC** the previous UTC day: cron `5 21 * * *` |
-| Safety net | the existing `*/5 * * * *` cron also runs generation and delivery, which are idempotent, so a missed 21:05 tick is recovered within 5 minutes |
+| Safety net | the existing `* * * * *` cron also runs generation and delivery, which are idempotent, so a missed 21:05 tick is recovered within a minute |
 | Configurable | `REPORT_DELAY_MINUTES` (default 5; a day is reportable only that long after midnight), `INFLUENCER_REPORT_ENABLED=false` disables generation, `EMAIL_MODE` |
 
 **Former 6-hour reports.**

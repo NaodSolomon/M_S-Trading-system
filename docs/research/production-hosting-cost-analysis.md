@@ -81,7 +81,7 @@ Mostly yes, with three real risks:
 
 | Item | Usage | Free limit | Verdict |
 |---|---|---|---|
-| Cron triggers | 2 (`*/5 * * * *`, `5 21 * * *` in `apps/worker/wrangler.jsonc`) | 5 per **account** | Fits, unless the same Cloudflare account runs other Workers with crons. |
+| Cron triggers | 2 (`* * * * *`, `5 21 * * *` in `apps/worker/wrangler.jsonc`) | 5 per **account** | Fits, unless the same Cloudflare account runs other Workers with crons. |
 | Processor polling | Polls every 2 s = up to 43,200 requests/day (calculated: 86,400 / 2) | 100,000/day | Fits, but polling alone uses ~43% of the daily quota before any Telegram traffic. |
 | Cron runs | 288 + 1 per day (calculated) | in the 100,000 | Fits. |
 | D1 rows read | Each lease poll reads rows. 43,200 polls x rows scanned per poll | 5 million/day | Fits only if the lease query is indexed. A poll that reads about 116 rows or more would pass 5 M/day (calculated: 5,000,000 / 43,200). Check with `EXPLAIN QUERY PLAN`. |

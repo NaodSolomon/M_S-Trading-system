@@ -10,7 +10,7 @@
     { "binding": "DB", "database_name": "masterclass-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
   // */5: outbox, matching safety net, report catch-up. "5 21 * * *" = 00:05 Africa/Addis_Ababa (daily influencer report).
-  "triggers": { "crons": ["*/5 * * * *", "5 21 * * *"] },
+  "triggers": { "crons": ["* * * * *", "5 21 * * *"] },
   "vars": {
     "ENVIRONMENT": "local",
     "PAYMENT_FLOW_ENABLED": "false",

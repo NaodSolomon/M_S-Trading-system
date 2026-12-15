@@ -53,13 +53,17 @@ describe('serialized result contract', () => {
     const now = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
     // MC-FINAL-SMS-006 added ONE optional field (payerName) to the result schema: the file equals Phase A without those lines.
     const additive = (s: string) => s.split('\n').filter((l) => !/MC-FINAL-SMS-006, additive|^\s*payerName: z\.string/.test(l)).join('\n');
-    expect(additive(now('apps/worker/src/receipts/index.ts'))).toBe(at('apps/worker/src/receipts/index.ts'));
+    // MC-FINAL-OCR-011B changed receipts/index.ts on purpose (the 60-second attempt deadline in the sweep, lease and result routes), so the
+    // pin is on what the deployed processor depends on: the exact result schema, the route set and the lease reply shape. Whole-file
+    // equality with Phase A is no longer true and is not what protects the processor.
+    const block = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to));
+    const schema = (src: string) => additive(block(src, 'export const receiptResult', 'export type ReceiptResult'));
+    expect(schema(now('apps/worker/src/receipts/index.ts'))).toBe(schema(at('apps/worker/src/receipts/index.ts')));
+    const routes = (src: string) => [...src.matchAll(/app\.(get|post)\('(\/receipts\/[^']+)'/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(routes(now('apps/worker/src/receipts/index.ts'))).toEqual(routes(at('apps/worker/src/receipts/index.ts')));
+    expect(now('apps/worker/src/receipts/index.ts')).toContain("c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs: LEASE_MS, maxBytes:");
     const reasonsAt = /FALLBACK_REASONS = \[([\s\S]*?)\] as const/.exec(at('packages/domain/src/receipt.ts'))![1]!.match(/'[a-z_]+'/g)!.map((s) => s.slice(1, -1));
     expect([...FALLBACK_REASONS]).toEqual(reasonsAt);
-    // MC-RELEASE-FASTTRACK-001: pinned to the processor-facing Worker surface only; the release branch carries later
-    // Telegram/config Worker commits (D-81, MC-FINAL-CONFIG-001) that do not touch the receipt job/result routes.
-    const diff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'apps/worker/src/receipts'], { encoding: 'utf8' });
-    expect(diff.trim().split('\n').at(-1)!.trim()).toMatch(/^1 file changed, 2 insertions\(\+\)$/); // only the two additive lines above; nothing removed or reworded
     // 007F: source equality is not compiled identity: packages/domain (bundled into the Worker) changed in 007D. The
     // compiled bundles were compared separately (docs/evidence/mc-integration-007f/worker-bundle-identity.md); this
     // pins the only shared file that changed, so any further change to it fails here and needs a new bundle check.

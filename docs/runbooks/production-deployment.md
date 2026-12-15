@@ -64,7 +64,7 @@ repeated in full:
       "d1_databases": [
         { "binding": "DB", "database_name": "ms-trading-enrollment-staging", "database_id": "REPLACE_WITH_STAGING_D1_ID", "migrations_dir": "migrations" }
       ],
-      "triggers": { "crons": ["*/5 * * * *", "5 21 * * *"] },
+      "triggers": { "crons": ["* * * * *", "5 21 * * *"] },
       "vars": {
         "ENVIRONMENT": "test",            // dashboard shows "SYNTHETIC TEST ENVIRONMENT"; never real customers here
         "TELEGRAM_MODE": "live",
@@ -159,7 +159,7 @@ Check: `https://<worker>.workers.dev/health` returns `{"ok":true}`. In a private
 `/health` command lists any missing configuration.
 
 **Cron Triggers** deploy with the Worker, from `triggers.crons`. There is no separate step:
-- `*/5 * * * *`: outbox, matching safety net, report catch-up.
+- `* * * * *`: outbox, matching safety net, report catch-up.
 - `5 21 * * *`: 00:05 Addis time. Cron times are UTC. This one runs the daily Influencer 1 report.
 
 Confirm both appear under the Worker's Settings → Triggers in the dashboard. Workers Paid allows 1,000 per account,

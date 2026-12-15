@@ -120,7 +120,7 @@ describe('receipt processor service', () => {
     expect(db.raw.prepare('SELECT count(*) n, min(reference_norm) r FROM payment_claims').get()).toEqual({ n: 1, r: 'FT26SYN0001A' });
   }, 90_000);
 
-  it('WO-088: a processor killed mid-job: the lease expires, a restarted processor finishes it once', async () => {
+  it('WO-088 / MC-FINAL-OCR-011B: a processor killed mid-job: the job fails at its 60-second deadline, the customer is told once, nothing is read twice', async () => {
     const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const U = '7900000003';
     await queuedReceipt(env, U);
@@ -132,11 +132,12 @@ describe('receipt processor service', () => {
     first.p.kill('SIGKILL');
     await first.done;
     expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'processing', attempts: 1 });
-    clock.now = () => T0 + 2 * 60_000 + 1_000; // the first lease has expired
-    expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
-    expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'done', attempts: 2 });
+    clock.now = () => T0 + 61_000; // the 60-second attempt deadline has passed (the lease itself runs 2 minutes)
+    expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0); // the restarted processor's poll fails the expired job; nothing to read
+    expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'failed', attempts: 1 });
     await processOutbox(env);
-    expect(notices(U, 'reference_unreadable')).toBe(1);
+    expect(notices(U, 'processing_unavailable')).toBe(1);
+    expect(notices(U, 'reference_unreadable')).toBe(0);
   }, 90_000);
 
   it('stops at once on a rejected token (configuration error, --once exits 1), refuses plain http to a remote host, and refuses a short token', async () => {

@@ -32,6 +32,9 @@ export function makeEnv(overrides: Partial<Env> = {}) {
     PAYMENT_FLOW_ENABLED: 'true',
     AUTO_MATCH_CBE_ENABLED: 'false',
     AUTO_MATCH_TELEBIRR_ENABLED: 'false',
+    // MC-FINAL-OCR-011B: the legacy suites exercise the human review path, which now exists only under the emergency
+    // override. The automatic policy (the shipped default) is tested in tests/e2e/auto-approval.test.ts with this set to 'false'.
+    MANUAL_APPROVAL_OVERRIDE: 'true',
     ...overrides,
   };
   return { env, db: DB };

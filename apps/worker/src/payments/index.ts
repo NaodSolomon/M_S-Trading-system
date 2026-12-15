@@ -1,8 +1,8 @@
 // Claims, reconciliation, allocation and manual review. The database (unique keys + allocation guard
 // trigger) is the final authority; this module only decides which allocations to attempt.
-import { affiliateCommission, evaluateMatch, isUnresolvedReference, parseEtbToMinor, type Provider } from '@mc/domain';
+import { affiliateCommission, evaluateMatch, isUnresolvedReference, parseEtbToMinor, receiptEvidenceReasons, type Provider } from '@mc/domain';
 import { queueRejectionNotice } from '../telegram/customer.ts';
-import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
+import { alertAdmins, ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
 import { activeAssociation } from '../merchant/association.ts';
 
 interface ClaimRow {
@@ -12,6 +12,7 @@ interface ClaimRow {
   reference_norm: string;
   amount_minor: number;
   payer_hint: string | null;
+  created_at: string;
   status: string;
   review_reason: string | null;
   entry_method: 'receipt' | 'receipt_partial' | 'manual' | null;
@@ -40,6 +41,25 @@ export function loadClaim(db: D1Database, claimId: string) {
 
 export async function autoMatchEnabled(env: Env, provider: string) {
   return config(env).autoMatchEnv[provider] === true && (await getSetting(env.DB, 'auto_match')) !== 'off';
+}
+
+/**
+ * MC-FINAL-OCR-011B. Automatic verification of a provider's payments is on only when its AUTO_MATCH flag, the runtime
+ * /automatch switch AND the reference-redemption policy all say so. Anything else fails closed: a claim is refused at
+ * submission instead of waiting in a queue nobody works (unless the emergency override re-opened the human queue).
+ */
+export async function verificationAvailable(env: Env, provider: string) {
+  const cfg = config(env);
+  return cfg.manualApprovalOverride || (cfg.referenceRedemption && (await autoMatchEnabled(env, provider)));
+}
+
+const MANUAL_DISABLED_TEXT =
+  'Manual approval is disabled: payments are verified and approved automatically from independent merchant evidence. /reject, /refund and read-only inspection still work. The emergency override (MANUAL_APPROVAL_OVERRIDE) needs the owner.';
+/** The four manual financial commands run only under the explicit emergency override; every attempt is audited. */
+export async function manualGate(env: Env, actor: string, command: string): Promise<string | null> {
+  if (config(env).manualApprovalOverride) return null;
+  await auditStmt(env.DB, actor, 'manual_approval_refused', command).run();
+  return MANUAL_DISABLED_TEXT;
 }
 
 /**
@@ -139,13 +159,51 @@ async function markReview(env: Env, claimIds: string[], reasons: string[]) {
   ]);
 }
 
-export type MatchOutcome = 'approved' | 'review' | 'awaiting_credit' | 'noop';
+export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit' | 'noop';
 
-/** Idempotent: safe to call from receipt-first and SMS-first paths, and on retries. */
-export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOutcome> {
+/**
+ * MC-FINAL-OCR-011B. Ends verification attempts without a human: each open claim becomes `rejected` (decided_by system,
+ * the reasons recorded) and, unless the customer is being answered inline, is told to try again. A rejected claim never
+ * ends the enrollment: claims_one_open only counts pending/review, so the customer can submit again. Only claims that are
+ * still open change; an approved claim, its allocation and its entitlement are never touched.
+ */
+async function rejectAttempt(env: Env, claimIds: string[], reasons: string[], notify: boolean) {
   const db = env.DB;
+  const reason = reasons.join(',');
+  const now = nowIso();
+  const owners = await Promise.all(claimIds.map((id) => loadClaim(db, id)));
+  const loud = reasons.some((r) => ['competing_claim', 'conflicting_evidence', 'allocation_conflict'].includes(r));
+  await db.batch([
+    ...claimIds.map((id) => db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = 'system' WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, now, id)),
+    auditStmt(db, 'system', 'claim_auto_rejected', claimIds.join(','), { reasons }),
+    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!)] : [])) : []),
+    ...(loud ? alertAdmins(db, env, `autoreject:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`) : []),
+  ]);
+}
+
+/**
+ * Idempotent: safe to call from receipt-first and SMS-first paths, on retries and from the 1-minute sweep.
+ * Automatic policy (default): everything that is not a verified, exact, unused, uncontested merchant payment ends the
+ * attempt as `rejected`; nothing waits for a human. Emergency override (MANUAL_APPROVAL_OVERRIDE): the former review queue.
+ */
+export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: boolean } = {}): Promise<MatchOutcome> {
+  const db = env.DB;
+  const notify = opts.notify ?? true;
   const claim = await loadClaim(db, claimId);
   if (!claim || !['pending', 'review'].includes(claim.status) || claim.enrollment_status !== 'pending_payment') return 'noop';
+  const cfg = config(env);
+  const manual = cfg.manualApprovalOverride;
+
+  if (!manual) {
+    // 60-second deadline: the attempt expires whether or not evidence turns up later (late results are rejected); the
+    // merchant credit is untouched, so the customer's retry is matched at once. A claim left in review by an earlier
+    // release has no reviewer any more: it is retired the same way.
+    const late = clock.now() - Date.parse(claim.created_at) > ATTEMPT_DEADLINE_MS;
+    if (claim.status === 'review' || late) {
+      await rejectAttempt(env, [claimId], [claim.status === 'review' ? 'review_retired' : 'verification_timeout'], notify);
+      return 'rejected';
+    }
+  }
 
   const open = await db
     .prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review')`)
@@ -153,8 +211,10 @@ export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOut
     .all<{ id: string }>();
   if (open.results.length > 1) {
     // Two registrants claim one reference: someone copied a receipt. Never auto-pick.
-    await markReview(env, open.results.map((r) => r.id), ['duplicate_claim_for_reference']);
-    return 'review';
+    const ids = open.results.map((r) => r.id);
+    if (manual) await markReview(env, ids, ['duplicate_claim_for_reference']);
+    else await rejectAttempt(env, ids, ['competing_claim'], notify);
+    return manual ? 'review' : 'rejected';
   }
 
   const credit = await db
@@ -162,9 +222,10 @@ export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOut
     .bind(claim.provider, claim.reference_norm)
     .first<Parameters<typeof evaluateMatch>[1] & { id: string; source: string; device_id: string | null }>();
   if (!credit) return 'awaiting_credit';
-  if (claim.status === 'review') return 'review'; // already with a human
+  if (claim.status === 'review') return 'review'; // already with a human (override only)
 
-  const cfg = config(env);
+  const receipt = claim.receipt_job_id ? await db.prepare(`SELECT result FROM receipt_jobs WHERE id = ? AND status = 'done'`).bind(claim.receipt_job_id).first<{ result: string | null }>() : null;
+  const read = receipt?.result ? (JSON.parse(receipt.result) as { amountMinor?: number; totalMinor?: number }) : null;
   const decision = evaluateMatch(claim, credit, {
     expectedAmountMinor: claim.price_minor,
     enrollmentCreatedAt: claim.enrollment_created_at,
@@ -175,23 +236,42 @@ export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOut
     windowHours: cfg.windowHours,
     otherOpenClaimsForReference: 0,
     accountEstablished: credit.source === 'device' && !credit.account_ref && !!(await activeAssociation(env, credit.device_id, credit.provider)),
+    referenceRedemption: cfg.referenceRedemption,
+    receiptReasons: receiptEvidenceReasons(claim.price_minor, read || claim.receipt_status ? { amountMinor: read?.amountMinor, totalMinor: read?.totalMinor, status: claim.receipt_status } : null),
   });
   if (decision.kind === 'auto') {
+    let why = 'allocation_conflict';
     try {
-      if (await allocate(env, { claimId, creditId: credit.id, method: 'auto', actor: 'system', reason: 'exact_match_payer_bound' })) return 'approved';
-    } catch {
-      // Guard trigger / unique refused (race or changed state): fall through to review.
+      if (await allocate(env, { claimId, creditId: credit.id, method: 'auto', actor: 'system', reason: cfg.referenceRedemption ? 'exact_match_reference_redemption' : 'exact_match_payer_bound' })) return 'approved';
+    } catch (e) {
+      // Guard trigger / unique refused (race or changed state), or the merchant transaction is disputed.
+      if ((e as Error).message === MERCHANT_DISPUTED) why = 'conflicting_evidence';
     }
-    await markReview(env, [claimId], ['allocation_conflict']);
-    return 'review';
+    if (manual) await markReview(env, [claimId], ['allocation_conflict']);
+    else await rejectAttempt(env, [claimId], [why], notify);
+    return manual ? 'review' : 'rejected';
   }
-  await markReview(env, [claimId], decision.reasons);
-  return 'review';
+  if (manual) await markReview(env, [claimId], decision.reasons);
+  else await rejectAttempt(env, [claimId], decision.reasons, notify);
+  return manual ? 'review' : 'rejected';
+}
+
+/** The 1-minute sweep: ends open claims whose 60 seconds are over (and retires review leftovers) when no human queue exists. */
+export async function expireClaimAttempts(env: Env): Promise<number> {
+  if (config(env).manualApprovalOverride) return 0;
+  const due = await env.DB.prepare(`SELECT id FROM payment_claims WHERE status IN ('pending', 'review') AND (status = 'review' OR created_at < ?) LIMIT 50`)
+    .bind(new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString())
+    .all<{ id: string }>();
+  let n = 0;
+  for (const c of due.results) if ((await tryMatchClaim(env, c.id)) === 'rejected') n++;
+  return n;
 }
 
 const REASON_MIN = 8;
 
 export async function approveWithCredit(env: Env, actor: string, claimId: string, reason: string): Promise<string> {
+  const off = await manualGate(env, actor, 'approve');
+  if (off) return off;
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the merchant evidence and payer check is required.';
   const claim = await loadClaim(env.DB, claimId);
   if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';
@@ -218,6 +298,8 @@ const STATEMENT_USAGE = 'Usage: /approve_statement <claimId> <amount seen in the
  * source 'manual_statement' marks; the statement date belongs in the reason until a date argument is approved.
  */
 export async function approveFromStatement(env: Env, actor: string, claimId: string, statementAmount: string, reason: string): Promise<string> {
+  const off = await manualGate(env, actor, 'approve_statement');
+  if (off) return off;
   const seen = parseEtbToMinor(statementAmount.replace(/(?:ETB|birr)$/i, ''));
   if (!seen) return STATEMENT_USAGE;
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the statement entry and payer check is required.';
@@ -258,6 +340,8 @@ export async function approveFromStatement(env: Env, actor: string, claimId: str
  * (trigger: only once, only while available), then the normal guarded allocation runs. Any refusal rolls back.
  */
 export async function linkCredit(env: Env, actor: string, claimId: string, creditId: string, reason: string): Promise<string> {
+  const off = await manualGate(env, actor, 'link_credit');
+  if (off) return off;
   if (reason.length < REASON_MIN) return 'A reason (8+ characters) naming the statement entry and payer check is required.';
   const claim = await loadClaim(env.DB, claimId);
   if (!claim || !['pending', 'review'].includes(claim.status)) return 'Claim not found or not open.';

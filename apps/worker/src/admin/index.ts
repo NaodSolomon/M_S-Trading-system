@@ -1,13 +1,14 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { csvCell, formatAddis, maskId } from '@mc/domain';
-import { audit, auditStmt, randomId, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { audit, auditStmt, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
 import { correctAttribution } from '../attribution/index.ts';
 import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
 import type { VideoObject } from '../telegram/webhook.ts';
 import { describeMatch, matchClaim } from '../payments/sms-match.ts';
-import { onCreditRecorded, approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
+import { acceptCandidate } from '../merchant/candidates.ts';
+import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
   return config(env).admins.includes(telegramUserId);
@@ -347,24 +348,7 @@ export const commands: Record<string, Command> = {
       ...rows.results.map((r) => `${r.id}: ${r.sender} ${when(r.occurred_at)} | ${r.provider ?? '?'} ref ${r.reference_norm ?? '?'} | ${r.amount_minor ? birr(r.amount_minor) : '?'} | acct …${r.account_ref ?? '?'} | ${r.parse_status === 'extracted' ? 'extracted' : 'REVIEW: ' + r.review_reason}`),
     ].join('\n');
   },
-  async sms_accept(env, actor, [id, ...reason]) {
-    if (!id || !reason.join(' ').trim()) return 'Usage: /sms_accept <candidateId> <reason> (you checked the merchant statement).';
-    const c = await env.DB.prepare(`SELECT * FROM sms_candidates WHERE id = ? AND verification_status = 'pending'`).bind(id).first<{ device_id: string; event_id: string; provider: string; reference_norm: string; amount_minor: number; currency: string; account_ref: string | null; occurred_at: string; parse_status: string }>();
-    if (!c) return 'No such pending candidate.';
-    if (c.parse_status !== 'extracted') return 'Not accepted: extraction was incomplete or ambiguous. Verify in the merchant statement and use /approve_statement on the claim, or /sms_reject.';
-    const creditId = randomId('k_');
-    try {
-      await env.DB.batch([
-        env.DB.prepare(`INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at, time_source, channel) VALUES (?, 'device', ?, ?, ?, ?, ?, ?, ?, NULL, 'backend-sms-v1', 0, ?, ?, 'received', 'sms')`).bind(creditId, c.device_id, c.event_id, c.provider, c.reference_norm, c.amount_minor, c.currency, c.account_ref, c.occurred_at, new Date(clock.now()).toISOString()),
-        env.DB.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ? WHERE id = ?`).bind(creditId, id),
-        auditStmt(env.DB, actor, 'sms_candidate_accepted', id, { reason: reason.join(' ').slice(0, 200) }),
-      ]);
-    } catch {
-      return 'Refused: a credit with this provider reference is already recorded.';
-    }
-    await onCreditRecorded(env, c.provider, c.reference_norm); // matching and review rules unchanged; auto-match flags still apply
-    return `Recorded as an available credit (${creditId}). It is not a verified payment until a claim is matched and approved.`;
-  },
+  sms_accept: (env, actor, [id, ...reason]) => acceptCandidate(env, actor, id, reason.join(' ')),
   async sms_reject(env, actor, [id, ...reason]) {
     if (!id || !reason.join(' ').trim()) return 'Usage: /sms_reject <candidateId> <reason>.';
     const r = await env.DB.prepare(`UPDATE sms_candidates SET verification_status = 'rejected', body = NULL WHERE id = ? AND verification_status = 'pending'`).bind(id).run();
