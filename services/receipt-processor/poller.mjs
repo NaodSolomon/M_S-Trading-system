@@ -6,6 +6,7 @@
 // 429 waits for Retry-After (at least 4 s, at most 5 min). A rejected token (401/403) is a configuration error:
 // the processor stops polling and stays up reporting it (no restart loop); with --once it exits 1.
 
+import { workerResult } from './fields.mjs';
 
 /** Result fields added in 007C; older Workers reject them (strict schema). */
 const NEW_FIELDS = ['feeMinor', 'totalMinor', 'direction', 'reasons'];
@@ -145,7 +146,8 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
   }
 
   /** Posts the result (kept in memory, never re-read) every 4 s on transient failures while the lease lasts. */
-  async function post(job, result, leaseOk) {
+  async function post(job, read, leaseOk) {
+    const result = workerResult(read); // 007F: only the Worker's schema leaves the processor (no currency, no diagnostics)
     let body = JSON.stringify(result);
     let legacy = !result.ok || !NEW_FIELDS.some((k) => k in result.fields);
     for (;;) {
@@ -185,7 +187,7 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
       if (result.ok) s.processed++;
       else s.failed++;
       // Never the fields themselves: only the outcome and timings.
-      log(`job ${short(job.id)} ${job.kind} -> ${result.ok ? `fields:${Object.keys(result.fields).length}${result.fields.conflict ? ' conflict' : ''}` : result.error} (${result.timingsMs?.total ?? '-'} ms, post ${status})`);
+      log(`job ${short(job.id)} ${job.kind} -> ${result.ok ? `fields:${Object.keys(workerResult(result).fields).length}${result.fields.conflict ? ' conflict' : ''}` : result.error}${result.diagnostics ? ` [${result.diagnostics.route}, worker ${result.diagnostics.workerAction}]` : ''} (${result.timingsMs?.total ?? '-'} ms, post ${status})`);
     } catch (e) {
       s.failed++;
       log(`job ${short(job.id)} failed unexpectedly (${e?.name ?? 'error'}); the lease will expire and the Worker re-offers it once`);

@@ -29,7 +29,7 @@ COPY --from=deps /app/node_modules /app/node_modules
 COPY packages/domain/package.json /app/packages/domain/
 COPY packages/domain/src /app/packages/domain/src
 COPY services/receipt-processor/package.json /app/services/receipt-processor/
-COPY services/receipt-processor/server.mjs services/receipt-processor/poller.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/paddle.mjs /app/services/receipt-processor/
+COPY services/receipt-processor/server.mjs services/receipt-processor/poller.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/paddle.mjs services/receipt-processor/fields.mjs services/receipt-processor/extraction.mjs services/receipt-processor/mistral.mjs services/receipt-processor/routed.mjs services/receipt-processor/state.mjs services/receipt-processor/managed-admin.mjs /app/services/receipt-processor/
 
 # ---- PaddleOCR image (--target paddle) ----
 FROM python:3.13.7-slim-bookworm AS pybase
@@ -48,7 +48,8 @@ RUN PADDLE_PDX_CACHE_HOME=/tmp/pdx .venv/bin/python -I fetch_models.py --check &
 FROM pybase AS paddle
 # Node from the official image (the same release as the default image); the service code is identical.
 COPY --from=node:22.19.0-bookworm-slim /usr/local/bin/node /usr/local/bin/node
-RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app
+RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
+ && mkdir -p /var/lib/receipt-processor && chown 1000:1000 /var/lib/receipt-processor && chmod 700 /var/lib/receipt-processor
 ENV NODE_ENV=production \
     RECEIPT_HEAP_MB=384 \
     RECEIPT_RECYCLE_MB=450 \
@@ -64,7 +65,7 @@ USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.RECEIPT_HEALTH_PORT||8790)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 STOPSIGNAL SIGTERM
-CMD ["node", "services/receipt-processor/server.mjs"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "services/receipt-processor/server.mjs"]
 
 # ---- Default image: Tesseract only ----
 FROM node:22.19.0-bookworm-slim
@@ -73,6 +74,8 @@ ENV NODE_ENV=production \
     RECEIPT_RECYCLE_MB=450 \
     RECEIPT_HEALTH_PORT=8790
 WORKDIR /app
+# 007E: managed-OCR usage ledger and cache (a named volume mounts here; owned by the service user, mode 700).
+RUN mkdir -p /var/lib/receipt-processor && chown 1000:1000 /var/lib/receipt-processor && chmod 700 /var/lib/receipt-processor
 # Code and dependencies are owned by root and read-only to the service user.
 COPY --from=app --chown=root:root /app /app
 USER node
@@ -81,4 +84,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.RECEIPT_HEALTH_PORT||8790)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 # SIGTERM: finishes the current receipt (at most about 65 s), then exits. Give it that long (see compose file).
 STOPSIGNAL SIGTERM
-CMD ["node", "services/receipt-processor/server.mjs"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "services/receipt-processor/server.mjs"]

@@ -1,0 +1,308 @@
+// Mistral-first recognition routing (007E WO-007E-02/03, founder decision D-85). Runs in the processor's parent process
+// around the isolated local reader, with the same interface (read(bytes) -> result, never throws; close()). Used only when
+// MANAGED_OCR=mistral; otherwise the processor runs the local reader exactly as before.
+//
+//   every supported file (PDF of any kind, PNG, JPEG, WebP) -> type/size checked locally -> cache -> Mistral
+//     complete (unflagged reference, amount, provider, date)           -> managed / managed_cached
+//     validated but incomplete or flagged, no conflict                 -> quality recovery: PDF text layer (native) or
+//                                                                         local OCR fills GAPS only; agreement may clear
+//                                                                         an uncertain reference; disagreement = conflict
+//     validated with a conflict                                         -> manual_review (no engine may override it)
+//   Mistral failed (outage, circuit open, budget, invalid reply, admin off)
+//     PDF with a text layer -> local_native_fallback; otherwise          -> local_ocr_fallback (MANAGED_OCR_FALLBACK=local)
+//   nothing usable / no time left inside the Worker lease               -> manual_review (the customer types the reference)
+//
+// 007F (D-89): the route names where the FINAL fields came from, and manual_review means exactly what the Worker does
+// with them: no unflagged, unconflicted reference, so the customer types it. A result with a usable reference but no
+// provider, amount or date keeps its source route and says what is missing in `diagnostics` (never hidden behind
+// manual_review, never completed by guessing). `diagnostics` and the internal `currency` field stay in this process:
+// the poller posts workerResult() (fields.mjs), the Worker receiptResult schema unchanged since 9471aa1.
+// Logs and metrics carry routes, categories, counts and durations only: never field values, text, names or keys.
+import { mergeCurrency, readerFields } from './fields.mjs';
+import { LIMITS } from './limits.mjs';
+import { sniff } from './sniff.mjs';
+import { createHash } from 'node:crypto';
+
+// Worker lease 120 s, poller stops 5 s early; keep about 5 s for posting the result.
+export const TOTAL_BUDGET_MS = 110_000;
+/** A full local read: the isolated child's job limit plus its kill grace (isolated.mjs). */
+export const LOCAL_MAX_MS = LIMITS.jobMs + 5_000;
+
+const confusable = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1');
+/** Complete enough to need no other engine: an unflagged reference, an amount, a provider and a date. */
+export const complete = (f) => !!(f?.reference && !f.uncertain && !f.conflict && f.amountMinor && f.provider);
+const needsRecovery = (f) => !complete(f) || !f.occurredAt;
+
+/**
+ * Quality recovery merge (deterministic). The managed result stays primary; the local result may only fill a missing
+ * field. Two different values for the same field are never resolved by preference: a critical disagreement is a
+ * conflict, a non-critical one drops the field. An uncertain managed reference becomes certain only when the local
+ * reading is identical and itself unflagged (two independent engines, the same string), or matches a QR code.
+ */
+export function mergeRecovery(managed, local) {
+  const out = {};
+  const keep = new Set(['reasons', 'uncertain', 'conflict', 'currency']);
+  const keys = new Set([...Object.keys(managed), ...Object.keys(local)].filter((k) => !keep.has(k)));
+  let conflict = !!(managed.conflict || local.conflict);
+  const extra = new Set();
+  for (const k of keys) {
+    const a = managed[k];
+    const b = local[k];
+    if (a === undefined) out[k] = b;
+    else if (b === undefined || a === b) out[k] = a;
+    else if (k === 'reference') {
+      conflict = true;
+      extra.add('reference_conflict');
+    } else if (k === 'amountMinor') extra.add('amount_conflict');
+    else if (k === 'provider') conflict = true;
+    // other fields (date, status, suffixes, fee, total, qr): dropped on disagreement
+  }
+  let uncertain = false;
+  if (out.reference) {
+    // Different readings never reach here (conflict above), so each engine either read this exact string or nothing.
+    const sure = (r) => r.reference === out.reference && !r.uncertain;
+    uncertain = !(out.qrReference === out.reference || sure(managed) || sure(local));
+    if (out.qrReference && out.qrReference !== out.reference && confusable(out.qrReference) !== confusable(out.reference)) {
+      delete out.reference;
+      conflict = true;
+      extra.add('reference_conflict');
+      uncertain = false;
+    }
+  }
+  const reasons = new Set();
+  const carried = new Set([...(managed.reasons ?? []), ...(local.reasons ?? [])]);
+  if (!out.reference) reasons.add(extra.has('reference_conflict') || carried.has('reference_conflict') ? 'reference_conflict' : carried.has('reference_unsupported_format') ? 'reference_unsupported_format' : 'no_reference');
+  if (uncertain) reasons.add('reference_uncertain');
+  if (!out.provider) reasons.add('provider_unknown');
+  if (!out.amountMinor) reasons.add(extra.has('amount_conflict') || carried.has('amount_conflict') ? 'amount_conflict' : carried.has('amount_inconsistent') ? 'amount_inconsistent' : 'amount_missing');
+  if (!out.status) reasons.add(carried.has('status_conflict') ? 'status_conflict' : 'status_missing');
+  // Currency: two engines that disagree are a conflict; readerFields withholds the amounts for anything but ETB.
+  const currency = mergeCurrency(managed.currency, local.currency);
+  return readerFields({ ...out, currency, ...(conflict ? { conflict: true } : {}), ...(uncertain ? { uncertain: true } : {}), reasons: [...reasons] });
+}
+
+/** What the Worker does with a result (apps/worker/src/telegram/customer.ts afterReceipt + receipts outcomeOf, 9471aa1). */
+export const usableReference = (f) => !!(f?.reference && !f.uncertain && !f.conflict);
+export function workerAction(r) {
+  if (r.ok) return usableReference(r.fields) ? 'submit_reference' : 'ask_reference';
+  if (['unsupported', 'too_large', 'encrypted', 'malformed'].includes(r.error)) return 'file_unsupported';
+  return r.error === 'unreadable' ? 'ask_reference' : 'processing_unavailable';
+}
+const CRITICAL = ['reference', 'amountMinor', 'provider', 'occurredAt'];
+const valueKeys = (f) => Object.keys(f ?? {}).filter((k) => !['reasons', 'conflict', 'uncertain', 'currency'].includes(k));
+
+/** Rolling duration stats (last 200), counts only. */
+function timer() {
+  const xs = [];
+  return {
+    add(ms) {
+      xs.push(ms);
+      if (xs.length > 200) xs.shift();
+    },
+    stats() {
+      if (!xs.length) return { n: 0 };
+      const s = [...xs].sort((a, b) => a - b);
+      return { n: s.length, p50: s[Math.floor((s.length - 1) / 2)], p95: s[Math.min(s.length - 1, Math.ceil(0.95 * s.length) - 1)], max: s.at(-1) };
+    },
+  };
+}
+
+/**
+ * @param {object} o
+ * @param {{ read(bytes: Uint8Array, opts?: object): Promise<any>, close(): Promise<void> }} o.local  isolated reader
+ * @param {{ read(bytes: Uint8Array, type: string): Promise<any>, health(): object, cacheTag?: string }} o.managed
+ * @param {'local'|'none'} [o.fallback]
+ * @param {{ get(k): any, set(k, v): void, stats?(): object }} [o.cache]  persistent cache (state.mjs); in-memory map if absent
+ */
+export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now }) {
+  const routes = { managed: 0, managed_cached: 0, quality_recovery: 0, local_native_fallback: 0, local_ocr_fallback: 0, manual_review: 0 };
+  const counts = { managedComplete: 0, managedIncomplete: 0, managedConflict: 0, managedFailed: 0, recoveryAttempted: 0, recoverySkippedNoTime: 0, singleflightJoined: 0, cacheErrors: 0 };
+  const actions = { submit_reference: 0, ask_reference: 0, file_unsupported: 0, processing_unavailable: 0 };
+  const t = { managed: timer(), fallback: timer(), total: timer() };
+  const inflight = new Map(); // identical bytes processed concurrently share one managed request
+  const tag = managed.cacheTag ?? 'default';
+  const keyOf = (bytes) => `${createHash('sha256').update(bytes).digest('hex')}|${tag}`;
+  // A cache that fails (disk, lock) is a miss, never a crash; the budget still guards every request.
+  const safe = (fn, dflt) => {
+    try {
+      return fn();
+    } catch {
+      counts.cacheErrors++;
+      return dflt;
+    }
+  };
+
+  /**
+   * Final step. `source` is where the fields came from; the route is that source unless the Worker will ask the
+   * customer for the reference (manual_review). Diagnostics: field names, categories and booleans only.
+   */
+  const done = (source, r, started, d) => {
+    const route = r.ok && usableReference(r.fields) ? source : 'manual_review';
+    routes[route]++;
+    const action = workerAction(r);
+    actions[action]++;
+    const ms = now() - started;
+    t.total.add(ms);
+    const f = r.ok ? r.fields : {};
+    const diagnostics = {
+      ...d,
+      route,
+      source,
+      complete: r.ok && complete(f) && !!f.occurredAt,
+      missing: CRITICAL.filter((k) => f[k] === undefined),
+      flagged: [f.uncertain && 'uncertain', f.conflict && 'conflict'].filter(Boolean),
+      reasons: f.reasons ?? [],
+      currency: f.currency ?? null,
+      workerAction: action,
+    };
+    if (d.managed.fields.length) diagnostics.managed.kept = d.managed.fields.filter((k) => f[k] !== undefined && f[k] === d.managed.values[k]);
+    delete diagnostics.managed.values;
+    log(`receipt route: ${route}${source !== route ? ` (from ${source})` : ''}${r.ok ? '' : ` (${r.error})`}; worker: ${action}; ${ms} ms`);
+    return r.ok ? { ok: true, fields: r.fields, timingsMs: { ...(r.timingsMs ?? {}), total: ms }, diagnostics } : { ok: false, error: r.error, diagnostics };
+  };
+  /** Time left for a full local read inside the lease. */
+  const timeForLocal = (started) => now() - started + LOCAL_MAX_MS <= TOTAL_BUDGET_MS;
+  async function localRead(bytes, opts) {
+    const t0 = now();
+    const r = await local.read(bytes, opts);
+    t.fallback.add(now() - t0);
+    return r;
+  }
+  async function managedRead(bytes, type) {
+    const key = keyOf(bytes);
+    const hit = safe(() => cache.get(key), undefined);
+    if (hit) return { ...hit, ok: true, cached: true };
+    if (inflight.has(key)) {
+      counts.singleflightJoined++;
+      return inflight.get(key);
+    }
+    const p = (async () => {
+      const t0 = now();
+      const m = await managed.read(bytes, type);
+      t.managed.add(now() - t0);
+      if (m.ok) safe(() => cache.set(key, { fields: m.fields, notes: m.notes ?? [] })); // internal fields + check names only
+      return m;
+    })();
+    inflight.set(key, p);
+    try {
+      return await p;
+    } finally {
+      inflight.delete(key);
+    }
+  }
+
+  /** Managed unavailable: the previous local behaviour (text layer, then OCR). */
+  async function localFallback(bytes, type, started, d) {
+    if (fallback === 'none') return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
+    d.fallback.attempted = true;
+    if (type === 'pdf') {
+      if (!timeForLocal(started)) return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
+      d.fallback.source = 'native';
+      const n = await localRead(bytes, { nativeOnly: true });
+      if (n.ok) return done('local_native_fallback', n, started, d);
+      if (n.error !== 'no_text_layer') return done('local_native_fallback', n, started, d); // encrypted, malformed, too many pages
+    }
+    if (!timeForLocal(started)) {
+      counts.recoverySkippedNoTime++;
+      d.fallback.skipped = 'no_time_in_lease';
+      return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
+    }
+    log(`managed OCR unavailable (${d.managed.error}): local OCR`);
+    d.fallback.source = 'ocr';
+    return done('local_ocr_fallback', await localRead(bytes), started, d);
+  }
+
+  return {
+    async read(input) {
+      const started = now();
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+      const type = bytes.length <= LIMITS.maxBytes ? sniff(bytes) : null;
+      if (!type) return local.read(bytes); // too large or unknown: never sent; the local reader returns the proper error
+      const d = { managed: { attempted: false, cached: false, responded: false, validated: false, error: null, fields: [], values: {} }, recovery: { attempted: false, source: null, filled: [], skipped: null }, fallback: { attempted: false, source: null, skipped: null } };
+      const m = await managedRead(bytes, type);
+      d.managed.cached = !!m.cached;
+      d.managed.attempted = (m.attempts ?? 0) > 0;
+      d.managed.responded = !!(m.ok && !m.cached) || !!m.responded;
+      if (!m.ok) {
+        counts.managedFailed++;
+        d.managed.error = m.error;
+        return localFallback(bytes, type, started, d);
+      }
+      d.managed.validated = true;
+      d.managed.fields = valueKeys(m.fields);
+      d.managed.values = m.fields;
+      if (m.notes?.length) log(`managed OCR checks: ${m.notes.join(', ')}`);
+      const timings = { managed: m.ms ?? 0 };
+      const source = m.cached ? 'managed_cached' : 'managed';
+      if (m.fields.conflict) {
+        counts.managedConflict++;
+        return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
+      }
+      if (!needsRecovery(m.fields)) {
+        counts.managedComplete++;
+        return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
+      }
+      counts.managedIncomplete++;
+      // Quality recovery: a PDF's text layer is exact and quick; OCR only for images and scanned PDFs, only if time allows.
+      if (fallback === 'none' || !timeForLocal(started)) {
+        if (fallback !== 'none') counts.recoverySkippedNoTime++;
+        d.recovery.skipped = fallback === 'none' ? 'fallback_none' : 'no_time_in_lease';
+        return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
+      }
+      counts.recoveryAttempted++;
+      d.recovery.attempted = true;
+      let l = null;
+      if (type === 'pdf') {
+        d.recovery.source = 'native';
+        l = await localRead(bytes, { nativeOnly: true });
+      }
+      if ((!l || l.error === 'no_text_layer') && timeForLocal(started)) {
+        d.recovery.source = 'ocr';
+        l = await localRead(bytes);
+      }
+      if (!l?.ok) return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
+      const merged = mergeRecovery(m.fields, l.fields);
+      d.recovery.filled = valueKeys(merged).filter((k) => m.fields[k] === undefined);
+      // Local reading changed the result (filled a gap, confirmed an uncertain reference, raised a conflict).
+      const changed = d.recovery.filled.length || (m.fields.uncertain && !merged.uncertain) || (!m.fields.conflict && merged.conflict) || merged.currency !== m.fields.currency;
+      return done(changed ? 'quality_recovery' : source, { ok: true, fields: merged, timingsMs: timings }, started, d);
+    },
+    close: () => local.close(),
+    /** Privacy-safe metrics (WO-007E-07): routes, outcome counts, failure categories, circuit, usage, cache, latency. */
+    health: () => ({
+      routes: { ...routes },
+      outcomes: { ...counts },
+      workerActions: { ...actions },
+      latencyMs: { managed: t.managed.stats(), fallback: t.fallback.stats(), total: t.total.stats() },
+      cache: cache.stats?.() ?? null,
+      managed: managed.health(),
+    }),
+    pid: () => local.pid?.() ?? null,
+    usage: () => local.usage?.() ?? null,
+  };
+}
+
+/** In-memory cache with the persistent cache's interface (tests, benchmark). */
+export function memoryCache(ttlMs = 60 * 60_000, now = Date.now, max = 200) {
+  const m = new Map();
+  const stats = { hits: 0, misses: 0, stores: 0 };
+  return {
+    get(k) {
+      const e = m.get(k);
+      if (!e || now() - e.at > ttlMs) {
+        m.delete(k);
+        stats.misses++;
+        return undefined;
+      }
+      stats.hits++;
+      return e.value;
+    },
+    set(k, value) {
+      m.delete(k);
+      m.set(k, { at: now(), value });
+      stats.stores++;
+      if (m.size > max) m.delete(m.keys().next().value);
+    },
+    stats: () => ({ ...stats, entries: m.size }),
+  };
+}

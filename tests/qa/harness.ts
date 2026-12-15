@@ -8,6 +8,8 @@ import type { Env } from '../../apps/worker/src/core.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { ADMIN, call, clock, inviteLinkFor, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
 import { pairDevice } from '../helpers/device.ts';
+// @ts-expect-error untyped .mjs
+import { workerResult } from '../../services/receipt-processor/fields.mjs';
 import {
   adaptEvent,
   canonical,
@@ -181,7 +183,7 @@ export async function runScenario(manifest: QaManifest, run: QaRun, o: ScenarioO
     const r0 = performance.now();
     const result = await o.reader.read(new Uint8Array(await file.arrayBuffer()));
     report.extraction.readerMs = Math.round(performance.now() - r0);
-    await call(env, 'POST', `/receipts/jobs/${job.id}/result`, result, undefined, headers);
+    await call(env, 'POST', `/receipts/jobs/${job.id}/result`, workerResult(result), undefined, headers); // 007F: as the poller posts
     await processOutbox(env);
     if (result.ok) Object.assign(report.extraction, { ok: true }, pick(result.fields));
     else report.extraction.error = result.error;

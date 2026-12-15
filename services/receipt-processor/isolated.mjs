@@ -56,7 +56,7 @@ export function createIsolatedReader({
   }
 
   return {
-    read(input) {
+    read(input, opts) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       if (bytes.length > LIMITS.maxBytes) return Promise.resolve({ ok: false, error: 'too_large' });
       const c = (child ??= spawn());
@@ -73,7 +73,7 @@ export function createIsolatedReader({
           kill(c);
         }, jobMs + graceMs);
         pending.set(id, { finish, c });
-        c.send({ id, bytes }, (err) => err && finish({ ok: false, error: 'internal' }));
+        c.send({ id, bytes, opts }, (err) => err && finish({ ok: false, error: 'internal' }));
       });
     },
     async close() {

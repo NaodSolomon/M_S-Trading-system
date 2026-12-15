@@ -13,11 +13,12 @@ import { createWorker, OEM } from 'tesseract.js';
 import { LIMITS } from './limits.mjs';
 import { createPaddle } from './paddle.mjs';
 import { imageSize, sniff } from './sniff.mjs';
+import { currencyEvidence, permittedFields, readerFields } from './fields.mjs';
 
-export { imageSize, sniff };
+export { imageSize, sniff, permittedFields };
 
 const require = createRequire(import.meta.url);
-const { extractReceipt, FALLBACK_REASONS } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+const { extractReceipt } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
 const pdfjs = await import(pathToFileURL(join(dirname(require.resolve('pdfjs-dist/package.json')), 'legacy/build/pdf.mjs')).href);
 const LANG_PATH = join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 const FONT_PATH = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
@@ -30,30 +31,6 @@ export class ReadError extends Error {
     super(code);
     this.code = code; // matches the Worker's receiptResult error enum
   }
-}
-
-const RESULT_PATTERNS = {
-  provider: /^(cbe|telebirr)$/,
-  reference: /^[A-Z0-9]{6,32}$/,
-  payerSuffix: /^\d{4}$/,
-  receiverSuffix: /^\d{4}$/,
-  status: /^[a-z]{3,12}$/,
-  occurredAt: /^[\w ,:/.-]{6,40}$/,
-  qrReference: /^[A-Z0-9]{6,32}$/,
-  direction: /^(outgoing|incoming)$/,
-};
-const MINOR_FIELDS = ['amountMinor', 'feeMinor', 'totalMinor'];
-
-/** Only the permitted fields, in the shapes the Worker accepts; anything else (names, balances, raw text) is dropped. */
-export function permittedFields(d) {
-  const out = {};
-  for (const [k, re] of Object.entries(RESULT_PATTERNS)) if (typeof d[k] === 'string' && re.test(d[k])) out[k] = d[k];
-  for (const k of MINOR_FIELDS) if (Number.isSafeInteger(d[k]) && d[k] > 0 && d[k] <= 100_000_000) out[k] = d[k];
-  if (d.conflict) out.conflict = true;
-  if (d.uncertain) out.uncertain = true;
-  const reasons = [...new Set((d.reasons ?? []).filter((r) => FALLBACK_REASONS.includes(r)))];
-  if (reasons.length) out.reasons = reasons;
-  return out;
 }
 
 // OCR misreads 0/O and 1/I/L; those alone are not a real disagreement with the (exact) QR reference.
@@ -87,7 +64,9 @@ export function combine(input, qr, diagnostic = null) {
     reasons.add('reference_conflict');
   }
   if (diagnostic) diagnostic.candidates = [...candidates, ...(fromQr?.candidates ?? []).map((c) => ({ ...c, source: `qr_${c.source}` }))];
-  return permittedFields({ ...fields, reasons: [...reasons] });
+  // 007F: currency evidence from the same text (the parser's own `currency` only ever says ETB); internal, see fields.mjs.
+  const text = typeof input === 'string' ? input : (input?.lines ?? []).map((l) => l.text).join('\n');
+  return readerFields({ ...fields, currency: currencyEvidence(text), reasons: [...reasons] });
 }
 
 const withTimeout = (p, ms) => {
@@ -137,7 +116,7 @@ function inverted(src) {
 }
 
 const found = (f) => !!(f.reference && f.amountMinor);
-const fieldCount = (f) => Object.keys(f).filter((k) => !['reasons', 'conflict', 'uncertain'].includes(k)).length;
+const fieldCount = (f) => Object.keys(f).filter((k) => !['reasons', 'conflict', 'uncertain', 'currency'].includes(k)).length;
 // Tesseract page segmentation: 6 = one uniform block (tesseract.js's own default), 8 = one word. Whitelist only for the
 // word pass. 007C (MC-REC-018): the page mode used to be 6 for a worker's first job and 3 (automatic layout) after the
 // first word check reset it, so results depended on job history. Fixed at 6, measured against 3 on the same sets:
@@ -404,7 +383,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
     return (await readCanvas(c, t, job, diag)).fields;
   }
 
-  async function readPdf(bytes, t, job, diag) {
+  async function readPdf(bytes, t, job, diag, nativeOnly) {
     let t0 = Date.now();
     const task = pdfjs.getDocument({
       data: new Uint8Array(bytes), // copy: pdf.js detaches its input
@@ -439,6 +418,8 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
       t.pdfText = Date.now() - t0;
       const hasText = (lines.map((l) => l.text).join('').match(/[A-Za-z0-9]/g) ?? []).length >= 20;
       t0 = Date.now();
+      // 007D: the managed-OCR route asks for the text layer only; a scanned PDF goes to managed OCR, not local OCR.
+      if (!hasText && nativeOnly) throw new ReadError('no_text_layer');
       // Text layer: exact; page 1 is rendered only for its QR.
       if (hasText) {
         const qr = qrOf(await render(pages[0]));
@@ -478,8 +459,11 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
 
   return {
     engine,
-    /** bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. */
-    async read(input) {
+    /**
+     * bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. `nativeOnly` (007D managed route):
+     * a PDF's text layer or `no_text_layer` (an internal code the router handles; never sent to the Worker).
+     */
+    async read(input, { nativeOnly = false } = {}) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const t = {};
       const started = Date.now();
@@ -489,7 +473,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
         if (bytes.length > LIMITS.maxBytes) throw new ReadError('too_large');
         const type = sniff(bytes);
         if (!type) throw new ReadError('unsupported');
-        const work = type === 'pdf' ? readPdf(bytes, t, job, diag) : readImage(bytes, type, t, job, diag);
+        const work = type === 'pdf' ? readPdf(bytes, t, job, diag, nativeOnly) : nativeOnly ? Promise.reject(new ReadError('no_text_layer')) : readImage(bytes, type, t, job, diag);
         work.catch(() => {}); // after a timeout nobody awaits it
         const fields = await withTimeout(work, jobMs);
         t.total = Date.now() - started;

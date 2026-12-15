@@ -411,3 +411,75 @@ MC-INTEGRATION-007C rebuilt both images (Tesseract-only and `--target paddle`) a
 same hardening. That run found and fixed MC-OCR-001: PaddleOCR failed in the Linux container while oneDNN was on. The
 hybrid processor was healthy against an isolated local Worker. Results:
 `docs/evidence/mc-integration-007c/container/README.md`. Still not run on the real VPS.
+
+## 16. MC-INTEGRATION-007D: staging processor and managed OCR
+
+Not executed: no VPS access was authorized, and the real vCPU/RAM are still unverified. Everything in §1–15 still applies.
+
+**Separate staging and production.** Each environment has its own env file, its own compose project and its own secrets: the processor token matches that environment's Worker secret, and the Mistral key is a different key per environment.
+
+```bash
+cd ~/masterclass-enrollment
+cp deploy/receipt-processor/processor.env.example deploy/receipt-processor/processor.staging.env
+chmod 600 deploy/receipt-processor/processor.staging.env
+nano deploy/receipt-processor/processor.staging.env     # staging RECEIPT_PROCESSOR_TOKEN; managed OCR lines stay commented until authorized
+PROCESSOR_ENV_FILE=processor.staging.env RECEIPT_WORKER_URL=https://ms-trading-enrollment-staging.<subdomain>.workers.dev \
+  docker compose -p ms-receipts-staging -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.hybrid.yaml up -d --no-build
+```
+
+The staging Worker must have `RECEIPT_PROCESSOR_TOKEN` set as a secret (a staging value) for its receipt routes to answer; otherwise the processor logs `routes_off (404)` and retries every 4 s.
+
+**Managed OCR on the VPS** (only after the privacy checkpoint, `docs/runbooks/mistral-ocr-acceptance.md` §7):
+
+1. Uncomment `MANAGED_OCR=mistral` and `MISTRAL_API_KEY=` in that environment's env file and keep its limits.
+2. Recreate: re-run the same `docker compose ... up -d`.
+3. It needs only outbound HTTPS to `api.mistral.ai` (ufw already allows outgoing). No port is opened.
+4. Memory: the managed path adds about 30 MB at most per job in the parent (base64 of a 10 MB file). Keep `mem_limit` as in §9 for the local fallback.
+
+**Monitoring.**
+
+```bash
+docker compose -p ms-receipts-staging logs --since 1h | grep -E 'receipt route|managed OCR'
+docker compose -p ms-receipts-staging exec receipt-processor node -e "fetch('http://127.0.0.1:8790/health').then(r=>r.json()).then(h=>console.log(JSON.stringify(h.managedOcr)))"
+```
+
+- Log lines: `receipt route: managed | native | local_fallback`, `managed OCR failed: <category>`. No values are logged.
+- In `/health`, `managedOcr.managed.disabled` set to `auth`, `billing` or `model_unavailable` means managed OCR has stopped itself and local OCR is reading.
+
+**Restart and rollback.**
+
+- A restart resets the request and spend counters; the provider-side spending limit in the Mistral console is the real cap.
+- Roll back managed OCR by setting `MANAGED_OCR=off` and recreating the container.
+- Roll back the code by checking out the previous commit, rebuilding and recreating. The Worker is unaffected either way, because the result format is unchanged.
+
+## 17. MC-INTEGRATION-007E: Mistral-first, durable limits, state volume
+
+Not executed: there is still no VPS access. With `MANAGED_OCR=mistral`, every receipt goes to Mistral first (D-85); local OCR handles fallback and recovery.
+
+**State volume.** `compose.yaml` mounts the named volume `receipt-state` at `/var/lib/receipt-processor` and sets `MANAGED_OCR_STATE_DIR` there.
+
+- Docker prefixes the volume with the compose project, so `-p ms-receipts-staging` and `-p ms-receipts-production` never share usage counters or cache.
+- Set `MANAGED_OCR_ENVIRONMENT=staging` or `production` in the matching env file. The processor refuses to start with managed OCR on but no environment.
+
+```bash
+# operator commands inside the running container (no key needed or printed)
+docker compose -p ms-receipts-staging exec receipt-processor node services/receipt-processor/managed-admin.mjs status
+docker compose -p ms-receipts-staging exec receipt-processor node services/receipt-processor/managed-admin.mjs disable   # Mistral off at the next job
+docker compose -p ms-receipts-staging exec receipt-processor node services/receipt-processor/managed-admin.mjs enable
+# backup (processor stopped, so the SQLite files are consistent)
+docker compose -p ms-receipts-staging stop receipt-processor
+docker run --rm -v ms-receipts-staging_receipt-state:/s:ro -v "$PWD":/b alpine tar czf /b/receipt-state-$(date +%F).tgz -C /s .
+docker compose -p ms-receipts-staging start receipt-processor
+```
+
+- **Losing the volume** loses the counters (limits start from zero) and the cache. It loses no payment data: payments live in D1. The backup above contains the ledger **and** the `managed-ocr-<env>.initialized` marker; restore both together.
+- **Since 007F (D-91):** if the ledger file alone is lost, corrupt or locked at start-up, the processor logs `MANAGED OCR OFF: state_lost` (or `state_corrupt`, `state_unavailable`), `/health` shows `managedOcr.enabled: false` with that reason, and every receipt is read locally. It does not create a fresh budget. Fix: restore the backup; or, after reconciling usage in the Mistral console:
+
+```bash
+docker compose -p ms-receipts-staging exec receipt-processor node services/receipt-processor/managed-admin.mjs reinit --confirm-state-loss
+docker compose -p ms-receipts-staging restart receipt-processor
+```
+  (`reinit` works only when the ledger file is really gone; a corrupt file must be moved aside or restored first.) Only the loss of the whole volume, marker included, still looks like a first start.
+- **Reconcile monthly:** compare `status` (`usage.month`) with the Mistral console. `staleReservations` above 0 means attempts that never got an answer (crash or timeout), which may or may not have been billed.
+
+**Resources.** For local-only operation use the 007E container figures (`docs/evidence/mc-integration-007e/container/README.md`): they are a proxy under `--cpus 2 --memory 4g`, not VPS measurements. The Mistral path adds little memory. Keep the hybrid `mem_limit` (2g), because quality recovery and fallback run the local engines.

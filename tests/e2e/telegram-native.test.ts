@@ -7,6 +7,8 @@ import { BUTTONS, MESSAGES, t } from '../../apps/worker/src/telegram/messages.ts
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { tryMatchClaim } from '../../apps/worker/src/payments/index.ts';
 import { createReader } from '../../services/receipt-processor/reader.mjs';
+// @ts-expect-error untyped .mjs
+import { workerResult } from '../../services/receipt-processor/fields.mjs';
 import { receiptImage, receiptPdf } from '../../services/receipt-processor/fixtures.mjs';
 import { ADMIN, BOT_TOKEN, T0, call, clock, command, lastButtons, lastReply, makeEnv, mockTelegram, press, processOutbox, startIn, tap, webhook, WEBHOOK_SECRET } from '../helpers/env.ts';
 import type { Env } from '../../apps/worker/src/core.ts';
@@ -60,7 +62,7 @@ async function processNext() {
   const res = await processor.file(job.id);
   expect(res.status).toBe(200);
   const result = await reader.read(new Uint8Array(await res.arrayBuffer()));
-  expect((await processor.result(job.id, result)).status).toBe(200);
+  expect((await processor.result(job.id, workerResult(result))).status).toBe(200); // 007F: the poller posts workerResult()
   await processOutbox(env);
   return result;
 }

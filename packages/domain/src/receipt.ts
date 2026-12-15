@@ -94,7 +94,7 @@ const NUMBER = /(?<![\w.,])(\d{1,3}(?:\s?,\s?\d{3})+|\d+)(?:\.(\d{2}))?(?=$|[^\w
 const FT_REF = /\bFT(?=[A-Z0-9]{0,9}\d)[A-Z0-9]{10}(?![A-Z])/;
 const FT_REF_ALL = /\bFT(?=[A-Z0-9]{0,9}\d)[A-Z0-9]{10}(?![A-Z])/g;
 const REF_LABEL =
-  /\b(?:trans(?:action|\.)?\s*(?:[il1]d|number|no\b\.?|ref(?:erence)?(?:\s*no\b\.?)?)|reference(?:\s*(?:no\b\.?|number|[il1]d))?|ref\b\.?(?:\s*no\b\.?)?|txn\s*(?:[il1]d|no\b\.?|ref)|receipt\s*(?:no\b\.?|number))\s*[:#.]?\s*/gi;
+  /\b(?:trans(?:action|\.)?\s*(?:[il1]d|number|no\b\.?|ref(?:erence)?(?:\s*no\b\.?)?)|reference(?:\s*(?:no\b\.?|number|[il1]d))?|ref\b\.?(?:\s*no\b\.?)?|txn\s*(?:[il1]d|no\b\.?|ref)|receipt\s*(?:no\b\.?|number)|invoice\s*(?:no\b\.?|number))\s*\)?\s*[:#.]?\s*/gi;
 const PAYER = /payer|sender|\bfrom\b|debit(?:ed)?\s*(?:from|account|a\/c)|source|your\s*account/i;
 const RECEIVER = /receiver|beneficiary|recipient|credit(?:ed)?\s*(?:to|account|a\/c|party)|\bto\b/i;
 // Masked ("1000****1234", "9** *** 1234") or long plain (8+ digits) account/phone; yields the last 4 digits.
@@ -117,9 +117,70 @@ const STATUS_WORD = /\b(completed?|successful|success|failed|pending|reversed|ca
 const STATUS_LINE = /^(?:(?:transfer|transaction|payment)\s+)?(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)(?:\s+(?:transfer|transaction|payment))?[.!]?$/i;
 const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
 const DATE = new RegExp(
-  String.raw`\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -](?:${MONTHS})[a-z]*\.?,?[ -]\d{4}|(?:${MONTHS})[a-z]*\.? \d{1,2},? \d{4})(?:[ ,T]+\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?)?`,
+  String.raw`\b(?:\d{4}-\d{2}-\d{2}|\d{4}[/.]\d{1,2}[/.]\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -](?:${MONTHS})[a-z]*\.?,?[ -]\d{4}|(?:${MONTHS})[a-z]*\.? \d{1,2},? \d{4})(?:[ ,T]+\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?)?`,
   'i',
 );
+const DATE_ALL = new RegExp(DATE.source, 'gi');
+// 007D WO-007D-08: which printed date is the payment's. Registration, VAT, issue and expiry dates never are (genuine CBE
+// and telebirr receipts print the merchant's VAT registration date above the payment date).
+const PAYMENT_DATE_LABEL = /pa(?:y(?:ment)?|id)\s*(?:date|time|on)|transaction\s*(?:date|time)|date\s*(?:&|and)\s*time|transfer(?:red)?\s*(?:date|on)|value\s*date/i;
+const OTHER_DATE_LABEL = /reg(?:istration|\b|\.)|\bvat\b|\btin\b|issue|print|expir|valid|birth/i;
+
+/**
+ * 007D WO-007D-08: a header row of labels over a row of values (the telebirr invoice table "Invoice No. | Payment date |
+ * Settled Amount", then "<ref> <date> <amount> Birr"). Each label is given the one value of its own shape in the row
+ * below: a reference-like token, a date, or a currency amount (amounts left to right when several labels and values
+ * match in number). Nothing is emitted for a kind whose value is missing or ambiguous. The returned "label: value"
+ * lines are added after the value row; characters are never changed.
+ */
+function headerRows(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const head = lines[i]!;
+    const row = lines[i + 1]!;
+    if (DATE.test(head) || labeledNumbers([head]).some((n) => n.etb)) continue; // label: value line, not a header
+    const ref = [...head.matchAll(REF_LABEL)].map((m) => m[0].replace(/[\s:#.)]+$/, ''));
+    const date = PAYMENT_DATE_LABEL.exec(head)?.[0];
+    const amounts = [...head.matchAll(/(?:\b[A-Za-z]+[ \t]+){0,2}a(?:m|rn)[o0]unt\b/gi)].map((m) => m[0]);
+    if ((ref.length ? 1 : 0) + (date ? 1 : 0) + (amounts.length ? 1 : 0) < 2) continue;
+    const dates = row.match(DATE_ALL) ?? [];
+    const rest = dates.reduce((r, d) => r.replace(d, ' '), row);
+    const tokens = rest.split(/\s+/).filter((w) => /^[A-Za-z0-9]{6,32}$/.test(w) && /\d/.test(w) && /[A-Za-z]/.test(w));
+    const values = labeledNumbers([rest]).filter((n) => n.etb);
+    if (ref.length === 1 && tokens.length === 1) out.push(`${ref[0]}: ${tokens[0]}`);
+    if (date && dates.length === 1) out.push(`${date}: ${dates[0]}`);
+    if (amounts.length && amounts.length === values.length) amounts.forEach((a, k) => out.push(`${a}: ${(values[k]!.minor / 100).toFixed(2)} ETB`));
+    if (out.length) return out;
+  }
+  return out;
+}
+
+/**
+ * The payment date as printed: a date labelled as the payment or transaction date wins; otherwise the first date with
+ * no label of its own; a date labelled as anything else (VAT registration, issue, expiry) is never used. Two
+ * different payment-labelled dates: none.
+ */
+function paymentDate(lines: string[]): string | undefined {
+  const labelled: string[] = [];
+  const bare: string[] = [];
+  let pending = '';
+  for (const line of lines) {
+    let prev = 0;
+    let any = false;
+    for (const m of line.matchAll(DATE_ALL)) {
+      any = true;
+      let label = line.slice(prev, m.index);
+      if (prev === 0 && !/[a-z]/i.test(label)) label = `${pending} ${label}`;
+      prev = m.index + m[0].length;
+      if (OTHER_DATE_LABEL.test(label) && !PAYMENT_DATE_LABEL.test(label)) continue;
+      if (PAYMENT_DATE_LABEL.test(label)) labelled.push(m[0]);
+      else if (!/[a-z]/i.test(label.replace(pending, ''))) bare.push(m[0]);
+    }
+    pending = any || /\d/.test(line) ? '' : line;
+  }
+  if (labelled.length) return new Set(labelled).size === 1 ? labelled[0] : undefined;
+  return bare[0];
+}
 
 const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 const hasLetters = (s: string) => /[a-z]/i.test(s.replace(CURRENCY_WORD, ''));
@@ -285,6 +346,7 @@ export function extractReceipt(input: string | ReceiptDocument): ReceiptExtracti
     .split('\n')
     .map((l) => l.replace(/ {2,}/g, ' ').trim())
     .filter(Boolean);
+  lines.push(...headerRows(lines));
   const t = lines.join('\n');
   const ft = FT_REF.exec(t)?.[0];
   const cbe = /\bCBE\b|commercial\s*bank\s*of\s*ethiopia/i.test(t);
@@ -333,7 +395,7 @@ export function extractReceipt(input: string | ReceiptDocument): ReceiptExtracti
       amountMinor,
       currency: amountMinor && (amount.etb || /\b(?:ETB|Birr)\b|ብር/i.test(t)) ? CURRENCY : undefined,
       status,
-      occurredAt: DATE.exec(t)?.[0],
+      occurredAt: paymentDate(lines),
       payerSuffix: accounts.payer,
       receiverSuffix: accounts.receiver,
       feeMinor,

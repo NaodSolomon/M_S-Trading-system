@@ -46,6 +46,7 @@
     "receipt:processor": "node services/receipt-processor/server.mjs",
     "receipt:read": "node services/receipt-processor/cli.mjs",
     "receipt:bench": "node services/receipt-processor/bench.mjs",
+    "receipt:benchmark": "node scripts/receipt-benchmark.mjs",
     "bench:parser": "node tests/bench/parser.mjs",
     "bench:ocr": "node tests/bench/ocr.mjs",
     "receipt:demo": "node scripts/receipt-demo.mjs",

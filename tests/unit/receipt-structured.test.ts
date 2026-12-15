@@ -76,3 +76,64 @@ describe('structured receipt extraction (007C)', () => {
     expect(extractReceipt(textDocument(cols.map((l) => l.text).join('\n'))).reference).toBeUndefined();
   });
 });
+
+// 007D WO-007D-08: stand-ins that keep the STRUCTURE of the genuine development receipts (label order, a header row
+// over a value row, OCR noise before labels, a screen whose labels OCR lost). Every name, number and reference is fictional.
+describe('genuine-layout corrections (007D, fictional values)', () => {
+  const CBE_PDF = lines(
+    'Commercial Bank of Ethiopia', 'Customer Receipt', 'Status: COMPLETED', 'VAT Receipt No: FT26SYN1001A', 'VAT Registration No: 123456',
+    'VAT Registration Date: 01/01/2020', 'Payment / Transaction Information', 'Payer: Test Payer', 'Account: 1****1234', 'Receiver: Test Receiver',
+    'Account: 1****5678', 'Payment Type: A2A', 'Payment Date & Time: Dec 5, 2026, 9:41 AM', 'Reference No. (VAT Invoice No): FT26SYN1001A',
+    'Reason / Type of service: A2A Transfer', 'Transferred Amount: 3000.00 ETB', 'Service Charge: 1.00 ETB', 'VAT (15% of service charge): 0.15 ETB',
+    'Total amount debited from customers account: 3001.15 ETB',
+  );
+  const TELEBIRR_INVOICE_OCR = lines(
+    '. a Ethio telecom Share', 'TIN No. 0000000000', 'VAT Reg. No. 000000', 'VAT Reg. Date 01/01/2015', 'xx /telebirr Transaction information',
+    'a1.A A1/Payer Name Test Payer', '1.A xx/Payer telebirr no. 2519****1234', '11xx/Credited Party name Test Merchant', '11xx/Credited party account no 2519****5678',
+    'x&A/transaction status Completed', '?x&A xx/ Invoice details', '?x&x ®AA/Invoice No. ?x&? ¢9/Payment date ?AAxA® 9AA?/Settled Amount',
+    'QAS7K2M9PL 21-11-2026 12:30:45 3000 Birr', 'xx/Service fee 0.87 Birr', 'xx/Service fee VAT 0.13 Birr', 'x/ Total Paid Amount 3001 Birr',
+  );
+  const TELEBIRR_SCREEN_VALUES_ONLY = lines('Transaction Details', 'Transfer Money', '-3000.00 ETB', '2026/11/21 12:30:45', 'QAS7K2M9PL', 'Send Money', 'Test Merchant', '-3000.00 ETB', 'Completed', '-0.87ETB');
+
+  it('CBE PDF: the payment date, not the VAT registration date printed above it; principal apart from fees and total', () => {
+    const r = extractReceipt(CBE_PDF);
+    expect(r).toMatchObject({ provider: 'cbe', reference: 'FT26SYN1001A', amountMinor: 300000, totalMinor: 300115, occurredAt: 'Dec 5, 2026, 9:41 AM', status: 'completed', payerSuffix: '1234', receiverSuffix: '5678' });
+    expect(r.reasons).toEqual([]);
+    expect(r.candidates.filter((c) => c.source === 'label').map((c) => c.label)).toEqual(['Receipt No:', 'Invoice No):']);
+  });
+
+  it('telebirr invoice table: Invoice No. is the reference, Settled Amount the principal, Payment date the date', () => {
+    const r = extractReceipt(TELEBIRR_INVOICE_OCR);
+    expect(r).toMatchObject({ provider: 'telebirr', reference: 'QAS7K2M9PL', amountMinor: 300000, totalMinor: 300100, occurredAt: '21-11-2026 12:30:45', status: 'completed' });
+    expect(r.reasons).toEqual([]);
+  });
+
+  it('a screen whose labels OCR lost: date found, but no reference, provider or amount is guessed from bare values', () => {
+    const r = extractReceipt(TELEBIRR_SCREEN_VALUES_ONLY);
+    expect(r.occurredAt).toBe('2026/11/21 12:30:45');
+    expect(r.reference).toBeUndefined(); // an unlabelled token is never taken as the reference
+    expect(r.provider).toBeUndefined(); // no visible provider evidence: not inferred from the reference shape
+    expect(r.amountMinor).toBeUndefined();
+    expect(r.reasons).toEqual(expect.arrayContaining(['no_reference', 'provider_unknown', 'amount_conflict']));
+  });
+
+  it('only registration dates: no payment date', () => {
+    expect(extractReceipt(lines('telebirr', 'VAT Reg. Date 01/01/2015', 'VAT Registration Date: 02/02/2016', 'Transaction Number: TBSYN5002')).occurredAt).toBeUndefined();
+  });
+
+  it('two different payment-labelled dates: none, never a guess', () => {
+    expect(extractReceipt(lines('telebirr', 'Payment date: 21-11-2026 12:30:45', 'Transaction time: 22-11-2026 08:00:00')).occurredAt).toBeUndefined();
+  });
+
+  it('header rows: an ambiguous value row yields nothing for that column', () => {
+    const r = extractReceipt(lines('telebirr', 'Invoice No. Payment date Settled Amount', 'QAS7K2M9PL QAS7K2M9PX 21-11-2026 12:30:45 3000 Birr 10 Birr'));
+    expect(r.reference).toBeUndefined();
+    expect(r.amountMinor).toBeUndefined();
+    expect(r.occurredAt).toBe('21-11-2026 12:30:45');
+  });
+
+  it('header rows: several amount columns map left to right; a total column is never the principal', () => {
+    const r = extractReceipt(lines('telebirr', 'Invoice No. Settled Amount Total Paid Amount', 'QAS7K2M9PL 3000 Birr 3001 Birr'));
+    expect(r).toMatchObject({ reference: 'QAS7K2M9PL', amountMinor: 300000, totalMinor: 300100 });
+  });
+});

@@ -3,6 +3,8 @@
 //
 //   node services/receipt-processor/server.mjs [--worker http://127.0.0.1:8787] [--vars apps/worker/.dev.vars] [--once]
 //     [--ocr-engine tesseract|paddle|hybrid]   (or OCR_ENGINE; default tesseract; trusted deployment config, never per customer)
+//   Managed OCR (007D, off by default): MANAGED_OCR=mistral + MISTRAL_API_KEY in this process's environment (never in the
+//   reader child, which gets no key-like variable). Settings: docs/runbooks/mistral-ocr-acceptance.md.
 //
 // Token: RECEIPT_PROCESSOR_TOKEN from the environment, else from the vars file. Never printed or logged.
 // Single instance: the health port (127.0.0.1:8790, loopback only) is the lock; a second start exits.
@@ -14,6 +16,9 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createIsolatedReader } from './isolated.mjs';
 import { createPoller } from './poller.mjs';
+import { managedFromEnv } from './mistral.mjs';
+import { ManagedStateError } from './state.mjs';
+import { createRoutedReader } from './routed.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -29,9 +34,24 @@ if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
   process.exit(2);
 }
 process.env.OCR_ENGINE = OCR_ENGINE; // inherited by the reader child (isolated.mjs strips only secrets)
+const log = (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
+let managed = null;
+let managedOff = { enabled: false };
+try {
+  managed = managedFromEnv(process.env, { log });
+  if (managed?.store.initialized === 'first') log(`managed OCR: new usage ledger created (first start for environment ${managed.store.environment})`);
+} catch (e) {
+  // 007F: a lost or corrupt usage ledger never becomes a fresh budget: managed OCR stays off, local reading continues.
+  if (e instanceof ManagedStateError) {
+    managedOff = { enabled: false, reason: e.code };
+    log(`MANAGED OCR OFF: ${e.message}`);
+  } else {
+    console.error(`Managed OCR configuration: ${e.message}`); // names settings only, never values
+    process.exit(2);
+  }
+}
 const REQUEST_MS = 30_000;
 
-const log = (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
 
 function readToken() {
   let t = process.env.RECEIPT_PROCESSOR_TOKEN ?? '';
@@ -58,11 +78,12 @@ const TOKEN = readToken();
 const headers = { authorization: `Bearer ${TOKEN}` };
 const api = (path, init = {}) => fetch(new URL(path, WORKER), { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(REQUEST_MS) });
 
+let reader = null;
 let poller; // set below; the health port is bound first because it is the single-instance lock
 const health = createServer((req, res) => {
   // /health: liveness (always 200 while the process runs; the container health check uses it).
   // /ready: 200 only when polling the Worker works, 503 while reconnecting, disconnected or misconfigured.
-  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), ocrEngine: OCR_ENGINE };
+  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), ocrEngine: OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff };
   if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   if (req.url === '/ready') return void res.writeHead(h.ready ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   res.writeHead(404).end();
@@ -75,13 +96,15 @@ await new Promise((resolve) => {
   health.listen(HEALTH_PORT, '127.0.0.1', resolve);
 });
 
-const reader = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
+const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
+reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log }) : isolated;
 poller = createPoller({ api, reader, log, once: ONCE });
 process.on('SIGINT', poller.stop);
 process.on('SIGTERM', poller.stop);
 
-log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
+log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE}${managed ? `, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback}, environment ${managed.store.environment})` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
 process.exitCode = await poller.run();
 await reader.close();
+managed?.store.close();
 await new Promise((r) => health.close(r));
 log('stopped');

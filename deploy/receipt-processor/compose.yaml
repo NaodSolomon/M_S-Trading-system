@@ -3,6 +3,9 @@
 # This file alone runs the Tesseract-only image. For the hybrid OCR engine (recommended in MC-INTEGRATION-007C),
 # add -f deploy/receipt-processor/compose.hybrid.yaml.
 # Secrets come from processor.env next to this file (chmod 600, never committed; see processor.env.example).
+# Staging and production use separate files and project names (007D), never one shared file:
+#   PROCESSOR_ENV_FILE=processor.staging.env RECEIPT_WORKER_URL=https://<staging origin> docker compose -p ms-receipts-staging -f deploy/receipt-processor/compose.yaml up -d
+# Managed OCR (Mistral) needs only outbound HTTPS, like the Worker polling; it adds no port and no volume.
 services:
   receipt-processor:
     build:
@@ -10,9 +13,15 @@ services:
       dockerfile: services/receipt-processor/Dockerfile
     image: ms-trading/receipt-processor:local
     restart: unless-stopped
-    env_file: processor.env
+    env_file: ${PROCESSOR_ENV_FILE:-processor.env}
+    environment:
+      # 007E: managed-OCR usage ledger and cache. Survives restarts and image updates; one volume per compose project
+      # (-p ms-receipts-staging / production), so staging and production never share counters or cache.
+      MANAGED_OCR_STATE_DIR: /var/lib/receipt-processor
+    volumes:
+      - receipt-state:/var/lib/receipt-processor
     # Polls the Worker over HTTPS; nothing listens on the VM's public interface.
-    command: ["node", "services/receipt-processor/server.mjs", "--worker", "${RECEIPT_WORKER_URL:?set RECEIPT_WORKER_URL in .env}"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "services/receipt-processor/server.mjs", "--worker", "${RECEIPT_WORKER_URL:?set RECEIPT_WORKER_URL in .env}"]
     # Measured in MC-OVERNIGHT-002: about 70 MB parent + up to about 540 MB reader child.
     # 2 GB VM: 1g limit. 1 GB VM: 768m limit with RECEIPT_RECYCLE_MB=350 in processor.env and 1 GB swap on the host.
     mem_limit: 1g
@@ -31,3 +40,6 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+volumes:
+  receipt-state:

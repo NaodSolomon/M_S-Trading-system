@@ -37,6 +37,7 @@ docs/evidence/mc-integration-005a/demo-receipts/
 
 # Deployment secrets
 deploy/**/processor.env
+deploy/**/processor.*.env
 deploy/**/.env
 apps/worker/wrangler.production.jsonc
 # Filled-in cloud staging config (account and database ids; from wrangler.staging.example.jsonc)
