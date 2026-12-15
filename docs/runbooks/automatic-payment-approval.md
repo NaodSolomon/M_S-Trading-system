@@ -1,0 +1,197 @@
+# Automatic payment approval (MC-FINAL-OCR-011B)
+
+Written for: the founder and the person who deploys the Worker. Supersedes the human-approval parts of
+`payment-verification.md` (that runbook still describes SMS capture, enrichment and the association; its
+`/approve` steps now apply only to the emergency override).
+
+**Status:** built and tested with fictional evidence, mocked services and an in-memory database only. Nothing here has
+been accepted with a genuine CBE or Telebirr payment, and nothing was deployed, migrated remotely or switched on.
+Every new switch defaults to **off**, so deploying this code changes nothing for customers until you turn it on.
+
+## 1. The policy (founder decision, 2026-12-16)
+
+A customer's claim is approved without any administrator when all of this is true. Any single failure ends the
+attempt; nothing waits in an unattended queue.
+
+| # | Condition | Checked by |
+|---|---|---|
+| 1 | Independent merchant evidence exists: a CBE SMS corroborated by its official receipt, or a Telebirr SMS from a paired phone | credit row, template in `ALLOWED_TEMPLATES` |
+| 2 | Same provider | claim and credit |
+| 3 | Same reference after normalization | claim and credit |
+| 4 | The receiving account is verified | CBE: account printed on the SMS/receipt is in `RECEIVING_ACCOUNTS`. Telebirr: the phone has an **active** owner-verified association |
+| 5 | Merchant principal equals the frozen enrollment price **exactly** | `evaluateMatch`, allocation guard trigger |
+| 6 | The customer's receipt total is `price .. price + 100 ETB` (inclusive), when the receipt prints one | `receiptEvidenceReasons` |
+| 7 | The credit was never allocated | unique keys, guard trigger |
+| 8 | Not reversed or refunded | credit status |
+| 9 | No conflicting evidence (disputed merchant transaction, contradictory receipt) | allocation guard, receipt rules |
+| 10 | No competing open claim for the reference | `tryMatchClaim` |
+| 11 | Allocation, paid, entitlement, invitation and commission are written in one atomic batch | `allocate()` |
+
+The customer is told, and receives the personal identity-bound invitation, automatically (outbox, delivered at once).
+
+### Payer binding (what changed and the risk you accept)
+
+`payer_not_bound` no longer blocks approval **when `REFERENCE_REDEMPTION=true`**. An independently verified, unused
+merchant reference may be redeemed by whoever submits it first. The stronger payer-binding rule is still in the code
+and applies whenever `REFERENCE_REDEMPTION` is off. No OTP, no account-ownership check and no extra registration
+question was added, and a receipt is never treated as proof of who paid.
+
+**Residual risk:** a person who obtains another customer's genuine, unused transaction reference (for example from a
+shared screenshot) and submits it before that customer does is approved instead of them. Mitigations in place: the
+reference must have independent merchant evidence for the exact price, each enrollment may make at most 5 claims, two
+people claiming one reference at the same moment are both refused, and an allocated reference can never be used again.
+Customers should be told not to share receipts. This is a founder-accepted risk, not a solved problem.
+
+### Outcomes
+
+| Situation | Result |
+|---|---|
+| Exact merchant evidence, all conditions met | Approved, invitation sent |
+| No merchant evidence within 60 seconds | Attempt ends (`verification_timeout`), customer told, may retry |
+| Evidence arrives after the 60 seconds | Not used for that attempt; the customer's retry is approved at once |
+| Wrong reference (no evidence for it) | Same as no evidence |
+| Merchant principal not the price (under or over) | Rejected (`amount_mismatch`); evidence untouched |
+| Receipt total above price + 100 ETB, or an explicit principal that is not the price | Rejected (`receipt_total_out_of_tolerance`, `receipt_principal_mismatch`) |
+| Receipt says failed / pending / reversed | Rejected (`receipt_status_not_completed`) |
+| Wrong receiving account / revoked association or device | Rejected (`wrong_or_unknown_account`) |
+| Reference already allocated | Rejected (`credit_allocated`) |
+| Credit reversed | Rejected (`credit_reversed`) |
+| Disputed merchant transaction | Rejected (`conflicting_evidence`), administrators alerted |
+| Two customers claim one reference | Both attempts ended (`competing_claim`), administrators alerted; first to retry after the evidence exists wins |
+| Receipt cannot be read | Customer is asked for the reference or to retry (unchanged) |
+| Automatic approval is off | The claim is **refused at submission** (`claim_failed` message), never queued |
+
+A rejected claim never ends the enrollment (`payment_claims` allows a new claim once the old one is closed).
+The customer sees the existing messages EN-29 (could not verify), EN-28 (amount differs) and EN-30 (already used);
+a distinct "try again later" wording for the timeout is a founder content decision (D-109).
+
+### Fee tolerance (integer minor units)
+
+`minimum = frozen price`, `maximum = frozen price + 10,000`. Kmoney and Bertemios 3,000-3,100 ETB; M_S Trading
+3,150-3,250 ETB. It applies **only to the customer's receipt total**; the merchant principal must equal the price.
+An explicit principal on the receipt that differs from the price is never reinterpreted as a total debit. A receipt
+that prints only a total is accepted within the range only because the merchant evidence confirms the exact principal
+and reference. Fees, service charges and VAT are not revenue and not commission (commission is computed from the price).
+
+### The 60-second deadline
+
+* A receipt job lives 60 s from creation (queued or being read). After that it fails (`timeout`), the customer is
+  asked to retry or type the reference, and a late result from the processor is refused (409).
+* A claim waiting for merchant evidence lives 60 s from creation, then is rejected and the customer notified.
+* Enforced every minute by the scheduled job (the cron is now `* * * * *`; it was every 5 minutes), by the
+  processor's lease polls, and on every touch of the claim, so it does not depend on the cron alone.
+* Never undone by a delay: an approved claim, its allocation, entitlement and invitation are untouched however old,
+  and a notice that cannot be delivered is retried by the outbox without changing the decision.
+
+## 2. Configuration
+
+| Name | Where | Default | Meaning |
+|---|---|---|---|
+| `AUTO_MATCH_CBE_ENABLED`, `AUTO_MATCH_TELEBIRR_ENABLED` | Worker var | `false` | Provider switch (existing) |
+| `/automatch on\|off` | admin command | on | Runtime kill switch (existing) |
+| `REFERENCE_REDEMPTION` | Worker var | `false` | **New.** The reference-redemption policy above |
+| `MANUAL_APPROVAL_OVERRIDE` | Worker var | `false` | **New.** Emergency only: re-enables `/approve`, `/approve_statement`, `/sms_accept`, `/link_credit` and the human review queue; turns automatic Telebirr credit recognition off |
+| `ALLOWED_TEMPLATES` | Worker var | | Must contain `cbe-receipt-v1` and `backend-sms-v1` for genuine evidence |
+| `RECEIVING_ACCOUNTS`, `MERCHANT_SMS_SENDERS`, `PAYMENT_FLOW_ENABLED` | Worker var | | Unchanged |
+
+Automatic approval for a provider needs **all three**: its `AUTO_MATCH_*` flag, the runtime switch, and
+`REFERENCE_REDEMPTION=true`. With any one missing, claims for it are refused at submission (fail closed). No other
+configuration was added. The Android app and the receipt processor need no change for these switches.
+
+Manual commands without the override reply "Manual approval is disabled", write an audit row
+(`manual_approval_refused`) and change nothing. `/reject`, `/refund`, `/revoke_access`, `/claim`, `/pending`,
+`/credits`, `/sms_candidates`, `/sms_reject`, `/devices` and the rest of the read-only tools are unchanged.
+`/health` shows automatic verification as Enabled only when it is really operating, and shows
+`Manual approval: EMERGENCY OVERRIDE ON` when the override is set.
+
+## 3. Telebirr: one-time association, then fully automatic
+
+Per payment there is nothing for an administrator to do. The one-time owner act is the association of the paired phone
+with `telebirr:8269` (`payment-verification.md` section 4; unchanged, owner-operated SQL). While it is **active**:
+
+* each eligible Telebirr SMS (complete extraction, incoming, ETB, a real transaction number) becomes one available
+  credit by itself (audit actor `system`, template `backend-sms-v1`), on arrival and on the next minute tick for an
+  SMS that arrived before the association was activated;
+* revoking the association or the device stops new recognition and makes existing credits of that phone ineligible for
+  automatic approval at once (the account can no longer be established).
+
+CBE needs no association: the official receipt, cross-checked against the original SMS, records the credit
+(`CBE_RECEIPT_ENRICHMENT=on` on the processor, as before).
+
+## 4. Activating it (owner-operated, after the genuine acceptance below)
+
+Run from the staging Worker folder, same window and `--config wrangler.staging.jsonc` as the other runbooks.
+Do **not** run these until section 6 has been done with a genuine payment.
+
+```powershell
+# 1. Deploy the code (no migration: none was added in this batch). Switches stay off, so nothing changes yet.
+npx wrangler d1 migrations list DB --remote --config wrangler.staging.jsonc      # read-only; must list nothing pending beyond 0013
+npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir ..\..\dist\worker-staging
+npx wrangler deploy --config wrangler.staging.jsonc
+# 2. The cron now runs every minute: confirm "triggers" shows * * * * * and 5 21 * * * in the deploy output.
+# 3. Set the vars in wrangler.staging.jsonc (or the dashboard): ALLOWED_TEMPLATES=cbe-receipt-v1,backend-sms-v1
+#    REFERENCE_REDEMPTION=true   AUTO_MATCH_TELEBIRR_ENABLED=true   (CBE later: AUTO_MATCH_CBE_ENABLED=true)
+#    MANUAL_APPROVAL_OVERRIDE stays false, ALLOW_SYNTHETIC_EVENTS stays false. Then redeploy:
+npx wrangler deploy --config wrangler.staging.jsonc
+# 4. In Telegram, as an administrator: /health must show Automatic Telebirr verification: Enabled
+```
+
+Receipt processor: **no redeployment is needed for this batch.** The processor code is unchanged (the branch's
+`services/` tree is identical to the one built for MC-FINAL-PAYMENT-010; the light image builds and loads its modules).
+A processor already running keeps working: its lease and result calls are unchanged; it only receives `204` for
+expired jobs and `409` for a late result. **Read blocker B-1 below** about its read budget.
+
+## 5. Emergency shutdown and rollback
+
+Fastest first; each stops new automatic approvals without touching any record:
+
+1. `/automatch off` in Telegram (immediate; new claims are refused; claims already waiting end at their deadline).
+2. Set `REFERENCE_REDEMPTION=false` (or the provider flag) and redeploy.
+3. To put humans back in charge (only with the owner's explicit decision): `MANUAL_APPROVAL_OVERRIDE=true`,
+   redeploy; then `/approve`, `/approve_statement`, `/sms_accept`, `/link_credit` and the review queue return,
+   exactly as in `payment-verification.md`. Turn it off again afterwards.
+4. Roll back the code: `npx wrangler deployments list --config wrangler.staging.jsonc`, then
+   `npx wrangler rollback <previous-version-id> --config wrangler.staging.jsonc`. No schema changed, so the previous
+   Worker runs on the same database. Claims left `review` by the old version are retired by the new one with a
+   customer notice; after a rollback they simply wait for a human again.
+
+Records are never deleted by any of this. An approval already made stays approved; reverse it with `/refund`.
+
+## 6. Genuine acceptance checklist (owner-operated; none of it has been run)
+
+Fresh accounts, the smallest genuine transfer to the commercial account, nothing recorded with names, balances,
+references or Telegram ids. Start with the override **off** and one provider on.
+
+Telebirr
+1. [ ] Association active (`payment-verification.md` section 4); `/devices` shows the phone active.
+2. [ ] `/health`: Automatic Telebirr verification Enabled, Manual approval line absent.
+3. [ ] Kmoney customer registers, pays 3,000 ETB (a normal Telebirr fee applies), submits the receipt or the number.
+4. [ ] Within the minute: approved, invitation arrives, **no administrator command was typed**.
+5. [ ] `/stats`: revenue 3,000 and commission 500 once. The fee is in neither.
+6. [ ] A second account submits the same reference: refused. The payer submits it again: refused (already used).
+7. [ ] Submit a reference that was never paid: the attempt ends at 60 s with a notice; retry works.
+8. [ ] Pay, then send the number *before* the SMS arrives (airplane mode on the phone for a minute): ends at 60 s, retry after the SMS is approved at once.
+9. [ ] Revoke the association: a new payment is not recorded and not approved.
+
+CBE
+1. [ ] Processor `CBE_RECEIPT_ENRICHMENT=on`; genuine receipt link format and status line confirmed (D-104).
+2. [ ] M_S Trading customer pays 3,150 ETB: credit recorded from SMS + receipt, claim approved, invitation sent.
+3. [ ] Pay with a fee: receipt total 3,150-3,250 ETB approved; confirm what the genuine receipt prints for principal, fee and total.
+4. [ ] Receipt whose official page cannot be retrieved: not approved from the customer's own screenshot.
+
+Shut-down drill: `/automatch off`, submit a claim (refused with the existing message), `/automatch on`.
+
+## 7. Blockers and what is not proven
+
+* **B-1 Processor read budget vs the 60-second deadline.** `services/receipt-processor/routed.mjs` allows a customer
+  receipt up to `TOTAL_BUDGET_MS = 110 s` (managed attempts with their timeouts, then local fallback). Typical measured
+  reads are 2-6 s, but a slow or failing managed call can finish after 60 s; that result is refused and the customer
+  retries or types the reference. The MC-FINAL-OCR-011 work (the 60-second timeout and Mistral-first changes) is not in
+  this repository and was not visible to this batch; align the processor's total budget to about 50 s there.
+* **B-2 No genuine CBE or Telebirr evidence** has been used: parsing, the receipt layout, the fee fields and the
+  Telebirr association have only been tested with fictional fixtures.
+* **B-3 Telegram payment-platform compliance** and external-OCR privacy authorization remain separate release gates.
+* **B-4 Redemption risk** (section 1) is accepted in writing by the founder's decision, not removed.
+* **B-5 The `claim_rejected` wording is used for timeouts**; a distinct approved text is a founder decision (D-109).
+* The unattended-claim limit (5 claims per enrollment) can be reached by a customer whose attempts keep timing out;
+  they are then sent to support. Raising it widens guessing room for references; it was deliberately not changed.

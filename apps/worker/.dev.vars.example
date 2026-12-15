@@ -8,6 +8,10 @@ RECEIVING_ACCOUNTS=cbe:1234,telebirr:5678
 ALLOWED_TEMPLATES=synthetic-cbe-v1,synthetic-telebirr-v1
 ALLOW_SYNTHETIC_EVENTS=true
 PAYMENT_FLOW_ENABLED=true
+# MC-FINAL-OCR-011B: the local smoke test and demo-approve.mjs drive the human review path (/approve), which exists only under
+# this emergency override. Commercial deployments never set it. To try automatic approval locally instead, remove this line and
+# set AUTO_MATCH_CBE_ENABLED=true, AUTO_MATCH_TELEBIRR_ENABLED=true and REFERENCE_REDEMPTION=true (see docs/runbooks/automatic-payment-approval.md).
+MANUAL_APPROVAL_OVERRIDE=true
 # Native Telegram receipts (WO-072): shared with `npm run receipt:processor`. Synthetic value, local only.
 RECEIPT_PROCESSOR_TOKEN=local-synthetic-receipt-processor-token-0001
 # Daily Influencer 1 report: mock transport only (nothing is ever sent). example.invalid can never receive mail.

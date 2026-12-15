@@ -16,6 +16,8 @@
     "PAYMENT_FLOW_ENABLED": "false",
     "AUTO_MATCH_CBE_ENABLED": "false",
     "AUTO_MATCH_TELEBIRR_ENABLED": "false",
+    "REFERENCE_REDEMPTION": "false",
+    "MANUAL_APPROVAL_OVERRIDE": "false",
     "TELEGRAM_MODE": "disabled"
   }
 }

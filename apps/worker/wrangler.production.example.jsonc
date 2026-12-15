@@ -30,6 +30,8 @@
     "PAYMENT_FLOW_ENABLED": "false",
     "AUTO_MATCH_CBE_ENABLED": "false",
     "AUTO_MATCH_TELEBIRR_ENABLED": "false",
+    "REFERENCE_REDEMPTION": "false",
+    "MANUAL_APPROVAL_OVERRIDE": "false",
     "ALLOWED_TEMPLATES": "",
     // Receiving accounts as provider:last-4 (e.g. "cbe:1234,telebirr:5678"). Private: set it as a Cloudflare variable or in the
     // untracked apps/worker/wrangler.production.jsonc, never here (docs/runbooks/final-configuration.md). Provisional until a genuine

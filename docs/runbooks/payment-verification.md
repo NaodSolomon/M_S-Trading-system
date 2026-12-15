@@ -3,6 +3,12 @@
 One runbook for the unified backend: merchant SMS capture, CBE official receipt enrichment, Telebirr reference
 matching, the owner-verified receiving-account association, claim matching, approval, deployment and acceptance.
 
+**Superseded in part (MC-FINAL-OCR-011B):** the founder authorized fully automatic approval. The normal journey no longer
+has an administrator step: see `automatic-payment-approval.md`. The human steps below (`/approve`, `/approve_statement`,
+`/sms_accept`, `/link_credit`, the review queue, P1-P4 alerts) now exist only under the emergency override
+`MANUAL_APPROVAL_OVERRIDE=true`. SMS capture, CBE enrichment, the association (section 4) and the deployment and
+rollback commands below are unchanged and still apply.
+
 **Status:** built and tested with fictional evidence, mocked HTTP and an isolated database only. Nothing here has been
 accepted with a genuine CBE or Telebirr payment. Live automatic approval stays off.
 
@@ -50,7 +56,7 @@ are assumed in every mode where SMS capture is used.
 | 2. Controlled Telebirr | `PAYMENT_FLOW_ENABLED=true`, `AUTO_MATCH_TELEBIRR_ENABLED=false` | unchanged | Pair the merchant phone; optional association (section 4) to use `/approve` |
 | 3. Controlled CBE enrichment | `PAYMENT_FLOW_ENABLED=true`, `AUTO_MATCH_CBE_ENABLED=false` | `CBE_RECEIPT_ENRICHMENT=on`, `MANAGED_OCR` off | Allow outbound HTTPS to `mbreciept.cbe.com.et` (and `apps.cbe.com.et:100`); run the genuine-receipt acceptance first |
 | 4. Manual verification (statement only) | `PAYMENT_FLOW_ENABLED=true`, auto-match off, `MERCHANT_SMS_SENDERS` empty | `CBE_RECEIPT_ENRICHMENT=off` | Every payment by `/approve_statement` |
-| 5. Future automatic approval | `AUTO_MATCH_<PROVIDER>_ENABLED=true`, `ALLOWED_TEMPLATES=cbe-receipt-v1` (and/or `backend-sms-v1`), `/automatch on` | as 3 | **Blocked**: needs an approved payer-binding policy (claims carry no payer binding, so every claim stays in review with `payer_not_bound`), genuine acceptance, and the founder's written approval |
+| 5. Automatic approval | `AUTO_MATCH_<PROVIDER>_ENABLED=true`, `REFERENCE_REDEMPTION=true`, `ALLOWED_TEMPLATES=cbe-receipt-v1,backend-sms-v1`, `/automatch on` | as 3 | Authorized by the founder (D-106); **not activated**; needs the genuine acceptance in `automatic-payment-approval.md` first |
 
 `ALLOW_SYNTHETIC_EVENTS` stays `false` and `DEMO_RESET_ON_START` stays `false` in every commercial mode.
 
