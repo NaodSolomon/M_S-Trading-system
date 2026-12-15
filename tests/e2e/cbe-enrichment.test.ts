@@ -5,10 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
 import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
+import { allocate } from '../../apps/worker/src/payments/index.ts';
 import { ENRICHMENT_MAX_ATTEMPTS, lookupMerchantTransaction, merchantTransactionForSms, paymentHistoryEntry } from '../../apps/worker/src/merchant/index.ts';
 import { createEnrichmentWorker, type Reader, type Retrieved } from '../../services/receipt-processor/cbe-receipt.mjs';
 import { ADMIN, command, makeEnv, startIn, T0, tap, webhook } from '../helpers/env.ts';
-import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
+import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
 import { FT, MERCHANT_SUFFIX, cbeSms, receiptHtml, receiptLink, type ReceiptOpts, type SmsOpts } from '../fixtures/cbe-enrichment.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
@@ -18,6 +19,8 @@ let device: Device;
 const q = <T = Record<string, unknown>>(sql: string, ...a: (string | number)[]) => db.raw.prepare(sql).get(...a) as T;
 const n = (sql: string, ...a: (string | number)[]) => q<{ n: number }>(`SELECT count(*) n FROM ${sql}`, ...a).n;
 const safe = () => ({ credits: n('incoming_credits'), alloc: n('allocations'), ent: n('entitlements'), comm: n('commission_earnings'), paid: n(`enrollments WHERE status = 'paid'`) });
+/** MC-FINAL-PAYMENT-010: the one credit a corroborated transaction records. */
+const credit = () => q<Record<string, unknown>>(`SELECT * FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ?`, FT);
 const alerts = () => (db.raw.prepare(`SELECT payload FROM outbox WHERE kind = 'notify'`).all() as { payload: string }[]).map((r) => JSON.parse(r.payload).text as string);
 
 beforeEach(async () => {
@@ -102,14 +105,18 @@ describe('lease and result routes', () => {
 });
 
 describe('enrichment outcomes', () => {
-  it('successful enrichment: corroborated, every field with provenance, original SMS unchanged, no money moved', async () => {
+  it('successful enrichment: corroborated, every field with provenance, original SMS unchanged, one available credit, no money moved', async () => {
     const { body, candidateId } = await capture();
     expect(await enrichOnce()).toBe('done');
     const row = tx(candidateId);
     expect(row).toMatchObject({ enrichment_status: 'enriched', verification_status: 'corroborated', reference_norm: FT, receipt_id: 'RC26SYN00042', amount_minor: 315000, currency: 'ETB', payer_name: 'KEBEDE BEKELE', payer_suffix: '4321', receiver_suffix: MERCHANT_SUFFIX, recipient_name: 'SAMPLE MERCHANT TRADING', transaction_at: '2026-12-11T08:58:12.000Z', status_word: 'completed', fee_minor: 500, vat_minor: 75, total_minor: 315575, extraction_source: 'html:deterministic', review_reason: null, lease_token: null });
     expect(JSON.parse(String(row.provenance))).toMatchObject({ amountMinor: 'sms+receipt', reference: 'receipt', payerName: 'sms+receipt' });
-    expect(q(`SELECT body, reference_norm, verification_status FROM sms_candidates WHERE id = ?`, candidateId)).toEqual({ body, reference_norm: null, verification_status: 'pending' });
-    expect(safe()).toEqual({ credits: 0, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    // MC-FINAL-PAYMENT-010 (WO-11): one available device credit with the corroborated reference, amount and receiving account.
+    const k = credit();
+    expect(k).toMatchObject({ source: 'device', device_id: device.id, amount_minor: 315000, currency: 'ETB', account_ref: MERCHANT_SUFFIX, payer_hint: '4321', template_id: 'cbe-receipt-v1', synthetic: 0, status: 'available', occurred_at: '2026-12-11T08:58:12.000Z', time_source: 'message', channel: 'sms' });
+    expect(q(`SELECT body, reference_norm, verification_status, credit_id FROM sms_candidates WHERE id = ?`, candidateId)).toEqual({ body, reference_norm: null, verification_status: 'accepted', credit_id: k.id });
+    expect(safe()).toEqual({ credits: 1, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    expect(n(`audit_log WHERE action = 'merchant_credit_recorded'`)).toBe(1);
     expect(q(`SELECT detail FROM audit_log WHERE action = 'merchant_transaction_enriched'`).detail).not.toMatch(/KEBEDE|FT26|mbreciept/);
   });
   it('partial enrichment: no reference on the receipt -> recorded as partial and incomplete, never searchable', async () => {
@@ -185,7 +192,7 @@ describe('ledger: duplicates, collisions, lookup and allocation protection', () 
     await enrichOnce();
     clock.now = () => T0 + 5 * 86400_000;
     const m = await lookupMerchantTransaction(env, 'cbe', ' ft26syn0001a ');
-    expect(m).toMatchObject({ smsCandidateId: candidateId, reference: FT, amountMinor: 315000, receiverSuffix: MERCHANT_SUFFIX, verification: 'corroborated', allocation: 'unallocated', eligible: true, creditId: null });
+    expect(m).toMatchObject({ smsCandidateId: candidateId, reference: FT, amountMinor: 315000, receiverSuffix: MERCHANT_SUFFIX, verification: 'corroborated', allocation: 'recorded', eligible: true, creditId: credit().id });
     expect(await lookupMerchantTransaction(env, 'telebirr', FT)).toBeNull();
     const { env: other } = makeEnv({ RECEIVING_ACCOUNTS: 'cbe:1111' });
     expect(await lookupMerchantTransaction({ ...other, DB: env.DB }, 'cbe', FT)).toBeNull(); // another merchant account
@@ -204,23 +211,32 @@ describe('ledger: duplicates, collisions, lookup and allocation protection', () 
   it('previously allocated or reversed credits make the transaction ineligible; its history is kept', async () => {
     await capture();
     await enrichOnce();
-    db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at, status, recorded_by) VALUES ('k_alloc', 'manual_statement', 'cbe', ?, 315000, 'ETB', ?, ?, 'allocated', 'admin:test')`).run(FT, new Date(T0).toISOString(), new Date(T0).toISOString());
-    expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'allocated', creditId: 'k_alloc', eligible: false });
-    db.raw.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = 'k_alloc'`).run();
+    const k = credit().id as string;
+    db.raw.prepare(`UPDATE incoming_credits SET status = 'allocated' WHERE id = ?`).run(k);
+    expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'allocated', creditId: k, eligible: false });
+    db.raw.prepare(`UPDATE incoming_credits SET status = 'reversed' WHERE id = ?`).run(k);
     expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'reversed', eligible: false, reference: FT });
   });
   it('an available credit with the reference is "recorded" and still eligible for the matching engine', async () => {
     await capture();
     await enrichOnce();
+    expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'recorded', eligible: true, creditId: credit().id });
+  });
+  it('a credit already recorded for the reference (statement entry) is kept; enrichment records no second one', async () => {
     db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at, recorded_by) VALUES ('k_avail', 'manual_statement', 'cbe', ?, 315000, 'ETB', ?, ?, 'admin:test')`).run(FT, new Date(T0).toISOString(), new Date(T0).toISOString());
-    expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'recorded', eligible: true });
+    const { candidateId } = await capture();
+    await enrichOnce();
+    expect(n('incoming_credits')).toBe(1);
+    expect(q(`SELECT verification_status, credit_id FROM sms_candidates WHERE id = ?`, candidateId)).toEqual({ verification_status: 'pending', credit_id: null });
+    expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ allocation: 'recorded', creditId: 'k_avail', eligible: true });
   });
   it('Payment History: only an allocated transaction gets an entry, in the existing contract shape plus additive fields', async () => {
     const { candidateId } = await capture();
     await enrichOnce();
-    expect(paymentHistoryEntry((await merchantTransactionForSms(env, candidateId))!)).toBeNull();
-    db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at, status, recorded_by) VALUES ('k_alloc', 'manual_statement', 'cbe', ?, 315000, 'ETB', ?, ?, 'allocated', 'admin:test')`).run(FT, new Date(T0).toISOString(), new Date(T0).toISOString());
-    expect(paymentHistoryEntry((await merchantTransactionForSms(env, candidateId))!)).toMatchObject({ id: 'k_alloc', provider: 'cbe', reference: FT, amountMinor: 315000, currency: 'ETB', occurredAt: '2026-12-11T08:58:12.000Z', status: 'verified', body: null, payerName: 'KEBEDE BEKELE', receiptId: 'RC26SYN00042', timeSource: 'receipt' });
+    expect(paymentHistoryEntry((await merchantTransactionForSms(env, candidateId))!)).toBeNull(); // recorded, not allocated
+    const k = credit().id as string;
+    db.raw.prepare(`UPDATE incoming_credits SET status = 'allocated' WHERE id = ?`).run(k);
+    expect(paymentHistoryEntry((await merchantTransactionForSms(env, candidateId))!)).toMatchObject({ id: k, provider: 'cbe', reference: FT, amountMinor: 315000, currency: 'ETB', occurredAt: '2026-12-11T08:58:12.000Z', status: 'verified', body: null, payerName: 'KEBEDE BEKELE', receiptId: 'RC26SYN00042', timeSource: 'receipt' });
   });
   it('retention: payer and recipient names are cleared at the SMS deadline unless allocated; reference and amount stay', async () => {
     const { candidateId } = await capture();
@@ -245,23 +261,67 @@ describe('customer evidence vs merchant evidence', () => {
     return q<{ id: string; status: string; reference_norm: string }>(`SELECT c.id, c.status, c.reference_norm FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
   }
 
-  it('customer first: the claim stays pending; merchant evidence arriving later is linked by reference (advisory only)', async () => {
+  it('customer first: merchant evidence arriving later records the credit and sends the claim to review (P1); nothing is approved until /approve', async () => {
     const claim = await claimWithReference('7100001', FT);
     expect(claim.reference_norm).toBe(FT);
     expect(await lookupMerchantTransaction(env, 'cbe', FT)).toBeNull(); // no merchant evidence yet: nothing is manufactured
     expect(n('merchant_transactions')).toBe(0);
     await capture();
     await enrichOnce();
-    expect(q(`SELECT status FROM payment_claims WHERE id = ?`, claim.id)).toEqual({ status: claim.status });
-    expect(n(`audit_log WHERE action = 'merchant_transaction_claim_reference' AND subject = ?`, claim.id)).toBe(1);
-    expect(alerts().some((t) => t.includes(`Claim ${claim.id}`) && t.includes('verify in the merchant statement'))).toBe(true);
-    expect(safe()).toEqual({ credits: 0, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    // AUTO_MATCH is off: the existing matcher puts the claim in review. The account is known, so it is not a reason.
+    const c = q<{ status: string; review_reason: string }>(`SELECT status, review_reason FROM payment_claims WHERE id = ?`, claim.id);
+    expect(c.status).toBe('review');
+    expect(c.review_reason).toContain('auto_match_disabled');
+    expect(c.review_reason).not.toContain('wrong_or_unknown_account');
+    expect(JSON.parse(q<{ detail: string }>(`SELECT detail FROM audit_log WHERE action = 'sms_match' AND subject = ? ORDER BY id DESC LIMIT 1`, claim.id).detail)).toMatchObject({ outcome: 'unique', basis: 'merchant', priority: 1 });
+    expect(alerts().filter((t) => t.startsWith(`P1 claim ${claim.id}`))).toHaveLength(1);
+    expect(safe()).toEqual({ credits: 1, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    // A repeated result for the same receipt changes nothing and alerts nobody again.
+    const before = alerts().length;
+    await enrichOnce();
+    expect(alerts().length).toBe(before);
+    expect(safe()).toEqual({ credits: 1, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    // The reviewer approves with the recorded credit: the account is the configured one, so /approve works.
+    await command(env, ADMIN, `/approve ${claim.id} official receipt and statement checked`);
+    expect(q(`SELECT status FROM payment_claims WHERE id = ?`, claim.id)).toEqual({ status: 'approved' });
+    expect(safe()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 0, paid: 1 });
+    // WO-20: Payment History keeps its contract and adds the enriched fields.
+    const [h] = (await signedPost(env, device, '/device/payments', {})).json.payments!;
+    expect(h).toMatchObject({ id: credit().id, provider: 'cbe', reference: FT, amountMinor: 315000, currency: 'ETB', occurredAt: '2026-12-11T08:58:12.000Z', status: 'verified', sender: 'CBE', payerName: 'KEBEDE BEKELE', receiptId: 'RC26SYN00042', timeSource: 'receipt' });
+    expect(typeof h!.body).toBe('string'); // the original SMS, as before
+  });
+  it('readiness (WO-18, isolated, fictional): with every gate enabled and a payer binding, the corroborated credit is auto-allocated once', async () => {
+    ({ env, db } = makeEnv({ INFLUENCER_2_NAME: 'Bertemios', RECEIVING_ACCOUNTS: `cbe:${MERCHANT_SUFFIX},telebirr:8269`, MERCHANT_SMS_SENDERS: 'CBE:cbe,127:telebirr', RECEIPT_PROCESSOR_TOKEN: TOKEN, AUTO_MATCH_CBE_ENABLED: 'true', ALLOWED_TEMPLATES: 'cbe-receipt-v1' }));
+    device = await pairDevice(env);
+    const claim = await claimWithReference('7100003', FT);
+    expect(claim.status).toBe('pending'); // waiting for merchant evidence
+    // Simulates a FUTURE approved payer-binding policy (claims never carry one today) in this isolated database only.
+    db.raw.prepare(`UPDATE payment_claims SET payer_hint = '4321' WHERE id = ?`).run(claim.id);
+    await capture();
+    await enrichOnce();
+    expect(q(`SELECT status FROM payment_claims WHERE id = ?`, claim.id)).toEqual({ status: 'approved' });
+    expect(q(`SELECT method, actor FROM allocations`)).toEqual({ method: 'auto', actor: 'system' });
+    expect(safe()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 0, paid: 1 });
+    await enrichOnce();
+    expect(safe()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 0, paid: 1 });
+  });
+  it('a credit whose merchant transaction is disputed after recording (second receipt, same reference) is never auto-allocated', async () => {
+    await capture();
+    await enrichOnce();
+    await capture({ token: 'v2-SYNTHETICTOKEN0002' });
+    await enrichOnce();
+    const claim = await claimWithReference('7100004', FT);
+    expect(claim.status).toBe('review');
+    await expect(allocate(env, { claimId: claim.id, creditId: credit().id as string, method: 'auto', actor: 'system', reason: 'test' })).rejects.toThrow('merchant_disputed');
+    expect(safe()).toMatchObject({ alloc: 0, ent: 0, paid: 0 });
   });
   it('merchant first: a later customer reference finds the recorded transaction; nothing is approved', async () => {
     await capture();
     await enrichOnce();
     const claim = await claimWithReference('7100002', FT);
     expect(await lookupMerchantTransaction(env, 'cbe', claim.reference_norm)).toMatchObject({ eligible: true, amountMinor: 315000 });
-    expect(safe()).toEqual({ credits: 0, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    expect(q(`SELECT status FROM payment_claims WHERE id = ?`, claim.id)).toEqual({ status: 'review' }); // found at submission, not approved
+    expect(alerts().some((t) => t.startsWith(`P1 claim ${claim.id}`))).toBe(true);
+    expect(safe()).toEqual({ credits: 1, alloc: 0, ent: 0, comm: 0, paid: 0 });
   });
 });

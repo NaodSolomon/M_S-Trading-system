@@ -258,11 +258,19 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     const req = await signedJson(c);
     if (req instanceof Response) return req;
     const rows = await c.env.DB.prepare(
-      `SELECT c.id, c.provider, c.reference_norm, c.amount_minor, c.currency, c.occurred_at, a.created_at AS verified_at, s.sender, s.body
+      `SELECT c.id, c.provider, c.reference_norm, c.amount_minor, c.currency, c.occurred_at, a.created_at AS verified_at, s.sender, s.body,
+              m.id AS mt_id, m.payer_name, m.receipt_id, m.transaction_at, m.provenance
        FROM incoming_credits c JOIN allocations a ON a.credit_id = c.id
        LEFT JOIN sms_candidates s ON s.credit_id = c.id
+       LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
        WHERE c.device_id = ? AND c.status = 'allocated' ORDER BY a.created_at DESC LIMIT 100`,
     ).bind(req.deviceId).all();
-    return c.json({ payments: rows.results.map((r) => ({ id: r.id, provider: r.provider, reference: r.reference_norm, amountMinor: r.amount_minor, currency: r.currency, occurredAt: r.occurred_at, verifiedAt: r.verified_at, status: 'verified', sender: r.sender ?? null, body: r.body ?? null })) });
+    return c.json({
+      payments: rows.results.map((r) => ({
+        id: r.id, provider: r.provider, reference: r.reference_norm, amountMinor: r.amount_minor, currency: r.currency, occurredAt: r.occurred_at, verifiedAt: r.verified_at, status: 'verified', sender: r.sender ?? null, body: r.body ?? null,
+        // MC-FINAL-PAYMENT-010 (WO-20): additive, only for a credit recorded from an official CBE receipt; the app ignores unknown keys.
+        ...(r.mt_id ? { payerName: r.payer_name ?? null, receiptId: r.receipt_id ?? null, timeSource: r.transaction_at ? 'receipt' : 'sms_reception', provenance: r.provenance ? JSON.parse(String(r.provenance)) : {} } : {}),
+      })),
+    });
   });
 }

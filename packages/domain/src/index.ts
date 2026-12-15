@@ -98,6 +98,8 @@ export interface MatchContext {
   allowSynthetic: boolean;
   windowHours: number;
   otherOpenClaimsForReference: number;
+  /** The credit prints no account, but an active owner-verified association of its device establishes a receiving account. */
+  accountEstablished?: boolean;
 }
 
 export type MatchDecision = { kind: 'auto' } | { kind: 'review'; reasons: string[] } | { kind: 'reject'; reasons: string[] };
@@ -119,7 +121,7 @@ export function evaluateMatch(claim: MatchClaim, credit: MatchCredit, ctx: Match
   if (hard.length) return { kind: 'reject', reasons: hard };
 
   const soft: string[] = [];
-  if (!credit.account_ref || !ctx.receivingAccounts.includes(`${credit.provider}:${credit.account_ref}`)) soft.push('wrong_or_unknown_account');
+  if (credit.account_ref ? !ctx.receivingAccounts.includes(`${credit.provider}:${credit.account_ref}`) : !ctx.accountEstablished) soft.push('wrong_or_unknown_account');
   if (!credit.template_id || !ctx.allowedTemplates.includes(credit.template_id)) soft.push('unverified_template');
   if (credit.synthetic && !ctx.allowSynthetic) soft.push('synthetic_credit');
   const occurred = Date.parse(credit.occurred_at);

@@ -2,13 +2,16 @@
 // device (sms_candidates, never changed here) carries a link to its official digital receipt. The receipt processor
 // leases that link over the existing authenticated /receipts/* channel, retrieves and reads the receipt, and posts the
 // fields back; the Worker cross-validates them against the SMS and records one merchant transaction per SMS.
-// Evidence only: nothing here creates a credit, changes a claim, allocates, recognizes revenue, creates a commission or
-// grants access. The allocation status of a transaction is always derived from incoming_credits/allocations.
+// MC-FINAL-PAYMENT-010: a CORROBORATED transaction records one available incoming credit (creditStmts) and runs the
+// existing claim matching. Nothing here allocates, approves a claim, recognizes revenue, creates a commission or grants
+// access. The allocation status of a transaction is always derived from incoming_credits/allocations.
 // Customer-submitted links never reach this module: work is created only from authorized-device SMS (device/index.ts).
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+import { onCreditRecorded } from '../payments/index.ts';
+import { matchAndRecord } from '../payments/sms-match.ts';
 
 // Retrieval (25 s at most) plus the reader's managed-first budget (110 s, routed.mjs) and the post fit inside one lease.
 const LEASE_MS = 3 * 60_000;
@@ -140,16 +143,48 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
   }
 
   const stmts = [auditStmt(db, 'system', 'merchant_transaction_enriched', row.id, { enrichment, verification, source: r.source, route: r.route ?? null, reasons: cv.reasons.filter((x) => !x.includes(':')) })];
-  if (verification === 'corroborated') {
-    // Customer evidence first: an open claim already carries this reference. Advisory only; the claim is not touched.
-    const open = await db.prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review') LIMIT 5`).bind(row.provider, f.reference).all<{ id: string }>();
-    for (const c of open.results) {
-      stmts.push(auditStmt(db, 'system', 'merchant_transaction_claim_reference', c.id, { transaction: row.id }));
-      stmts.push(...alertAdmins(db, env, `mtclaim:${row.id}:${c.id}`, `Claim ${c.id}: its reference matches CBE merchant transaction ${row.id} (official receipt agrees with the merchant SMS). This identifies evidence only: verify in the merchant statement before approving.`));
-    }
-  }
+  const credited = verification === 'corroborated' && enrichment === 'enriched' && f.reference && f.amountMinor && f.receiverSuffix;
+  const creditId = randomId('k_');
+  if (credited) stmts.push(...creditStmts(db, row, creditId, f));
   await db.batch(stmts);
+  if (credited) await afterCredit(env, row.provider, f.reference!);
   return true;
+}
+
+/** Template id of credits recorded from an official CBE receipt that corroborates the merchant SMS. Not in ALLOWED_TEMPLATES by default. */
+export const CBE_RECEIPT_TEMPLATE = 'cbe-receipt-v1';
+
+/**
+ * MC-FINAL-PAYMENT-010 (WO-11): a corroborated, enriched transaction becomes ONE available incoming credit, exactly as
+ * /sms_accept would record it, but with the reference, amount and receiving account the official receipt and the SMS
+ * agree on. Idempotent and race-safe: the credit is inserted only while the SMS candidate is pending and uncredited,
+ * and the unique (provider, reference) and (device, event) constraints keep a repeat or a concurrent result from
+ * recording a second one (INSERT OR IGNORE; the follow-ups run only if this credit row exists). A credit is evidence,
+ * not a payment: claims are matched under the unchanged rules (AUTO_MATCH off -> review), approval stays a human action.
+ */
+function creditStmts(db: D1Database, row: LeasedRow, creditId: string, f: ReturnType<typeof crossValidate>['fields']) {
+  const now = nowIso();
+  const mine = `EXISTS (SELECT 1 FROM incoming_credits WHERE id = ?)`;
+  return [
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at, time_source, channel)
+         SELECT ?, 'device', s.device_id, s.event_id, 'cbe', ?, ?, 'ETB', ?, ?, ?, 0, ?, ?, ?, 'sms' FROM sms_candidates s
+         WHERE s.id = ? AND s.verification_status = 'pending' AND s.credit_id IS NULL`,
+      )
+      .bind(creditId, f.reference, f.amountMinor, f.receiverSuffix, f.payerSuffix, CBE_RECEIPT_TEMPLATE, f.transactionAt ?? row.sms_received_at, now, f.transactionAt ? 'message' : 'received', row.sms_candidate_id),
+    db.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ? WHERE id = ? AND verification_status = 'pending' AND ${mine}`).bind(creditId, row.sms_candidate_id, creditId),
+    db
+      .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_credit_recorded', ?, ? WHERE ${mine}`)
+      .bind(now, row.id, JSON.stringify({ creditId, smsCandidate: row.sms_candidate_id, template: CBE_RECEIPT_TEMPLATE }), creditId),
+  ];
+}
+
+/** WO-10: the completed enrichment drives the existing matching once; duplicate alerts are suppressed by their dedupe keys. */
+async function afterCredit(env: Env, provider: string, reference: string) {
+  await onCreditRecorded(env, provider, reference); // pending claims: tryMatchClaim (review while AUTO_MATCH is off)
+  const open = await env.DB.prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review') LIMIT 5`).bind(provider, reference).all<{ id: string }>();
+  for (const c of open.results) await matchAndRecord(env, c.id); // advisory P1 line for the reviewer
 }
 
 export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {

@@ -29,6 +29,16 @@ export async function sendEvents(env: Env, d: Device, events: unknown[]) {
   return { status: res.status, json: (await res.json()) as { acks?: { eventId: string; status: string; reason?: string }[]; error?: string } };
 }
 
+/** Any other signed device request (e.g. /device/payments), signed as the app signs it. */
+export async function signedPost(env: Env, d: Device, path: string, body: unknown) {
+  const text = JSON.stringify(body);
+  const ts = String(clock.now());
+  const nonce = randomBytes(16).toString('hex');
+  const sig = sign('sha256', Buffer.from(`POST\n${path}\n${ts}\n${nonce}\n${createHash('sha256').update(text).digest('hex')}`), { key: d.key, dsaEncoding: 'der' }).toString('base64');
+  const res = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': d.id, 'x-timestamp': ts, 'x-nonce': nonce, 'x-signature': sig }, body: text }, env);
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> & { payments?: Record<string, unknown>[] } };
+}
+
 let seq = 0;
 /** A SYNTHETIC credit event. */
 export function creditEvent(p: Record<string, unknown> = {}) {

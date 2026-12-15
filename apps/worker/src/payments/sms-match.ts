@@ -5,17 +5,29 @@
 import { addisDateOf, compareByReference, compareEvidence, parseMerchantSms, parsePrintedDate, type ClaimEvidence, type Comparison, type MerchantProvider, type SmsEvidence } from '@mc/domain';
 import { alertAdmins, auditStmt, config, type Env } from '../core.ts';
 import { jobFields } from '../receipts/index.ts';
+import { activeAssociation } from '../merchant/association.ts';
+import { lookupMerchantTransaction } from '../merchant/index.ts';
 
 export type MatchOutcome = 'unique' | 'multiple' | 'none' | 'conflicting' | 'missing';
+/**
+ * MC-FINAL-PAYMENT-010 (WO-15). 1: reference + provider + exact amount + verified merchant-account evidence (CBE official
+ * receipt corroborating the SMS, or a Telebirr SMS from a device with an active account association). 2: amount, date and
+ * payer name agree. 3: partial, ambiguous or conflicting evidence. 4: no merchant evidence. Advisory, like the match.
+ */
+export type MatchPriority = 1 | 2 | 3 | 4;
 export interface CandidateResult {
   candidateId: string;
   comparison: Comparison;
 }
 export interface SmsMatch {
   claimId: string;
-  /** reference: the shared transaction reference identified the candidate (Telebirr); fields: amount, date and payer name did. */
-  basis: 'reference' | 'fields';
+  /** reference: the shared transaction reference identified the candidate (Telebirr); fields: amount, date and payer name did;
+   * merchant: a CBE merchant transaction (official receipt corroborating the SMS) carries the claim's reference. */
+  basis: 'reference' | 'fields' | 'merchant';
   outcome: MatchOutcome;
+  priority: MatchPriority;
+  /** The receiving account is established by merchant evidence (receipt + SMS, or an active device association). */
+  accountVerified: boolean;
   candidates: CandidateResult[];
   claimMissing: string[];
 }
@@ -33,6 +45,7 @@ interface ClaimRow {
 }
 interface CandidateRow {
   id: string;
+  device_id?: string;
   provider: MerchantProvider;
   body: string;
   occurred_at: string;
@@ -90,6 +103,8 @@ export async function matchClaim(env: Env, claimId: string): Promise<SmsMatch | 
     .bind(claimId)
     .first<ClaimRow>();
   if (!c || !['pending', 'review'].includes(c.status)) return null;
+  const merchant = c.provider === 'cbe' ? await matchByMerchantTransaction(env, c) : null;
+  if (merchant) return merchant;
   const evidence = await claimEvidence(env, c);
   const byReference = c.provider === 'telebirr' ? await matchByReference(env, c, evidence) : null;
   if (byReference) return byReference;
@@ -104,7 +119,43 @@ export async function matchClaim(env: Env, claimId: string): Promise<SmsMatch | 
   else if (sameAmount.some((k) => k.comparison.verdict === 'conflict')) outcome = 'conflicting';
   else if (sameAmount.length) outcome = 'missing';
   else outcome = 'none';
-  return { claimId, basis: 'fields', outcome, candidates: sameAmount, claimMissing };
+  return withPriority({ claimId, basis: 'fields', outcome, candidates: sameAmount, claimMissing, accountVerified: false });
+}
+
+function withPriority(m: Omit<SmsMatch, 'priority'>): SmsMatch {
+  const priority: MatchPriority = m.outcome === 'none' ? 4 : m.outcome !== 'unique' ? 3 : m.basis === 'fields' ? 2 : m.accountVerified ? 1 : 3;
+  return { ...m, priority };
+}
+
+const rivalClaim = (env: Env, c: ClaimRow) =>
+  env.DB.prepare(`SELECT 1 FROM payment_claims WHERE provider = ? AND reference_norm = ? AND enrollment_id <> ? AND status IN ('pending', 'review', 'approved') LIMIT 1`).bind(c.provider, c.reference_norm, c.enrollment_id).first();
+
+/**
+ * CBE (WO-09): the merchant transaction recorded for the claim's reference, whether its SMS and receipt arrived before or
+ * after the claim (historical lookup, no new SMS needed). Only a corroborated, enriched, unallocated transaction whose
+ * amount equals the frozen price is a match; the customer's reference only searches, it never creates evidence.
+ */
+async function matchByMerchantTransaction(env: Env, c: ClaimRow): Promise<SmsMatch | null> {
+  const m = await lookupMerchantTransaction(env, 'cbe', c.reference_norm);
+  if (!m) return null;
+  const conflict: string[] = [];
+  const missing: string[] = [];
+  if (m.allocation === 'allocated' || m.allocation === 'reversed') conflict.push('reference_already_allocated');
+  if (['conflict', 'ineligible', 'rejected'].includes(m.verification)) conflict.push(`merchant_transaction_${m.verification}`);
+  else if (m.verification !== 'corroborated' || m.enrichment !== 'enriched') missing.push(`merchant_transaction_${m.verification === 'pending' ? 'not_yet_read' : m.verification}`);
+  if (m.amountMinor !== null && (m.amountMinor !== c.price_minor || (c.receipt_amount_minor !== null && c.receipt_amount_minor !== m.amountMinor))) conflict.push('amount_differs_from_price');
+  const fields: Comparison['fields'] = {
+    provider: 'ok',
+    direction: 'ok',
+    amount: m.amountMinor === null ? 'missing' : conflict.includes('amount_differs_from_price') ? 'mismatch' : 'ok',
+    date: m.transactionAt ? 'ok' : 'missing',
+    name: 'missing', // not compared: the reference, amount and account decide; the receipt-side payer name is optional
+    receivingAccount: m.verification === 'corroborated' ? 'ok' : 'missing',
+  };
+  const reasons = [...conflict, ...missing];
+  const verdict = conflict.length ? 'conflict' : missing.length ? 'incomplete' : 'match';
+  const outcome: MatchOutcome = conflict.length ? 'conflicting' : missing.length ? 'missing' : (await rivalClaim(env, c)) ? 'multiple' : 'unique';
+  return withPriority({ claimId: c.id, basis: 'merchant', outcome, candidates: [{ candidateId: m.id, comparison: { verdict, fields, reasons } }], claimMissing: [], accountVerified: m.verification === 'corroborated' });
 }
 
 /**
@@ -113,7 +164,7 @@ export async function matchClaim(env: Env, claimId: string): Promise<SmsMatch | 
  * sides carry them. Never a state change: the receiving account cannot be verified from this SMS, so approval stays a statement check.
  */
 async function matchByReference(env: Env, c: ClaimRow, evidence: ClaimEvidence): Promise<SmsMatch | null> {
-  const rows = await env.DB.prepare(`SELECT id, provider, body, occurred_at, amount_minor FROM sms_candidates WHERE verification_status = 'pending' AND body IS NOT NULL AND provider = ? AND reference_norm = ? LIMIT 10`)
+  const rows = await env.DB.prepare(`SELECT id, device_id, provider, body, occurred_at, amount_minor FROM sms_candidates WHERE verification_status = 'pending' AND body IS NOT NULL AND provider = ? AND reference_norm = ? LIMIT 10`)
     .bind(c.provider, c.reference_norm)
     .all<CandidateRow>();
   if (!rows.results.length) return null;
@@ -125,10 +176,13 @@ async function matchByReference(env: Env, c: ClaimRow, evidence: ClaimEvidence):
   else candidates.forEach((k) => (k.comparison = { ...k.comparison, verdict: 'conflict', reasons: [...k.comparison.reasons, 'same_reference_different_amounts'] }));
   const allocated = await env.DB.prepare(`SELECT 1 FROM incoming_credits WHERE provider = ? AND reference_norm = ? AND status IN ('allocated', 'reversed')`).bind(c.provider, c.reference_norm).first();
   if (allocated) candidates.forEach((k) => (k.comparison = { ...k.comparison, verdict: 'conflict', reasons: [...k.comparison.reasons, 'reference_already_allocated'] }));
-  const rival = await env.DB.prepare(`SELECT 1 FROM payment_claims WHERE provider = ? AND reference_norm = ? AND enrollment_id <> ? AND status IN ('pending', 'review', 'approved') LIMIT 1`).bind(c.provider, c.reference_norm, c.enrollment_id).first();
+  const rival = await rivalClaim(env, c);
   const ok = candidates.every((k) => k.comparison.verdict === 'match');
   const outcome: MatchOutcome = candidates.some((k) => k.comparison.verdict === 'conflict') ? 'conflicting' : rival ? 'multiple' : ok ? 'unique' : 'missing';
-  return { claimId: c.id, basis: 'reference', outcome, candidates, claimMissing: [] };
+  // WO-13: the SMS prints no receiving account; an active owner-verified association of the reporting device establishes it.
+  const devices = new Set(rows.results.map((k) => k.device_id));
+  const accountVerified = devices.size === 1 && !!(await activeAssociation(env, rows.results[0]!.device_id, c.provider));
+  return withPriority({ claimId: c.id, basis: 'reference', outcome, candidates, claimMissing: [], accountVerified });
 }
 
 /** Another open claim of the same provider and price that this SMS would match just as well: the choice is for a human. */
@@ -152,17 +206,28 @@ export async function recordMatch(env: Env, m: SmsMatch | null): Promise<void> {
   if (!m || m.outcome === 'none') return;
   const ids = m.candidates.filter((k) => k.comparison.verdict !== 'conflict' || m.outcome === 'conflicting').map((k) => k.candidateId).sort();
   if (m.basis === 'reference' && m.outcome === 'missing') return;
+  // The official receipt is still being read: its completion runs the match again (merchant/index.ts afterCredit / failure alert).
+  if (m.basis === 'merchant' && m.candidates.some((k) => k.comparison.reasons.includes('merchant_transaction_not_yet_read'))) return;
   const key = `smsmatch:${m.claimId}:${m.outcome}:${ids.join('+')}`;
+  const why = m.candidates.flatMap((k) => k.comparison.reasons).join(', ');
   const text = {
-    unique: m.basis === 'reference'
-      ? `Claim ${m.claimId}: Telebirr SMS candidate ${ids[0]} carries the same transaction number and the exact amount. The SMS prints no receiving account, so /approve is not possible: check the merchant statement, then /approve_statement.`
-      : `Claim ${m.claimId}: ONE merchant SMS candidate (${ids[0]}) agrees on amount, date and payer name. This only identifies a candidate: check the merchant statement, then /approve_statement.`,
+    unique:
+      m.basis === 'merchant'
+        ? `P1 claim ${m.claimId}: CBE merchant transaction ${ids[0]} (official receipt agrees with the merchant SMS on reference, amount and receiving account) has this reference and the exact price. Review the claim, then /approve.`
+        : m.basis === 'reference' && m.accountVerified
+          ? `P1 claim ${m.claimId}: Telebirr SMS candidate ${ids[0]} carries the same transaction number and the exact amount, from a device with a verified receiving-account association. After your check: /sms_accept ${ids[0]} <reason>, then /approve.`
+          : m.basis === 'reference'
+            ? `Claim ${m.claimId}: Telebirr SMS candidate ${ids[0]} carries the same transaction number and the exact amount. The SMS prints no receiving account, so /approve is not possible: check the merchant statement, then /approve_statement.`
+            : `Claim ${m.claimId}: ONE merchant SMS candidate (${ids[0]}) agrees on amount, date and payer name. This only identifies a candidate: check the merchant statement, then /approve_statement.`,
     multiple: `Claim ${m.claimId}: several claims or SMS candidates fit (${ids.join(', ')}); another claim uses the same reference. Manual review only.`,
-    conflicting: `Claim ${m.claimId}: SMS candidate(s) ${ids.join(', ')} have the same amount but differ on date, payer name or account. Manual review.`,
+    conflicting:
+      m.basis === 'merchant'
+        ? `Claim ${m.claimId}: CBE merchant transaction ${ids.join(', ')} carries this reference but cannot match (${why}). Manual review.`
+        : `Claim ${m.claimId}: SMS candidate(s) ${ids.join(', ')} have the same amount but differ on date, payer name or account. Manual review.`,
     missing: `Claim ${m.claimId}: the evidence lacks ${[...m.claimMissing, ...m.candidates.flatMap((k) => k.comparison.reasons.filter((r) => /missing|ambiguous|midnight/.test(r)))].join(', ') || 'a field'}; not matched. Manual review.`,
     none: '',
   }[m.outcome];
-  await env.DB.batch([auditStmt(env.DB, 'system', 'sms_match', m.claimId, { outcome: m.outcome, candidates: ids }), ...alertAdmins(env.DB, env, key, text)]);
+  await env.DB.batch([auditStmt(env.DB, 'system', 'sms_match', m.claimId, { outcome: m.outcome, basis: m.basis, priority: m.priority, candidates: ids }), ...alertAdmins(env.DB, env, key, text)]);
 }
 
 /** Best effort after a claim or a candidate arrives: matching must never block or fail the flow that triggered it. */
@@ -187,7 +252,12 @@ export function describeMatch(m: SmsMatch | null): string | null {
   if (!m) return null;
   if (m.outcome === 'none') return 'SMS match: no waiting SMS candidate with this amount.';
   const ids = m.candidates.map((k) => k.candidateId).join(', ');
-  const fields = (k: CandidateResult) => Object.entries(k.comparison.fields).filter(([n]) => (m.basis === 'reference' ? ['amount', 'receivingAccount'] : ['amount', 'date', 'name']).includes(n)).map(([n, s]) => `${n} ${n === 'receivingAccount' && s === 'missing' ? 'unverifiable' : s}`).join(', ');
+  const fields = (k: CandidateResult) =>
+    Object.entries(k.comparison.fields)
+      .filter(([n]) => (m.basis === 'fields' ? ['amount', 'date', 'name'] : ['amount', 'receivingAccount']).includes(n))
+      .map(([n, s]) => `${n} ${n === 'receivingAccount' && m.accountVerified ? 'verified' : n === 'receivingAccount' && s === 'missing' ? 'unverifiable' : s}`)
+      .join(', ');
   const detail = m.candidates.slice(0, 3).map((k) => `${k.candidateId} [${fields(k)}${k.comparison.reasons.length ? `; ${k.comparison.reasons.join(', ')}` : ''}]`).join(' | ');
-  return `SMS match by ${m.basis === 'reference' ? 'transaction reference' : 'amount, date and name'} (${m.outcome}${m.outcome === 'unique' ? `: ${ids}` : ''}): ${detail || m.claimMissing.join(', ') + ' missing'}. A candidate is not a payment: verify in the merchant statement.`;
+  const basis = { reference: 'transaction reference', fields: 'amount, date and name', merchant: 'CBE merchant transaction (receipt + SMS)' }[m.basis];
+  return `P${m.priority} SMS match by ${basis} (${m.outcome}${m.outcome === 'unique' ? `: ${ids}` : ''}): ${detail || m.claimMissing.join(', ') + ' missing'}. A candidate is not a payment: verify in the merchant statement.`;
 }

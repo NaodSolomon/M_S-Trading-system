@@ -3,6 +3,7 @@
 import { affiliateCommission, evaluateMatch, isUnresolvedReference, parseEtbToMinor, type Provider } from '@mc/domain';
 import { queueRejectionNotice } from '../telegram/customer.ts';
 import { alertAdmins, auditStmt, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
+import { activeAssociation } from '../merchant/association.ts';
 
 interface ClaimRow {
   id: string;
@@ -48,6 +49,7 @@ export async function autoMatchEnabled(env: Env, provider: string) {
  */
 export const WRONG_RECIPIENT = 'wrong_recipient';
 export const UNKNOWN_RECIPIENT = 'unknown_recipient';
+export const MERCHANT_DISPUTED = 'merchant_disputed';
 const UNKNOWN_RECIPIENT_TEXT =
   'Not approved: this device credit has no recorded receiving account, so it cannot be shown to be the merchant\'s. Check the merchant\'s own statement or app, then /approve_statement <claimId> <amount seen> <reason> (recorded in the audit log).';
 const WRONG_RECIPIENT_TEXT =
@@ -64,9 +66,16 @@ export async function allocate(
   // not affected; the reviewer checked the merchant's own statement for it.
   // WO-215 (007C): a DEVICE credit without a recorded account is unknown, not merchant: only a reviewer who checked the
   // merchant statement (/approve_statement, /link_credit: statementVerified, reason audited) may allocate it.
-  const cr = await db.prepare('SELECT source, provider, account_ref FROM incoming_credits WHERE id = ?').bind(a.creditId).first<{ source: string; provider: string; account_ref: string | null }>();
+  const cr = await db.prepare('SELECT source, provider, account_ref, device_id FROM incoming_credits WHERE id = ?').bind(a.creditId).first<{ source: string; provider: string; account_ref: string | null; device_id: string | null }>();
   if (cr?.account_ref && !config(env).receivingAccounts.includes(`${cr.provider}:${cr.account_ref}`)) throw new Error(WRONG_RECIPIENT);
-  if (cr?.source === 'device' && !cr.account_ref && !a.statementVerified) throw new Error(UNKNOWN_RECIPIENT);
+  // MC-FINAL-PAYMENT-010 (WO-14): an ACTIVE owner-verified association of the reporting device establishes the account
+  // (Telebirr prints none). The credit keeps account_ref NULL; the association is named in the audited reason.
+  const assoc = cr?.source === 'device' && !cr.account_ref && !a.statementVerified ? await activeAssociation(env, cr.device_id, cr.provider) : null;
+  if (cr?.source === 'device' && !cr.account_ref && !a.statementVerified && !assoc) throw new Error(UNKNOWN_RECIPIENT);
+  // WO-17: a credit whose merchant transaction was disputed after recording (a second receipt with the same reference) is never auto-allocated.
+  if (a.method === 'auto' && (await db.prepare(`SELECT 1 FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id WHERE s.credit_id = ? AND m.verification_status <> 'corroborated'`).bind(a.creditId).first()))
+    throw new Error(MERCHANT_DISPUTED);
+  const reason = assoc ? `${a.reason} [receiving account …${assoc.accountSuffix} established by verified association ${assoc.id}]` : a.reason;
   const allocationId = randomId('a_');
   const entitlementId = randomId('t_');
   const now = nowIso();
@@ -85,7 +94,7 @@ export async function allocate(
         `INSERT INTO allocations (id, credit_id, claim_id, enrollment_id, method, actor, reason, created_at)
          SELECT ?, ?, id, enrollment_id, ?, ?, ?, ? FROM payment_claims WHERE id = ?`,
       )
-      .bind(allocationId, a.creditId, a.method, a.actor, a.reason, now, a.claimId),
+      .bind(allocationId, a.creditId, a.method, a.actor, reason, now, a.claimId),
     db.prepare(`UPDATE incoming_credits SET status = 'allocated' WHERE id = ? AND ${has}`).bind(a.creditId, allocationId),
     db
       .prepare(`UPDATE payment_claims SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND ${has}`)
@@ -102,7 +111,7 @@ export async function allocate(
       .bind(randomId('o_'), `invite:${entitlementId}`, JSON.stringify({ entitlementId }), now, now, allocationId),
     db
       .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'payment_allocated', ?, ? WHERE ${has}`)
-      .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason: a.reason, allocationId }), allocationId),
+      .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason, allocationId }), allocationId),
     ...(terms
       ? [
           db
@@ -151,7 +160,7 @@ export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOut
   const credit = await db
     .prepare('SELECT * FROM incoming_credits WHERE provider = ? AND reference_norm = ?')
     .bind(claim.provider, claim.reference_norm)
-    .first<Parameters<typeof evaluateMatch>[1] & { id: string }>();
+    .first<Parameters<typeof evaluateMatch>[1] & { id: string; source: string; device_id: string | null }>();
   if (!credit) return 'awaiting_credit';
   if (claim.status === 'review') return 'review'; // already with a human
 
@@ -165,6 +174,7 @@ export async function tryMatchClaim(env: Env, claimId: string): Promise<MatchOut
     allowSynthetic: cfg.allowSynthetic,
     windowHours: cfg.windowHours,
     otherOpenClaimsForReference: 0,
+    accountEstablished: credit.source === 'device' && !credit.account_ref && !!(await activeAssociation(env, credit.device_id, credit.provider)),
   });
   if (decision.kind === 'auto') {
     try {

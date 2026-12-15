@@ -10,8 +10,7 @@ import { matchClaim } from '../../apps/worker/src/payments/sms-match.ts';
 import { ADMIN, command, lastReply, makeEnv, processOutbox, startIn, tap } from '../helpers/env.ts';
 import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
 
-/** The sanitized fixture, exactly: blank lines, the unidentified number, the balance, the signature lines. */
-export const FIXTURE = 'Dear QA Recipient\n\nYou have received ETB 3,000.00 from QA Sample Payer(2519****0001) 100209 on 15/12/2026 19:58:21. Your transaction number is QA-REF-001. Your current E-Money Account balance is ETB 15,416.30.\n\nThank you for using telebirr\n\nEthio telecom';
+import { FIXTURE } from '../fixtures/telebirr.ts';
 const REF = 'QAREF001';
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
