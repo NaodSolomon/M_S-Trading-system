@@ -28,6 +28,7 @@
     "db:migrate:live": "npm run -w apps/worker db:migrate:live",
     "db:seed:live": "npm run -w apps/worker db:seed:live",
     "telegram:check": "node scripts/telegram-check.mjs",
+    "telegram:commands": "node scripts/telegram-commands.mjs",
     "telegram:bridge": "node scripts/telegram-bridge.mjs",
     "telegram:bridge:stop": "node scripts/telegram-bridge.mjs --stop",
     "dashboard:login": "node scripts/dashboard-login.mjs",

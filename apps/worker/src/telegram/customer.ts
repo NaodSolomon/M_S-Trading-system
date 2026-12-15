@@ -11,7 +11,8 @@ import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type Clai
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
 import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
 import { telegram } from './client.ts';
-import { ABOUT_TEXT } from './about.ts';
+import { ABOUT } from './about.ts';
+import { splitMessage } from './split.ts';
 import { customerMessage, endCompose, openCompose, supportEnabled, takeCompose, type Stage } from '../support/index.ts';
 
 export const BRAND = 'M_S Trading';
@@ -31,7 +32,7 @@ interface Ctx {
 /** English command list for the admin /help. Customers get the button menu (M48) instead. */
 export const CUSTOMER_HELP = [
   '/start: welcome, fee and next step',
-  '/masterclass: about the masterclass',
+  '/about (or /masterclass): about the masterclass',
   '/register: register',
   '/pay: submit a receipt or payment reference',
   '/status: enrollment and payment status',
@@ -67,7 +68,8 @@ function enrollmentOf(env: Env, tgId: string) {
 }
 
 // ---- Entry, language, attribution ----
-function languagePicker(env: Env, resume: 's' | 'b' | 'm'): BotReply {
+/** resume: s = /start, b = /start with an unrecognized link, m = Change Language, a = About before any language. */
+function languagePicker(env: Env, resume: 's' | 'b' | 'm' | 'a'): BotReply {
   const ctx: Ctx = { env, who: { id: '', name: null }, lang: 'en' };
   // Equal prominence: one row, same style. Telegram's own language hint is deliberately not used to pre-select.
   return view(ctx, t('en', resume === 'm' ? 'language_choose' : 'welcome_language'), [[{ text: label('en', 'lang_am'), callback_data: `l:am:${resume}` }, { text: label('en', 'lang_en'), callback_data: `l:en:${resume}` }]]);
@@ -90,10 +92,16 @@ async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   return withTestNotice(env, reply);
 }
 
-/** EN-55: the isolated test bot says so once, at /start, in both languages; never on other messages, never in production. */
+/**
+ * EN-55: the real bot outside production says what it is once, at /start, in both languages; never on other messages,
+ * never in production. PRESENTATION_MODE=demo only swaps the internal QA wording for the restricted-demonstration
+ * disclosure: it changes no gate, flag or permission (core.ts config).
+ */
 function withTestNotice(env: Env, r: BotReply): BotReply {
-  if (!config(env).liveTest || typeof r === 'string') return r;
-  return { ...r, text: `${t('en', 'test_notice')}\n${t('am', 'test_notice')}\n\n${r.text}` };
+  const cfg = config(env);
+  if (!cfg.liveTest || typeof r === 'string') return r;
+  const key = cfg.presentation === 'demo' ? 'demo_notice' : 'test_notice';
+  return { ...r, text: `${t('en', key)}\n${t('am', key)}\n\n${r.text}` };
 }
 
 /** Where the customer is now: question, fee, or enrollment status. Shared by /start, language change and Continue. */
@@ -148,27 +156,43 @@ export async function sourceRefused(env: Env, who: Who, reason: string): Promise
 }
 
 // ---- Menu, information ----
+/** The main menu for where the customer is: new, paying (Continue/Cancel while a payment step is open) or paid. */
 async function menuRows(ctx: Ctx): Promise<Button[][]> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   const L = ctx.lang;
+  const step = e?.status === 'pending_payment' ? await getFlow(ctx.env.DB, ctx.who.id) : null;
   const rows: Button[][] = !e
     ? [[nav(L, 'register', 'register'), nav(L, 'about', 'about')]]
-    : e.status === 'pending_payment'
-      ? [[nav(L, 'receipt', 'receipt'), nav(L, 'status', 'status')], [nav(L, 'payinfo', 'payinfo')]]
-      : [[nav(L, 'status', 'status'), nav(L, 'community', 'access')]];
+    : step
+      ? [[nav(L, 'continue', 'continue'), nav(L, 'cancel', 'cancel')], [nav(L, 'status', 'status'), nav(L, 'payinfo', 'payinfo')]]
+      : e.status === 'pending_payment'
+        ? [[nav(L, 'receipt', 'receipt'), nav(L, 'status', 'status')], [nav(L, 'payinfo', 'payinfo')]]
+        : [[nav(L, 'status', 'status'), nav(L, 'community', 'access')]];
   rows.push([nav(L, 'support', 'support'), nav(L, 'language', 'language')]);
   return rows;
 }
 const menu = async (ctx: Ctx) => view(ctx, msg(ctx, 'help'), await menuRows(ctx));
 
-// 007C WO-218: the founder's bilingual About text, the same for English and Amharic customers (first line = title).
-const [ABOUT_TITLE, ABOUT_BODY] = [ABOUT_TEXT.slice(0, ABOUT_TEXT.indexOf('\n')), ABOUT_TEXT.slice(ABOUT_TEXT.indexOf('\n')).trim()];
+/**
+ * The About text in the customer's saved language, verbatim from docs/content/masterclass/about.{en,am}.txt (first line =
+ * title). English falls back to the Amharic master copy until the English one is supplied (never a translation).
+ * Longer than one Telegram message: sendReply splits it at paragraph boundaries; the buttons go under the last part.
+ */
+export function aboutText(lang: Lang): string {
+  const text = ABOUT[lang] ?? ABOUT.am;
+  const nl = text.indexOf('\n');
+  return t(lang, 'about', { masterclass_title: nl < 0 ? text : text.slice(0, nl), course_description: nl < 0 ? '' : text.slice(nl).trim() });
+}
 
-async function about(ctx: Ctx): Promise<BotReply> {
+/** /about, /masterclass and the About button. Without a saved language: pick one first, then the text follows. */
+async function about(ctx: Ctx, p?: ParticipantRow | null): Promise<BotReply> {
+  if (p !== undefined && !isLang(p?.language)) return languagePicker(ctx.env, 'a');
   const camp = await getCampaign(ctx.env.DB);
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'));
-  // shortcut: one Telegram message (limit 4096); tests/unit/about-content.test.ts fails before a longer text ships.
-  return view(ctx, msg(ctx, 'about', { masterclass_title: ABOUT_TITLE, course_description: ABOUT_BODY }), [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'menu', 'menu')]]);
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  // Register Now only while it can lead somewhere; an enrolled customer goes to their enrollment instead.
+  const next = !e ? nav(ctx.lang, 'register', 'register') : nav(ctx.lang, 'my_enrollment', 'status');
+  return { text: aboutText(ctx.lang), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[next, nav(ctx.lang, 'menu', 'menu')]] } };
 }
 
 async function support(ctx: Ctx): Promise<BotReply> {
@@ -232,7 +256,11 @@ async function status(ctx: Ctx): Promise<BotReply> {
     .first<{ id: string; status: string; price_minor: number; entitlement: string | null }>();
   if (!e) return notRegistered(ctx);
   if (e.status === 'pending_payment') {
+    // Read-only: an open claim first, then an unfinished payment step, then the last (rejected) claim or the fee.
     const claim = await db.prepare('SELECT status, review_reason FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string; review_reason: string | null }>();
+    if (claim && (claim.status === 'pending' || claim.status === 'review')) return claimStatusView(ctx, claim);
+    const f = await getFlow(db, ctx.who.id);
+    if (f && f.enrollment_id === e.id) return stepStatusView(ctx, f);
     return claim ? claimStatusView(ctx, claim) : registeredView(ctx, e);
   }
   if (e.status !== 'paid' || e.entitlement !== 'active') return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
@@ -251,6 +279,14 @@ function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: strin
   if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [supportRow(ctx)]);
   if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[nav(L, 'support', 'support'), nav(L, 'status', 'status')]]);
   return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
+}
+
+/** An unfinished payment step, without touching it: Continue shows the step again (fresh buttons), Cancel ends it. */
+function stepStatusView(ctx: Ctx, f: Flow): BotReply {
+  const L = ctx.lang;
+  if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [[nav(L, 'status', 'status'), nav(L, 'cancel', 'cancel')]]);
+  const key = f.step === 'claim_provider' ? 'status_step_account' : f.step === 'claim_reference' ? 'status_step_reference' : 'status_step_receipt';
+  return view(ctx, msg(ctx, key), [[nav(L, 'continue', 'continue'), nav(L, 'cancel', 'cancel')], menuRow(ctx)]);
 }
 
 /** EN-31..EN-37 from the invitation state. A link is only ever shown when it exists. */
@@ -550,11 +586,21 @@ export async function renderNotice(env: Env, chatId: string, p: { view?: string;
   return next.kind === 'submit' ? submitView(ctx, await submitFromFlow(env, chatId, f, next.reference, true)) : receiptPromptFor(ctx, f, next.key);
 }
 
-/** Sends one reply; the caller decides whether a failure matters. */
+/**
+ * Sends one reply, split into as many messages as it needs (nothing is cut off), in order, with the buttons under the
+ * last part. A failed part stops the rest (no gap, no reordering) and throws; the caller decides whether that matters.
+ * Every reply that can be long (About) is read-only, so asking again (/about, /help) is the recovery.
+ */
 export async function sendReply(env: Env, chatId: string, r: BotReply) {
   const { text, reply_markup, parse_mode } = typeof r === 'string' ? { text: r, reply_markup: undefined, parse_mode: undefined } : r;
-  await telegram(env)('sendMessage', { chat_id: chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(reply_markup ? { reply_markup } : {}) });
+  const parts = parse_mode ? splitMessage(text) : splitMessage(text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).map(unescapeHtml);
+  const send = telegram(env);
+  for (const [i, part] of parts.entries()) {
+    const last = i === parts.length - 1;
+    await send('sendMessage', { chat_id: chatId, text: part, link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(last && reply_markup ? { reply_markup } : {}) });
+  }
 }
+const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
 export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string) => outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view: 'claim_rejected' });
@@ -597,7 +643,10 @@ const NAV: Record<string, Handler> = {
   access,
   menu,
   cancel,
-  continue: (ctx) => home(ctx),
+  continue: async (ctx) => {
+    const f = await getFlow(ctx.env.DB, ctx.who.id);
+    return f ? flowPrompt(ctx, f) : home(ctx);
+  },
   language: (ctx) => languagePicker(ctx.env, 'm'),
   sreply: support, // Reply under a support answer
   scancel: async (ctx) => (await endCompose(ctx.env, ctx.who.id), menu(ctx)),
@@ -610,14 +659,14 @@ const NAV: Record<string, Handler> = {
  */
 export async function customerCallback(env: Env, who: Who, data: string, messageDate: number | undefined): Promise<BotReply> {
   const fresh = !!messageDate && clock.now() / 1000 - messageDate <= NAV_BUTTON_MAX_AGE_S;
-  const lang = /^l:(en|am):([sbm])$/.exec(data);
+  const lang = /^l:(en|am):([sbma])$/.exec(data);
   if (lang && fresh) {
     const p = await ensureParticipant(env.DB, who.id);
     const firstTime = !isLang(p.language);
     await env.DB.prepare('UPDATE participants SET language = ? WHERE id = ?').bind(lang[1], p.id).run();
     const ctx: Ctx = { env, who, lang: lang[1] as Lang };
     const f = await getFlow(env.DB, who.id);
-    const next = (f ? await flowPrompt(ctx, f) : await home(ctx, { badLink: lang[2] === 'b' && firstTime })) as { text: string };
+    const next = (f ? await flowPrompt(ctx, f) : lang[2] === 'a' ? await about(ctx) : await home(ctx, { badLink: lang[2] === 'b' && firstTime })) as { text: string };
     return firstTime && lang[2] !== 'm' ? next : { ...next, text: `${msg(ctx, 'language_updated')}\n\n${next.text}` };
   }
   const ctx = await ctxOf(env, who);
@@ -635,7 +684,11 @@ const viaCtx =
     h(await ctxOf(env, who));
 export const customerCommands: Record<string, CustomerCommand> = {
   start,
-  masterclass: viaCtx(about),
+  about: async (env, who) => {
+    const p = await participantByTelegram(env.DB, who.id);
+    return about(await ctxOf(env, who, p), p);
+  },
+  masterclass: async (env, who) => customerCommands.about!(env, who, []),
   register: viaCtx(register),
   pay: viaCtx(pay),
   status: viaCtx(status),

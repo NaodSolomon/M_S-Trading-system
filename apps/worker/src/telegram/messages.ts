@@ -232,6 +232,34 @@ export const MESSAGES = {
   },
   support_reply: { ids: 'P-SUP-04', approved: false, en: '<b>M_S Trading support</b>\n\n{reply}', am: '<b>የ M_S Trading ድጋፍ</b>\n\n{reply}' },
   support_limit: { ids: 'P-SUP-05', approved: false, en: 'You have sent several messages to support. Please wait for our reply.', am: 'ወደ ድጋፍ ብዙ መልዕክቶችን ልከዋል። እባክዎ ምላሻችንን ይጠብቁ።' },
+
+  // ---- MC-TELEGRAM-FINAL-001. Developer-proposed: not shown as approved until the founder signs them off. ----
+  // /status while a payment step is unfinished (read-only; Continue shows the step again). EN-19 covers "still reading".
+  status_step_account: {
+    ids: 'P-TG-01',
+    approved: false,
+    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to choose the M_S Trading account you sent your payment to.',
+    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። ክፍያዎን የላኩበትን የ M_S Trading ሂሳብ ለመምረጥ «ቀጥል» የሚለውን ይንኩ።',
+  },
+  status_step_receipt: {
+    ids: 'P-TG-02',
+    approved: false,
+    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to send a screenshot or PDF of your receipt, or to enter your transaction reference.',
+    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ወይም PDF ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
+  },
+  status_step_reference: {
+    ids: 'P-TG-03',
+    approved: false,
+    en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to enter your transaction reference.',
+    am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
+  },
+  // PRESENTATION_MODE=demo on the non-production live bot: replaces EN-55 at /start (once, both languages). Never in production.
+  demo_notice: {
+    ids: 'P-TG-04',
+    approved: false,
+    en: 'RESTRICTED DEMONSTRATION: real enrollment and payments are not available in this bot. Do not send any money.',
+    am: 'የተወሰነ ማሳያ (Demonstration)፦ በዚህ ቦት እውነተኛ ምዝገባና ክፍያ አይካሄድም። ምንም ገንዘብ አይላኩ።',
+  },
 } as const satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;
 

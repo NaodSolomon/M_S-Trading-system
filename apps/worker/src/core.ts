@@ -12,6 +12,7 @@ export interface Env {
   ADMIN_TELEGRAM_IDS?: string;
   // Who may talk to a non-production bot (007D WO-007D-02): comma-separated Telegram user ids. Prefer a Worker secret.
   TELEGRAM_TEST_USER_IDS?: string;
+  PRESENTATION_MODE?: string; // qa (default) | demo: customer wording of the non-production live bot only (MC-TELEGRAM-FINAL-001)
   RECEIVING_ACCOUNTS?: string;
   ALLOWED_TEMPLATES?: string;
   ALLOW_SYNTHETIC_EVENTS?: string;
@@ -21,7 +22,7 @@ export interface Env {
   PAYMENT_WINDOW_HOURS?: string;
   PUBLIC_BASE_URL?: string; // https origin of this Worker: dashboard sign-in links
   SUPPORT_CONTACT?: string; // owner-supplied support contact; unset -> generic guidance
-  COURSE_DESCRIPTION?: string; // retired in 007C: the About text is docs/content/masterclass-about.txt (telegram/about.ts)
+  COURSE_DESCRIPTION?: string; // retired in 007C: the About texts are docs/content/masterclass/about.{en,am}.txt (telegram/about.ts)
   COURSE_DESCRIPTION_AM?: string; // retired in 007C (see above)
   PAYMENT_INSTRUCTIONS?: string; // owner-approved "where to pay" text (English); unset -> generic wording
   PAYMENT_INSTRUCTIONS_AM?: string; // Amharic version; unset -> the English text
@@ -87,6 +88,9 @@ export function config(env: Env) {
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
     // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
     liveTest: env.TELEGRAM_MODE === 'live' && !production,
+    // Presentation is wording only and never enables anything: production always presents as production; elsewhere
+    // only the exact value "demo" selects the restricted-demonstration disclosure, anything else is internal QA.
+    presentation: production ? ('production' as const) : env.PRESENTATION_MODE === 'demo' ? ('demo' as const) : ('qa' as const),
   };
 }
 
@@ -211,6 +215,8 @@ export function missingConfig(env: Env): string[] {
     if (outside) out.push(`${outside} admin id(s) are not in TELEGRAM_TEST_USER_IDS and are refused by the bot`);
   }
   if (cfg.production && env.TELEGRAM_TEST_USER_IDS !== undefined) out.push('TELEGRAM_TEST_USER_IDS is ignored in production');
+  if (cfg.production && env.PRESENTATION_MODE !== undefined) out.push('PRESENTATION_MODE is ignored in production');
+  else if (env.PRESENTATION_MODE !== undefined && !['qa', 'demo'].includes(env.PRESENTATION_MODE)) out.push(`PRESENTATION_MODE=${env.PRESENTATION_MODE} is not supported (qa or demo): internal QA wording is used`);
   if (env.EMAIL_MODE && !['mock', 'disabled', 'resend'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock or resend)`);
   if (env.EMAIL_MODE === 'resend') out.push(...liveEmailProblems(env).map((p) => `email: ${p}`));
   return out;

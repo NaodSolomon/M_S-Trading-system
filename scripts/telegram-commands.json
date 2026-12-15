@@ -1,0 +1,12 @@
+{
+  "_about": "Telegram command menus (MC-TELEGRAM-FINAL-001 TG-WO-012). Edit here, then run node scripts/telegram-commands.mjs (dry run). Menu visibility is not authorization: every command is authorized by the Worker. Amharic descriptions are registered only when every one is marked approved by the founder. Admin descriptions stay English.",
+  "customer": [
+    { "command": "start", "en": "Start or continue your enrollment", "am": "ምዝገባዎን ይጀምሩ ወይም ይቀጥሉ", "am_approved": false },
+    { "command": "status", "en": "Check your enrollment and payment status", "am": "የምዝገባና የክፍያ ሁኔታዎን ያረጋግጡ", "am_approved": false },
+    { "command": "help", "en": "Access the main menu and assistance", "am": "ዋና ማውጫና እገዛ", "am_approved": false }
+  ],
+  "admin": [
+    { "command": "dashboard", "en": "Access the administration dashboard" },
+    { "command": "health", "en": "Check system health and configuration" }
+  ]
+}

@@ -67,6 +67,7 @@ export const commands: Record<string, Command> = {
     return [
       'Database: OK',
       `Telegram mode: ${env.TELEGRAM_MODE ?? 'disabled'}; last update received ${when(await max('SELECT max(received_at) v FROM telegram_updates'))}`,
+      `Presentation: ${cfg.presentation}${cfg.liveTest ? (cfg.presentation === 'demo' ? ' (demonstration disclosure at /start)' : ' (test notice at /start)') : ''}`,
       `Payment flow: ${cfg.paymentFlow ? 'ON' : 'OFF'}; synthetic events ${cfg.allowSynthetic ? 'ALLOWED (test only)' : 'refused'}`,
       `Outbox: pending ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}, failed ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}, ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
       `Devices: active ${await one(`SELECT count(*) n FROM devices WHERE status = 'active'`)}, no contact for 30+ min ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(staleBefore).first<{ n: number }>())?.n ?? 0}`,

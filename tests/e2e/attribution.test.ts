@@ -124,9 +124,12 @@ describe('Flow B questionnaire', () => {
   });
 
   it('customer commands /masterclass /payment /access exist and never invent course facts', async () => {
-    // 007C WO-218: only the founder's About text (docs/content/masterclass-about.txt), never a configured or invented one.
+    // 007C WO-218: only the founder's About text (docs/content/masterclass/about.*.txt), never a configured or invented one.
     ({ env, db } = makeEnv({ COURSE_DESCRIPTION: 'Retired variable (SYNTHETIC).' }));
     await command(env, U, '/masterclass');
+    // MC-TELEGRAM-FINAL-001: no saved language yet, so the language comes first, then the About text in it.
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['አማርኛ', 'English']);
+    await tap(env, U, 'English');
     expect(lastReply(U)).toMatch(/^<b>✨2027 The Elite Circle Masterclass<\/b>\n\n⭐️ HELLO EVERYONE !/);
     expect(lastReply(U)).not.toContain('Retired variable');
     await command(env, U, '/payment');
