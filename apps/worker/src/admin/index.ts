@@ -1,13 +1,15 @@
 // Admin controls as bot commands. Authorization is checked once at dispatch for every command (default deny).
 import { csvCell, formatAddis, maskId } from '@mc/domain';
-import { audit, auditStmt, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
+import { audit, auditStmt, clock, config, getCampaign, liveEmailProblems, missingConfig, outboxStmt, randomCode, setSetting, sha256Hex, type Env } from '../core.ts';
 import { correctAttribution } from '../attribution/index.ts';
 import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
 import type { VideoObject } from '../telegram/webhook.ts';
 import { describeMatch, matchClaim } from '../payments/sms-match.ts';
-import { acceptCandidate } from '../merchant/candidates.ts';
+import { acceptCandidate, recognizeCandidates } from '../merchant/candidates.ts';
+import { associateCommand } from '../merchant/association.ts';
+import { diagnose, policyLine, verificationPolicy } from './diagnostics.ts';
 import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -92,6 +94,7 @@ export const commands: Record<string, Command> = {
       'Reports: /stats  /health  /dashboard  /affiliate_links  /report  /resend_report <reportId> <reason>  /export',
       'Devices: /devices  /paircode  /revoke_device <id>',
       'Merchant SMS: /sms_candidates  /sms_reject <id> <reason>  (/sms_accept: emergency override only)',
+      'Merchant phone setup (one time): /associate   Why is a payment not verified: /diagnose',
       'Other: /retry <outboxId>  /videoid (reply to a video)  /video',
     ].join('\n');
   },
@@ -104,7 +107,6 @@ export const commands: Record<string, Command> = {
     const recent = new Date(clock.now() - 30 * 60_000).toISOString();
     const lastUpdate = await max('SELECT max(received_at) v FROM telegram_updates');
     const lastCredit = await max('SELECT max(received_at) v FROM incoming_credits');
-    const runtimeAuto = (await getSetting(db, 'auto_match')) !== 'off';
     const mode = env.TELEGRAM_MODE ?? 'disabled';
     // Connected only on evidence: an update was actually received. Configuration alone never says "connected".
     const telegramStatus = mode === 'live' ? (lastUpdate ? 'Connected' : 'Not yet verified') : mode === 'mock' ? 'Simulated' : 'Disabled';
@@ -119,9 +121,11 @@ export const commands: Record<string, Command> = {
         `Last activity: ${lastUpdate ? addisLong(lastUpdate) : 'None'}`,
         '',
         `Payment collection: ${cfg.paymentFlow ? 'Enabled' : 'Disabled'}`,
-        // Automatic approval runs only with the provider flag, the runtime switch and the reference-redemption policy (or the emergency override's payer-bound path).
-        `Automatic CBE verification: ${cfg.autoMatchEnv.cbe && runtimeAuto && (cfg.referenceRedemption || cfg.manualApprovalOverride) ? 'Enabled' : 'Disabled'}`,
-        `Automatic Telebirr verification: ${cfg.autoMatchEnv.telebirr && runtimeAuto && (cfg.referenceRedemption || cfg.manualApprovalOverride) ? 'Enabled' : 'Disabled'}`,
+        // MC-CRITICAL-PAYMENT-AUDIT-013: the EFFECTIVE policy with its reason. "Disabled" names the switch that is off
+        // (the runtime /automatch switch is stored in the database and overrides the deployed flags); "NOT READY" names what
+        // still stops every approval (templates, phone, telebirr link, processor).
+        `Automatic CBE verification: ${policyLine(await verificationPolicy(env, 'cbe'))}`,
+        `Automatic Telebirr verification: ${policyLine(await verificationPolicy(env, 'telebirr'))}`,
         ...(cfg.manualApprovalOverride ? ['Manual approval: EMERGENCY OVERRIDE ON'] : []),
         `Connected devices: ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND last_seen_at >= ?`).bind(recent).first<{ n: number }>())?.n ?? 0}`,
         `Last payment received: ${lastCredit ? addisLong(lastCredit) : 'None'}`,
@@ -351,6 +355,13 @@ export const commands: Record<string, Command> = {
     ].join('\n');
   },
   sms_accept: (env, actor, [id, ...reason]) => acceptCandidate(env, actor, id, reason.join(' ')),
+  // MC-CRITICAL-PAYMENT-AUDIT-013: one-time merchant phone setup in one command; messages already captured are recorded at once.
+  async associate(env, actor, args) {
+    const reply = await associateCommand(env, actor, args);
+    await recognizeCandidates(env);
+    return reply;
+  },
+  diagnose: (env) => diagnose(env),
   async sms_reject(env, actor, [id, ...reason]) {
     if (!id || !reason.join(' ').trim()) return 'Usage: /sms_reject <candidateId> <reason>.';
     const r = await env.DB.prepare(`UPDATE sms_candidates SET verification_status = 'rejected', body = NULL WHERE id = ? AND verification_status = 'pending'`).bind(id).run();
@@ -391,6 +402,6 @@ export const commands: Record<string, Command> = {
     if (v !== 'on' && v !== 'off') return 'Usage: /automatch on|off';
     await setSetting(env.DB, 'auto_match', v);
     await audit(env.DB, actor, 'auto_match_set', null, { value: v });
-    return `Runtime auto-match ${v}. (Per-provider env flags still apply.)`;
+    return `Runtime auto-match ${v}. This switch is stored in the database: it survives deployments and overrides the deployed flags until changed here. /health shows the effective state.`;
   },
 };

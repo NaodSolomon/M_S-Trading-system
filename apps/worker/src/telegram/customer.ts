@@ -371,8 +371,11 @@ function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: strin
   const reasons = claim.status === 'review' || claim.status === 'rejected' ? (claim.review_reason ?? '').split(',') : [];
   if (claim.status === 'rejected' && reasons.includes('verification_timeout')) return view(ctx, msg(ctx, 'verification_timeout'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
   if (claim.status === 'rejected' && !reasons.includes('credit_allocated') && !reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
-  if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [supportRow(ctx)]);
-  if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[nav(L, 'support', 'support'), nav(L, 'status', 'status')]]);
+  // MC-CRITICAL-PAYMENT-AUDIT-013: an attempt the automatic verification ended is final for that attempt only: the customer
+  // must be able to submit again from here (these two views used to offer Support and Status only: a dead end).
+  const again = claim.status === 'rejected' ? [nav(L, 'receipt_again', 'receipt')] : [];
+  if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [[...again, ...supportRow(ctx)]]);
+  if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[...again, nav(L, 'support', 'support'), ...(again.length ? [] : [nav(L, 'status', 'status')])]]);
   return view(ctx, msg(ctx, claim.status === 'review' ? 'status_review' : 'status_awaiting_credit'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
 }
 

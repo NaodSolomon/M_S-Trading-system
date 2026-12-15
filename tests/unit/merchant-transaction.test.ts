@@ -123,9 +123,17 @@ describe('cross-validation of the official receipt against the merchant SMS', ()
     expect(validate({ ...receipt(), uncertain: true })).toMatchObject({ verification: 'incomplete', fields: { reference: null } });
     expect(validate({ ...receipt(), reference: 'AB1234567' }).reasons).toContain('reference_unsupported_format');
   });
-  it('a failed or reversed receipt is a conflict; a missing status is incomplete', () => {
-    expect(validate(receipt({ status: 'Failed' })).reasons).toContain('receipt_status_failed');
-    expect(validate(receipt({ status: null })).reasons).toContain('receipt_status_missing');
+  it('a failed or reversed receipt is a conflict; a receipt that prints no status is noted, and still needs the SMS to agree on everything else (D-104)', () => {
+    expect(validate(receipt({ status: 'Failed' }))).toMatchObject({ verification: 'conflict', reasons: expect.arrayContaining(['receipt_status_failed']) });
+    expect(validate(receipt({ status: 'Reversed' })).verification).toBe('conflict');
+    // MC-CRITICAL-PAYMENT-AUDIT-013: no status line. The bank's "received" SMS establishes the credit; amount, receiving
+    // account and the FT reference must still corroborate, otherwise nothing is recorded.
+    const noStatus = validate(receipt({ status: null }));
+    expect(noStatus.verification).toBe('corroborated');
+    expect(noStatus.reasons).toEqual(['receipt_status_not_printed']);
+    expect(validate(receipt({ status: null, amount: '3,200.00', total: '3,205.75' })).verification).toBe('conflict'); // amount differs from the SMS
+    expect(validate(receipt({ status: null, receiverAccount: '1****9999' })).verification).not.toBe('corroborated'); // not the merchant account
+    expect(validate(receipt({ status: null, reference: null })).verification).toBe('incomplete'); // no FT reference
   });
   it('a missing payer name or timestamp is noted but does not block', () => {
     const v = validate(receipt({ payer: null, date: null }));

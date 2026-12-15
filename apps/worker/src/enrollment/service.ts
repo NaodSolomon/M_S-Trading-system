@@ -69,7 +69,11 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
   if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
   // MC-FINAL-OCR-011B: fail closed. With automatic verification off (or shut down) no claim is taken, so nobody waits in a queue nobody works.
-  if (!(await verificationAvailable(env, provider))) return { error: 'verification_unavailable' };
+  if (!(await verificationAvailable(env, provider))) {
+    // MC-CRITICAL-PAYMENT-AUDIT-013: this refusal used to leave no trace (the processor saw HTTP 200, the customer a generic message).
+    await auditStmt(db, actor, 'claim_refused', e.id, { reason: 'verification_unavailable', provider }).run();
+    return { error: 'verification_unavailable' };
+  }
   const ref = normalizeReference(rawReference);
   if (!ref || isUnresolvedReference(ref)) return { error: 'invalid_reference' };
   const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();

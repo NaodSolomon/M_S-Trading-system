@@ -1,0 +1,454 @@
+// MC-CRITICAL-PAYMENT-AUDIT-013 (WO-14/15). DEPLOYMENT-PARITY end-to-end tests. The environment below is the staging Worker's
+// own configuration (apps/worker/wrangler.staging.jsonc, values as of the audit): no synthetic events, no synthetic templates,
+// the emergency override off. Nothing here inserts a credit, a claim, an association or any other final-state row: merchant
+// evidence enters only through the phone's signed /device/events route as genuine-FORMAT SMS text, official CBE receipts
+// only through the processor's enrichment worker (retrieval mocked), customer receipts only through the bot, the Worker's
+// job queue and the processor's own poller and Mistral-first router (provider mocked), setup only through admin commands.
+// FICTIONAL evidence, in-memory database, mock Telegram, synthetic device key. Nothing live, nothing billed.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../../apps/worker/src/index.ts';
+import { clock, type Env } from '../../apps/worker/src/core.ts';
+import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
+import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
+import { createPoller } from '../../services/receipt-processor/poller.mjs';
+// @ts-expect-error untyped .mjs
+import { createRoutedReader } from '../../services/receipt-processor/routed.mjs';
+// @ts-expect-error untyped .mjs
+import { createMistralOcr } from '../../services/receipt-processor/mistral.mjs';
+import { createEnrichmentWorker, type Reader, type Retrieved } from '../../services/receipt-processor/cbe-receipt.mjs';
+import { ADMIN, call, command, inviteLinkFor, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
+import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
+import { cbeSms, receiptHtml, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
+import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
+
+const TOKEN = 'synthetic-receipt-processor-token-0123456789';
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0, 0, 0, 6, 0]);
+/** The staging Worker's configuration, as deployed for the incident (TELEGRAM_MODE is mock here; everything else is the same). */
+const STAGING: Partial<Env> = {
+  ENVIRONMENT: 'test',
+  DEMO_RESET_ON_START: 'false',
+  ALLOW_SYNTHETIC_EVENTS: 'false',
+  PAYMENT_FLOW_ENABLED: 'true',
+  AUTO_MATCH_CBE_ENABLED: 'true',
+  AUTO_MATCH_TELEBIRR_ENABLED: 'true',
+  REFERENCE_REDEMPTION: 'true',
+  MANUAL_APPROVAL_OVERRIDE: 'false',
+  ALLOWED_TEMPLATES: 'cbe-receipt-v1,backend-sms-v1',
+  RECEIVING_ACCOUNTS: 'cbe:2065,telebirr:8269',
+  MERCHANT_SMS_SENDERS: 'CBE:cbe,127:telebirr',
+  SMS_CANDIDATE_RETENTION_DAYS: '7',
+  RECEIPT_PROCESSOR_TOKEN: TOKEN,
+  INFLUENCER_2_NAME: 'Bertemios',
+};
+let env: Env;
+let db: ReturnType<typeof makeEnv>['db'];
+let phone: Device;
+const q = <T = Record<string, unknown>>(sql: string, ...a: (string | number)[]) => db.raw.prepare(sql).get(...a) as T;
+const n = (sql: string) => q<{ n: number }>(`SELECT count(*) n FROM ${sql}`).n;
+const money = () => ({ credits: n('incoming_credits'), alloc: n('allocations'), ent: n('entitlements'), comm: n('commission_earnings'), paid: n(`enrollments WHERE status = 'paid'`) });
+/** No administrator took part in the payment: no manual command was attempted and nothing was accepted or allocated by a person. */
+const noAdminStep = () => {
+  expect(n(`audit_log WHERE action = 'manual_approval_refused'`)).toBe(0);
+  expect(n(`audit_log WHERE action IN ('sms_candidate_accepted', 'payment_allocated') AND actor <> 'system'`)).toBe(0);
+  expect(n(`allocations WHERE method <> 'auto' OR actor <> 'system'`)).toBe(0);
+};
+async function boot(over: Partial<Env> = {}) {
+  ({ env, db } = makeEnv({ ...STAGING, ...over }));
+  phone = await pairDevice(env);
+}
+beforeEach(() => boot());
+
+// ---- the merchant phone (the Android app's requests, signed as the app signs them) -----------------------------------
+const heartbeat = () => signedPost(env, phone, '/device/heartbeat', { smsPermission: true, queueDepth: 0, appVersion: '0.4.0', lastSmsAt: null, stages: { received: 1, ignored: 0, unparsed: 1, parsed: 0 } });
+let seq = 0;
+/** A genuine-FORMAT, fictional telebirr "You have received" SMS, sent as the app sends a captured message. */
+const telebirrSms = (ref: string, amount = '3,000.00', device = phone) =>
+  sendEvents(env, device, [{ eventId: `sms-tb-${++seq}-${ref}`, type: 'sms_raw', sender: '127', parts: 2, occurredAt: new Date(clock.now() - 5_000).toISOString(),
+    body: `Dear QA Recipient\n\nYou have received ETB ${amount} from QA Sample Payer(2519****0001) 100209 on 11/12/2026 11:59:30. Your transaction number is ${ref}. Your current E-Money Account balance is ETB 15,416.30.\n\nThank you for using telebirr\n\nEthio telecom` }]);
+const cbeMerchantSms = (o: Parameters<typeof cbeSms>[0] = {}) =>
+  sendEvents(env, phone, [{ eventId: `sms-cbe-${++seq}`, type: 'sms_raw', sender: 'CBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: cbeSms({ amount: '3,000.00', ...o }) }]);
+const labelsOf = (u: string) => lastButtons(u).map(([l]) => l);
+const lastCandidate = () => q<{ id: string; verification_status: string; parse_status: string }>(`SELECT id, verification_status, parse_status FROM sms_candidates ORDER BY rowid DESC LIMIT 1`);
+
+// ---- the receipt processor (its own modules against the in-process Worker) -------------------------------------------
+const api = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { ...AUTH, ...(init.headers as Record<string, string>) } }, env) as Promise<Response>;
+const noReader: Reader = { read: async () => ({ ok: false, error: 'internal' }), close: async () => {} };
+/** The enrichment worker with the official receipt retrieval mocked (an HTML page in the assumed layout). */
+const readOfficialReceipt = (o: ReceiptOpts = {}) => createEnrichmentWorker({ api, reader: noReader, retrieve: vi.fn(async (): Promise<Retrieved> => ({ ok: true, kind: 'html', body: Buffer.from(receiptHtml({ amount: '3,000.00', total: '3,005.75', ...o })) })) }).runOnce();
+/** The customer-receipt poller with Mistral-first routing and a mocked provider reply. */
+function readCustomerReceipts(ann: Ann, md: string) {
+  const now = () => clock.now();
+  const managed = createMistralOcr({ apiKey: 'test-mistral-key-NOT-REAL-0123456789', now, sleep: async () => {}, fetchImpl: vi.fn(async () => new Response(JSON.stringify({ model: 'mistral-ocr-4-1', pages: [{ index: 0, markdown: md }], usage_info: { pages_processed: 1 }, document_annotation: JSON.stringify(ann) }), { status: 200 })) });
+  const reader = createRoutedReader({ local: { read: vi.fn(async () => ({ ok: false, error: 'unreadable' })), close: async () => {} }, managed, now });
+  return createPoller({ api, reader, now, sleep: async () => {}, once: true }).run();
+}
+const poll = () => call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH);
+
+// ---- the customer (the bot) ------------------------------------------------------------------------------------------
+async function register(u: string, how: 'kmoney' | 'direct' = 'kmoney') {
+  await startIn(env, u, 'en', how === 'kmoney' ? 'ref_CREATOR' : undefined);
+  await tap(env, u, 'Register Now');
+  if (how === 'direct') await tap(env, u, 'M_S Trading');
+  await tap(env, u, 'Complete Registration');
+}
+async function sendReceipt(u: string, provider: 'CBE' | 'telebirr') {
+  await poll(); // the processor is up
+  await tap(env, u, lastReply(u) === t('en', 'verification_timeout') || lastReply(u) === t('en', 'claim_rejected') ? BUTTONS.receipt_again.en : BUTTONS.receipt.en);
+  await tap(env, u, provider);
+  const id = `f-${++seq}`;
+  mockTelegram.files.set(id, new Uint8Array(PNG));
+  await webhook(env, { message: { photo: [{ file_id: id, file_unique_id: id, file_size: PNG.length, width: 900, height: 700 }], chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
+}
+async function typeReference(u: string, provider: 'CBE' | 'telebirr', ref: string) {
+  // From wherever the conversation is: the first submission, or again after an attempt was ended.
+  const labels = lastButtons(u).map(([l]) => l);
+  await tap(env, u, [BUTTONS.receipt.en, BUTTONS.receipt_again.en, 'Try Again'].find((l) => labels.includes(l)) ?? BUTTONS.receipt.en);
+  await tap(env, u, provider);
+  await command(env, u, ref);
+}
+const tb = (ref: string, over: Ann = {}) => [tbAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}`, ...over }), TB_MD.replace('QAS7K2M9PL', ref)] as const;
+/** One-time setup for telebirr: the first payment SMS is the evidence the administrator checks on the statement. */
+async function linkPhone() {
+  await telebirrSms('QASETUP001', '10.00');
+  await command(env, ADMIN, `/associate ${lastCandidate().id} telebirr merchant app, 11 Dec, 10 birr test payment`);
+  expect(lastReply(ADMIN)).toMatch(/^Linked: phone/);
+}
+
+describe('Test A: CBE, from the merchant SMS to the invitation', () => {
+  it('SMS -> phone sync -> merchant transaction -> official receipt -> credit -> customer screenshot via Mistral -> claim -> automatic allocation -> invitation; no administrator', async () => {
+    const hb = (await heartbeat()).json as { ok: boolean; config: { senders: string[] } };
+    expect([hb.ok, [...hb.config.senders].sort()]).toEqual([true, ['127', 'CBE']]); // what the app needs before it captures anything
+    const u = '7990100001';
+    await register(u);
+    expect((await cbeMerchantSms()).json.acks![0]).toMatchObject({ status: 'accepted' });
+    expect(lastCandidate()).toMatchObject({ verification_status: 'pending' });
+    expect(q(`SELECT enrichment_status FROM merchant_transactions`)).toEqual({ enrichment_status: 'pending' });
+    expect(money().credits).toBe(0); // a CBE SMS alone carries no reference: no credit yet
+    expect((await api('/receipts/jobs/lease', { method: 'POST' })).headers.get('x-enrichment-due')).toBe('1'); // the processor is told at once
+    expect(await readOfficialReceipt()).toBe('done');
+    expect(q(`SELECT enrichment_status, verification_status FROM merchant_transactions`)).toEqual({ enrichment_status: 'enriched', verification_status: 'corroborated' });
+    expect(q(`SELECT provider, amount_minor, account_ref, template_id, status, source FROM incoming_credits`)).toEqual({ provider: 'cbe', amount_minor: 300000, account_ref: '2065', template_id: 'cbe-receipt-v1', status: 'available', source: 'device' });
+    await sendReceipt(u, 'CBE');
+    expect(await readCustomerReceipts(cbeAnn(), CBE_MD)).toBe(0);
+    expect(q(`SELECT status, decided_by, entry_method FROM payment_claims`)).toEqual({ status: 'approved', decided_by: 'system', entry_method: 'receipt' });
+    expect(money()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 1, paid: 1 });
+    expect(q(`SELECT gross_minor, commission_minor, company_share_minor FROM commission_earnings`)).toEqual({ gross_minor: 300000, commission_minor: 50000, company_share_minor: 250000 });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toMatch(/^https:\/\/t\.me\/\+mock/);
+    noAdminStep();
+  });
+  it('the customer first, the merchant SMS and its receipt afterwards (inside the 60 seconds)', async () => {
+    const u = '7990100002';
+    await register(u);
+    await sendReceipt(u, 'CBE');
+    await readCustomerReceipts(cbeAnn(), CBE_MD);
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
+    clock.now = () => T0 + 20_000;
+    await cbeMerchantSms();
+    await readOfficialReceipt();
+    expect(q(`SELECT status, decided_by FROM payment_claims`)).toEqual({ status: 'approved', decided_by: 'system' });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    noAdminStep();
+  });
+  it('an official receipt that prints no status line still yields the credit when it agrees with the SMS; a printed "Failed" never does', async () => {
+    await cbeMerchantSms();
+    await readOfficialReceipt({ status: null });
+    expect(q(`SELECT verification_status, review_reason FROM merchant_transactions`)).toEqual({ verification_status: 'corroborated', review_reason: 'receipt_status_not_printed' });
+    expect(money().credits).toBe(1);
+    await boot();
+    await cbeMerchantSms();
+    await readOfficialReceipt({ status: 'Failed' });
+    expect(money().credits).toBe(0);
+  });
+  it('wrong receiving account, or a principal that differs between SMS and receipt: no credit, so the claim ends at the deadline', async () => {
+    const u = '7990100003';
+    await register(u);
+    await cbeMerchantSms({ receiver: '9999' });
+    await readOfficialReceipt({ receiverAccount: '1****9999' });
+    expect(q<{ review_reason: string }>(`SELECT review_reason FROM merchant_transactions`).review_reason).toContain('not_merchant_account');
+    await cbeMerchantSms({ token: 'v2-SYNTHETICTOKEN0002' });
+    await readOfficialReceipt({ amount: '3,300.00', total: '3,305.75', reference: 'FT26SYN0002B' });
+    expect(money().credits).toBe(0);
+    await typeReference(u, 'CBE', 'FT26SYN0001A');
+    clock.now = () => T0 + 61_000;
+    await poll();
+    expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    await processOutbox(env);
+    expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+});
+
+describe('Test B: telebirr, from the merchant SMS to the invitation', () => {
+  it('one-time /associate, then SMS -> credit by itself -> customer screenshot via Mistral -> automatic allocation -> invitation; no administrator per payment', async () => {
+    await linkPhone();
+    expect(q(`SELECT provider, account_suffix, status FROM merchant_account_associations`)).toEqual({ provider: 'telebirr', account_suffix: '8269', status: 'active' });
+    const setupAudit = n(`audit_log WHERE actor LIKE 'admin:%'`);
+    for (const [u, ref] of [['7990200001', 'QAPAY00001'], ['7990200002', 'QAPAY00002']] as const) {
+      await register(u);
+      expect((await telebirrSms(ref)).json.acks![0]).toMatchObject({ status: 'accepted' });
+      expect(q(`SELECT amount_minor, account_ref, template_id, status FROM incoming_credits WHERE reference_norm = ?`, ref)).toEqual({ amount_minor: 300000, account_ref: null, template_id: 'backend-sms-v1', status: 'available' }); // the principal, never the 15,416.30 balance
+      await sendReceipt(u, 'telebirr');
+      expect(await readCustomerReceipts(...tb(ref))).toBe(0);
+      expect(q(`SELECT status, decided_by FROM payment_claims WHERE reference_norm = ?`, ref)).toEqual({ status: 'approved', decided_by: 'system' });
+      await processOutbox(env);
+      expect(inviteLinkFor(u)).toBeTruthy();
+    }
+    expect(money()).toMatchObject({ alloc: 2, ent: 2, comm: 2, paid: 2 });
+    expect(n(`audit_log WHERE actor LIKE 'admin:%'`)).toBe(setupAudit); // nothing by an administrator after the one-time setup
+    noAdminStep();
+  });
+  it('the customer first, the merchant SMS afterwards; and a correct manually typed reference', async () => {
+    await linkPhone();
+    const [a, b] = ['7990200003', '7990200004'];
+    await register(a);
+    await sendReceipt(a, 'telebirr');
+    await readCustomerReceipts(...tb('QAPAY00003'));
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
+    clock.now = () => T0 + 15_000;
+    await telebirrSms('QAPAY00003');
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'approved' });
+    await register(b);
+    await telebirrSms('QAPAY00004');
+    await typeReference(b, 'telebirr', ' qapay 00004 '); // case and spaces as a customer might type it
+    expect(q(`SELECT status, entry_method FROM payment_claims WHERE reference_norm = 'QAPAY00004'`)).toEqual({ status: 'approved', entry_method: 'manual' });
+    await processOutbox(env);
+    expect(inviteLinkFor(a)).toBeTruthy();
+    expect(inviteLinkFor(b)).toBeTruthy();
+    noAdminStep();
+  });
+  it('WITHOUT the one-time link the SMS is stored but never becomes a credit, /health and /diagnose say so, and the claim ends at the deadline', async () => {
+    const u = '7990200005';
+    await register(u);
+    await telebirrSms('QAPAY00005');
+    expect(lastCandidate()).toMatchObject({ verification_status: 'pending', parse_status: 'extracted' });
+    expect(money().credits).toBe(0);
+    await poll();
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Enabled, NOT READY (the merchant phone is not linked to the telebirr account: /associate)');
+    await typeReference(u, 'telebirr', 'QAPAY00005');
+    clock.now = () => T0 + 61_000;
+    await poll();
+    expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    // The one-time link later records the waiting message; the customer's retry is then approved at once.
+    await command(env, ADMIN, `/associate ${lastCandidate().id} telebirr merchant app checked 11 Dec`);
+    expect(money().credits).toBe(1);
+    await processOutbox(env);
+    await typeReference(u, 'telebirr', 'QAPAY00005');
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+  });
+  it('/associate needs a real captured message of an active phone and a note; a revoked phone or link stops recognition at once', async () => {
+    await command(env, ADMIN, '/associate sc_doesnotexist statement checked today');
+    expect(lastReply(ADMIN)).toContain('No such captured message');
+    await telebirrSms('QASETUP002', '10.00');
+    await command(env, ADMIN, `/associate ${lastCandidate().id} ok`);
+    expect(lastReply(ADMIN)).toMatch(/^Usage/);
+    expect(n('merchant_account_associations')).toBe(0);
+    await command(env, '7990200099', `/associate ${lastCandidate().id} i am not an administrator`);
+    expect(n('merchant_account_associations')).toBe(0);
+    await command(env, ADMIN, `/associate ${lastCandidate().id} telebirr merchant app checked`);
+    await telebirrSms('QAPAY00006');
+    expect(money().credits).toBe(2);
+    await command(env, ADMIN, `/revoke_device ${phone.id}`);
+    expect((await telebirrSms('QAPAY00007')).status).toBe(401); // the revoked phone is refused
+    const u = '7990200006';
+    await register(u);
+    await typeReference(u, 'telebirr', 'QAPAY00006'); // its earlier credit is no longer approvable either
+    expect(q<{ review_reason: string }>(`SELECT review_reason FROM payment_claims`).review_reason).toContain('wrong_or_unknown_account');
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+});
+
+describe('required decisions with evidence that came through the real ingestion path', () => {
+  beforeEach(() => linkPhone());
+  it('no evidence, a wrong reference, a wrong merchant principal: rejected; the enrollment survives and a correct retry is approved', async () => {
+    const u = '7990300001';
+    await register(u);
+    await telebirrSms('QAPAY10001', '2,900.00'); // the merchant received 2,900, not 3,000
+    await typeReference(u, 'telebirr', 'QAPAY10001');
+    expect(q<{ review_reason: string }>(`SELECT review_reason FROM payment_claims ORDER BY rowid DESC LIMIT 1`).review_reason).toContain('amount_mismatch');
+    expect(lastReply(u)).toBe(t('en', 'amount_discrepancy'));
+    await typeReference(u, 'telebirr', 'QANOTPAID1'); // never paid: no evidence
+    clock.now = () => T0 + 61_000;
+    await poll();
+    await processOutbox(env);
+    expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
+    expect(q(`SELECT status FROM enrollments`)).toEqual({ status: 'pending_payment' });
+    clock.now = () => T0 + 70_000;
+    await telebirrSms('QAPAY10002');
+    await typeReference(u, 'telebirr', 'QAPAY10002');
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+    noAdminStep();
+  });
+  it('receipt total exactly 100 ETB above the price: approved; above that: rejected; fees never become revenue or commission', async () => {
+    const [a, b] = ['7990300002', '7990300003'];
+    await register(a);
+    await register(b);
+    await telebirrSms('QAPAY20001');
+    await telebirrSms('QAPAY20002');
+    await sendReceipt(a, 'telebirr');
+    await readCustomerReceipts(tb('QAPAY20001', { total_debit: '3,100.00 Birr' })[0], TB_MD.replace('QAS7K2M9PL', 'QAPAY20001').replace('3,001.20', '3,100.00'));
+    await sendReceipt(b, 'telebirr');
+    await readCustomerReceipts(tb('QAPAY20002', { total_debit: '3,100.01 Birr' })[0], TB_MD.replace('QAS7K2M9PL', 'QAPAY20002').replace('3,001.20', '3,100.01'));
+    expect(q(`SELECT status FROM payment_claims WHERE reference_norm = 'QAPAY20001'`)).toEqual({ status: 'approved' });
+    expect(q(`SELECT status, review_reason FROM payment_claims WHERE reference_norm = 'QAPAY20002'`)).toEqual({ status: 'rejected', review_reason: 'receipt_total_out_of_tolerance' });
+    expect(q(`SELECT gross_minor, commission_minor FROM commission_earnings`)).toEqual({ gross_minor: 300000, commission_minor: 50000 });
+  });
+  it('M_S Trading (3,150 ETB): a 3,000 ETB merchant payment is not enough; the exact price is approved without commission', async () => {
+    const u = '7990300004';
+    await register(u, 'direct');
+    expect(q(`SELECT price_minor FROM enrollments`)).toEqual({ price_minor: 315000 });
+    await telebirrSms('QAPAY30001');
+    await typeReference(u, 'telebirr', 'QAPAY30001');
+    expect(money()).toMatchObject({ alloc: 0 });
+    await telebirrSms('QAPAY30002', '3,150.00');
+    await typeReference(u, 'telebirr', 'QAPAY30002');
+    expect(money()).toMatchObject({ alloc: 1, comm: 0, paid: 1 });
+  });
+  it('a used reference, the same SMS twice, the same receipt twice and two customers at once never pay twice', async () => {
+    const [a, b, c, d] = ['7990300005', '7990300006', '7990300007', '7990300008'];
+    for (const u of [a, b, c, d]) await register(u);
+    await telebirrSms('QAPAY40001');
+    await telebirrSms('QAPAY40001'); // delivered twice (second event id)
+    expect(n(`incoming_credits WHERE reference_norm = 'QAPAY40001'`)).toBe(1);
+    await typeReference(a, 'telebirr', 'QAPAY40001');
+    await typeReference(b, 'telebirr', 'QAPAY40001'); // already allocated
+    expect(lastReply(b)).toBe(t('en', 'payment_used'));
+    expect(labelsOf(b)).toContain(BUTTONS.receipt_again.en); // not a dead end: the customer can submit another payment
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+    await telebirrSms('QAPAY40002');
+    await Promise.all([typeReference(c, 'telebirr', 'QAPAY40002'), typeReference(d, 'telebirr', 'QAPAY40002')]);
+    expect(n('allocations')).toBeLessThanOrEqual(2);
+    expect(n(`allocations a JOIN incoming_credits k ON k.id = a.credit_id WHERE k.reference_norm = 'QAPAY40002'`)).toBeLessThanOrEqual(1);
+    expect(n(`incoming_credits WHERE status = 'allocated'`)).toBe(n('allocations'));
+  });
+  it('a late processor result creates nothing; the invitation survives a Telegram failure without a second allocation', async () => {
+    const [a, b] = ['7990300009', '7990300010'];
+    await register(a);
+    await telebirrSms('QAPAY50001');
+    await sendReceipt(a, 'telebirr');
+    clock.now = () => T0 + 61_000; // the processor only gets to it after the deadline
+    await readCustomerReceipts(...tb('QAPAY50001'));
+    expect(n('payment_claims')).toBe(0);
+    await processOutbox(env);
+    expect(lastReply(a)).toBe(t('en', 'verification_timeout'));
+    await register(b);
+    await telebirrSms('QAPAY50002');
+    mockTelegram.fail = (m) => (m === 'createChatInviteLink' ? new Error('telegram unreachable') : undefined);
+    await typeReference(b, 'telebirr', 'QAPAY50002');
+    await processOutbox(env);
+    expect(inviteLinkFor(b)).toBeUndefined();
+    mockTelegram.fail = null;
+    clock.now = () => T0 + 30 * 60_000;
+    await runScheduled(env, '* * * * *');
+    await processOutbox(env);
+    expect(inviteLinkFor(b)).toBeTruthy();
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
+  });
+});
+
+describe('the configuration states behind the incident', () => {
+  it('ROOT CAUSE: /automatch off is stored in the database and overrides the deployed flags; /health now says so; the refused claim is audited', async () => {
+    await linkPhone();
+    await command(env, ADMIN, '/automatch off'); // as an old acceptance step told the owner to do
+    await boot2SameDatabase(); // a new deployment with every flag "true"
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Automatic CBE verification: Disabled (switched off at runtime: send /automatch on)');
+    expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Disabled (switched off at runtime: send /automatch on)');
+    const u = '7990400001';
+    await register(u);
+    await telebirrSms('QAPAY60001');
+    await sendReceipt(u, 'telebirr');
+    expect(await readCustomerReceipts(...tb('QAPAY60001'))).toBe(0); // the processor posts its result: HTTP 200, "submit_reference"
+    expect(q(`SELECT status FROM receipt_jobs`)).toEqual({ status: 'done' });
+    expect(n('payment_claims')).toBe(0); // ...and no claim exists
+    expect(q(`SELECT action, detail FROM audit_log WHERE action = 'claim_refused'`)).toEqual({ action: 'claim_refused', detail: JSON.stringify({ reason: 'verification_unavailable', provider: 'telebirr' }) });
+    await processOutbox(env);
+    expect(lastReply(u)).toBe(t('en', 'claim_failed'));
+    await command(env, ADMIN, '/automatch on');
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Enabled\n');
+    await tap(env, u, 'Try Again');
+    await tap(env, u, 'telebirr');
+    await command(env, u, 'QAPAY60001');
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+  });
+  it('a deployed flag that is not "true", or the redemption policy off: Disabled with the name of the setting', async () => {
+    await boot({ AUTO_MATCH_CBE_ENABLED: 'false', REFERENCE_REDEMPTION: undefined });
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Automatic CBE verification: Disabled (AUTO_MATCH_CBE_ENABLED is not "true" in the deployed Worker; REFERENCE_REDEMPTION is not "true" in the deployed Worker)');
+    expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Disabled (REFERENCE_REDEMPTION is not "true" in the deployed Worker)');
+  });
+  it('an empty ALLOWED_TEMPLATES does not switch verification off: it makes every payment unapprovable, and /health says NOT READY', async () => {
+    await boot({ ALLOWED_TEMPLATES: '' });
+    await linkPhone();
+    await poll();
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Automatic CBE verification: Enabled, NOT READY (ALLOWED_TEMPLATES lacks cbe-receipt-v1)');
+    expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Enabled, NOT READY (ALLOWED_TEMPLATES lacks backend-sms-v1)');
+    const u = '7990400002';
+    await register(u);
+    await telebirrSms('QAPAY70001');
+    await typeReference(u, 'telebirr', 'QAPAY70001');
+    expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'unverified_template' });
+    expect(money()).toMatchObject({ credits: 2, alloc: 0, paid: 0 });
+  });
+  it('a phone that was offline for days keeps its pairing; "Connected devices" counts recent contact only (not pairing)', async () => {
+    clock.now = () => T0 + 3 * 86400_000;
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Connected devices: 0'); // paired and valid, just not seen in the last 30 minutes
+    expect((await heartbeat()).status).toBe(200); // Sync now: the same key still works
+    await command(env, ADMIN, '/health');
+    expect(lastReply(ADMIN)).toContain('Connected devices: 1');
+    expect(q(`SELECT status FROM devices`)).toEqual({ status: 'active' });
+  });
+  it('an SMS from a sender the owner did not authorize is refused by the server and never stored', async () => {
+    const r = await sendEvents(env, phone, [{ eventId: 'sms-unauth-0001', type: 'sms_raw', sender: 'TELEBIRR-PROMO', occurredAt: new Date(clock.now() - 1000).toISOString(), body: 'You have received ETB 3,000.00. Your transaction number is QAFAKE0001.' }]);
+    expect(r.json.acks![0]).toMatchObject({ status: 'rejected', reason: 'sender_not_authorized' });
+    expect(n('sms_candidates')).toBe(0);
+  });
+});
+
+describe('/diagnose shows where the pipeline stops, without payment content', () => {
+  it('names each stage with counts and reason codes; no SMS text, payer name, reference or account number', async () => {
+    const u = '7990500001';
+    await register(u);
+    await telebirrSms('QAPAY80001'); // captured, but the phone is not linked
+    await typeReference(u, 'telebirr', 'QAPAY80001');
+    clock.now = () => T0 + 61_000;
+    await poll();
+    await command(env, ADMIN, '/diagnose');
+    const out = lastReply(ADMIN);
+    expect(out).toContain('1 Policy: CBE Enabled');
+    expect(out).toContain('Telebirr Enabled, NOT READY (the merchant phone is not linked to the telebirr account: /associate)');
+    expect(out).toMatch(/2 Merchant phones:\n {2}d_\w+ active, last contact/);
+    expect(out).toContain('3 Merchant SMS received by the server: telebirr extracted pending 1');
+    expect(out).toContain('5 Merchant credits: none');
+    expect(out).toContain('8 Claims: rejected verification_timeout 1');
+    expect(out).toContain('claim_auto_rejected');
+    for (const secret of ['QA Sample Payer', 'QAPAY80001', '15,416.30', '2519', 'You have received']) expect(out).not.toContain(secret);
+  });
+});
+
+describe('small corrections found by the audit', () => {
+  it('a typed reference: spaces and case do not matter; punctuation is refused, never stripped (the existing no-collision rule is kept)', async () => {
+    const { normalizeReference } = await import('../../packages/domain/src/index.ts');
+    expect([normalizeReference(' qa pay 00004 '), normalizeReference('ft26syn0001a')]).toEqual(['QAPAY00004', 'FT26SYN0001A']);
+    expect([normalizeReference('QA-PAY-00004'), normalizeReference('AB12')]).toEqual([null, null]);
+  });
+  it('the processor wakes its CBE receipt loop when the job poll says a receipt is waiting, with no extra request', async () => {
+    let woke = 0;
+    const responses = [new Response(null, { status: 204, headers: { 'x-enrichment-due': '1' } }), new Response(null, { status: 204 })];
+    const p = createPoller({ api: async () => responses.shift() ?? new Response(null, { status: 204 }), reader: { read: async () => ({ ok: false, error: 'unreadable' }) }, sleep: async () => {}, once: true, onEnrichmentDue: () => void woke++ });
+    await p.run();
+    expect(woke).toBe(1);
+    expect((await api('/receipts/jobs/lease', { method: 'POST' })).headers.get('x-enrichment-due')).toBeNull(); // nothing waiting: no hint
+  });
+});
+
+/** A redeploy: new Worker environment (all flags from the staging file), same database. */
+async function boot2SameDatabase() {
+  env = { ...env, ...STAGING, DB: env.DB };
+}

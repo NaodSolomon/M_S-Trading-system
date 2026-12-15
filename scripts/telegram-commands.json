@@ -70,6 +70,14 @@
       "en": "Reject a captured merchant SMS"
     },
     {
+      "command": "associate",
+      "en": "Link the merchant phone to its account (one time)"
+    },
+    {
+      "command": "diagnose",
+      "en": "See where payment verification stops"
+    },
+    {
       "command": "link_credit",
       "en": "Emergency override only: link a credit to a claim"
     },

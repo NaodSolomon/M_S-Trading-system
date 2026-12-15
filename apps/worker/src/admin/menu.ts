@@ -30,6 +30,8 @@ export const ADMIN_ONLY_MENU: MenuCommand[] = [
   { command: 'sms_candidates', description: 'View captured merchant SMS' },
   { command: 'sms_accept', description: 'Emergency override only: record a reviewed SMS' },
   { command: 'sms_reject', description: 'Reject a captured merchant SMS' },
+  { command: 'associate', description: 'Link the merchant phone to its account (one time)' },
+  { command: 'diagnose', description: 'See where payment verification stops' },
   { command: 'link_credit', description: 'Emergency override only: link a credit to a claim' },
   { command: 'reject', description: 'Reject a payment claim' },
   { command: 'refund', description: 'Record an enrollment refund' },

@@ -252,7 +252,11 @@ export function crossValidate(sms: MerchantSms, smsReceivedAtIso: string, r: Cbe
   else if (r.uncertain) incomplete.push('reference_uncertain');
   else reference = fromReceipt('reference', r.reference);
 
-  if (!r.status) incomplete.push('receipt_status_missing');
+  // MC-CRITICAL-PAYMENT-AUDIT-013 (decision D-104): a receipt that prints NO status no longer blocks by itself. The status of
+  // the credit is established by the bank's own "received" SMS on the merchant phone; the receipt must still agree with it
+  // on the amount and the receiving account and carry one FT reference (every check above and below), or nothing is
+  // recorded. A status that IS printed and is not a success word remains a conflict.
+  if (!r.status) notes.push('receipt_status_not_printed');
   else if (!OK_STATUS.test(r.status)) conflict.push(`receipt_status_${r.status}`);
 
   // Timing: the transaction happened on the SMS reception day or the day before (late delivery across midnight).

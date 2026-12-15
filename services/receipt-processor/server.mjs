@@ -106,9 +106,9 @@ await new Promise((resolve) => {
 const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
 reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log }) : isolated;
 if (ENRICH) reader = serialReader(reader); // customer receipts and CBE receipts share one reader, one document at a time
-poller = createPoller({ api, reader, log, once: ONCE });
-let enriching = ENRICH && !ONCE;
 let wake = () => {};
+poller = createPoller({ api, reader, log, once: ONCE, onEnrichmentDue: () => wake() });
+let enriching = ENRICH && !ONCE;
 const stop = () => {
   enriching = false;
   wake();

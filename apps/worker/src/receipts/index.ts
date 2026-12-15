@@ -201,6 +201,9 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
       }
     }
     const now = nowIso();
+    // MC-CRITICAL-PAYMENT-AUDIT-013: an official CBE receipt waiting to be read is announced on this 2-second poll, so the
+    // processor reads it at once instead of on its own 30-second timer (too slow inside a customer's 60 seconds).
+    if (await db.prepare(`SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'pending' AND next_attempt_at <= ? LIMIT 1`).bind(now).first()) c.header('x-enrichment-due', '1');
     const job = await db
       .prepare(`SELECT id, kind, provider, created_at FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
       .bind(now, MAX_ATTEMPTS, new Date(clock.now() - ATTEMPT_DEADLINE_MS + MIN_LEASE_MS).toISOString())

@@ -142,7 +142,7 @@ Use fresh customer accounts and the smallest possible genuine transfer to the co
        (`wrangler d1 execute … "SELECT enrichment_status, verification_status, review_reason FROM merchant_transactions ORDER BY created_at DESC LIMIT 1"`).
 4. [ ] One credit is recorded (`template_id = cbe-receipt-v1`, account `2065`); the claim goes to review; a P1 alert.
 5. [ ] `/approve <claim> <reason>` allocates; Payment History on the phone shows the FT reference and receipt time.
-6. [ ] If the row is `incomplete` with `receipt_status_missing`, stop: the genuine receipt prints no status (decision D-1 in the report).
+6. [ ] A row whose `review_reason` contains `receipt_status_not_printed` means the genuine receipt prints no status line; since MC-CRITICAL-PAYMENT-AUDIT-013 that alone no longer blocks (D-104). Tell the developer either way: it settles an open assumption.
 7. [ ] Record the response format (HTML/PDF), redirects and any access restriction.
 
 ### Complete journey

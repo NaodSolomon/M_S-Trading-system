@@ -59,7 +59,7 @@ const short = (id) => String(id).slice(0, 6) + '...';
  * @param {(msg: string) => void} [o.log]
  * @param {boolean} [o.once]  exit when the queue is empty (or on a configuration error)
  */
-export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false }) {
+export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false, onEnrichmentDue = () => {} }) {
   const ac = new AbortController();
   const iso = () => new Date(now()).toISOString();
   const s = {
@@ -204,6 +204,8 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
   async function run() {
     while (!stopping()) {
       const { res, err } = await request('/receipts/jobs/lease', { method: 'POST' });
+      // The Worker says an official CBE receipt is waiting: wake the enrichment loop now (server.mjs), not on its timer.
+      if (!err && res.headers?.get?.('x-enrichment-due') === '1') onEnrichmentDue();
       if (!err && res.status === 200) {
         pollOk();
         let job;
