@@ -124,6 +124,33 @@ export function extractCbeReceiptText(text: string): CbeReceiptFacts {
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as CbeReceiptFacts;
 }
 
+const CBE_NAMED = /\bCBE\b|commercial\s*bank\s*of\s*ethiopia/i;
+const TELEBIRR_NAMED = /tele\s?birr|ethio\s?telecom/i;
+
+/**
+ * MC-FINAL-RELEASE-012 (WO-03). A CBE receipt prints its FT transaction reference next to other identifiers: a receipt
+ * number, sometimes an invoice id or an "additional reference", and a link with an opaque token. The shared extractor
+ * counts each labelled identifier as a reference and reports a conflict, so a genuine CBE receipt could never yield its
+ * reference. For a document that names CBE (and not telebirr) with exactly ONE FT reference in its text (links removed),
+ * that FT is the transaction reference and the other identifiers do not compete with it. Two different FT references stay
+ * a conflict; nothing else is touched; nothing is invented. Never applied to a telebirr document, whose invoice number IS
+ * the transaction reference (an injected "FT..." line there must stay a conflict).
+ */
+export function resolveCbeReference<T extends { reference?: string; conflict?: boolean; reasons?: string[]; provider?: string; candidates?: { value?: string; label?: string; outcome?: string }[] }>(r: T, text: string): T {
+  if (!r.conflict || !(r.reasons ?? []).includes('reference_conflict')) return r;
+  const clean = text.replace(URLS, ' ');
+  const fts = new Set(clean.match(FT_IN_TEXT) ?? []);
+  if (fts.size !== 1) return r;
+  const ft = [...fts][0]!;
+  const others = (r.candidates ?? []).filter((c) => c.outcome === 'accepted' && c.value !== ft);
+  if (others.some((c) => CBE_FT_REFERENCE.test(c.value ?? ''))) return r;
+  if (r.provider === 'telebirr' || TELEBIRR_NAMED.test(clean) || !(r.provider === 'cbe' || CBE_NAMED.test(clean))) return r;
+  const reasons = (r.reasons ?? []).filter((x) => x !== 'reference_conflict' && x !== 'no_reference');
+  const out = { ...r, reference: ft, reasons };
+  delete out.conflict;
+  return out;
+}
+
 // ---- Cross-validation of the two independent merchant-side sources ----------------------------------------------
 export type Verification = 'corroborated' | 'incomplete' | 'conflict' | 'ineligible';
 export type Provenance = 'sms' | 'receipt' | 'sms+receipt';

@@ -145,6 +145,13 @@ export const MESSAGES = {
     en: '⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support.',
     am: '⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
+  // MC-FINAL-RELEASE-012 (WO-08, decision D-109): founder-supplied wording, both languages, for an attempt that ran out of time.
+  verification_timeout: {
+    ids: 'D-109',
+    approved: true,
+    en: 'Payment verification is taking longer than expected. Please try again later.',
+    am: 'የክፍያ ማረጋገጫው ከተጠበቀው በላይ ጊዜ እየወሰደ ነው። እባክዎ ቆይተው እንደገና ይሞክሩ።',
+  },
   payment_used: {
     ids: 'EN-30',
     approved: true,

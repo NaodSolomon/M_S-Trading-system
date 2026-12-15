@@ -2,6 +2,7 @@ export const RETRY_INTERVAL_MS: number;
 export const IDLE_MS: number;
 export const MAX_RETRY_AFTER_MS: number;
 export const LEASE_MARGIN_MS: number;
+export const POST_RESERVE_MS: number;
 export const DISCONNECTED_AFTER: number;
 export function retryAfterMs(value: string | null | undefined, nowMs: number): number;
 export interface ProcessorHealth {
@@ -20,7 +21,7 @@ export interface ProcessorHealth {
 }
 export function createPoller(o: {
   api: (path: string, init?: RequestInit) => Promise<Response>;
-  reader: { read(bytes: Uint8Array): Promise<unknown> };
+  reader: { read(bytes: Uint8Array, opts: { deadline: number }): Promise<unknown> };
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   log?: (msg: string) => void;

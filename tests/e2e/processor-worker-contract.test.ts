@@ -61,7 +61,8 @@ describe('serialized result contract', () => {
     expect(schema(now('apps/worker/src/receipts/index.ts'))).toBe(schema(at('apps/worker/src/receipts/index.ts')));
     const routes = (src: string) => [...src.matchAll(/app\.(get|post)\('(\/receipts\/[^']+)'/g)].map((m) => `${m[1]} ${m[2]}`);
     expect(routes(now('apps/worker/src/receipts/index.ts'))).toEqual(routes(at('apps/worker/src/receipts/index.ts')));
-    expect(now('apps/worker/src/receipts/index.ts')).toContain("c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs: LEASE_MS, maxBytes:");
+    // MC-FINAL-RELEASE-012: same keys; leaseMs is now what is left of the job's 60-second deadline (at most the old 2 minutes).
+    expect(now('apps/worker/src/receipts/index.ts')).toContain('c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs, maxBytes:');
     const reasonsAt = /FALLBACK_REASONS = \[([\s\S]*?)\] as const/.exec(at('packages/domain/src/receipt.ts'))![1]!.match(/'[a-z_]+'/g)!.map((s) => s.slice(1, -1));
     expect([...FALLBACK_REASONS]).toEqual(reasonsAt);
     // 007F: source equality is not compiled identity: packages/domain (bundled into the Worker) changed in 007D. The

@@ -382,7 +382,7 @@ describe('Mistral-first routing (fake local reader, fake managed client)', () =>
   it('a complete native-text PDF goes to Mistral first; no local extraction runs on a complete managed result', async () => {
     const s = setup({ native: { ok: true, fields: full }, managedRes: { ok: true, fields: full, ms: 5 } });
     expect(await s.r.read(PDF)).toMatchObject({ ok: true, fields: full });
-    expect(s.managed.read).toHaveBeenCalledWith(expect.any(Uint8Array), 'pdf');
+    expect(s.managed.read).toHaveBeenCalledWith(expect.any(Uint8Array), 'pdf', expect.objectContaining({ deadline: expect.any(Number) }));
     expect(s.local.read).not.toHaveBeenCalled();
     expect(s.r.health().routes.managed).toBe(1);
   });

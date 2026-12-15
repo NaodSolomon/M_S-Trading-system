@@ -82,7 +82,8 @@ if (WORKER.protocol !== 'https:' && !(WORKER.protocol === 'http:' && loopback)) 
 
 const TOKEN = readToken();
 const headers = { authorization: `Bearer ${TOKEN}` };
-const api = (path, init = {}) => fetch(new URL(path, WORKER), { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(REQUEST_MS) });
+// A caller's own signal (the poller's lease-bounded download) is honoured as well as the request timeout.
+const api = (path, init = {}) => fetch(new URL(path, WORKER), { ...init, headers: { ...headers, ...init.headers }, signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(REQUEST_MS)]) : AbortSignal.timeout(REQUEST_MS) });
 
 let reader = null;
 let poller; // set below; the health port is bound first because it is the single-instance lock

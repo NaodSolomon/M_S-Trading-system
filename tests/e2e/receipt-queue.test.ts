@@ -57,7 +57,8 @@ async function drain(simMs: number) {
     const r = await lease();
     if (r.status === 204) {
       await processOutbox(env);
-      if (!pending()) break;
+      // A real processor keeps polling every 2 s; jobs with less than 8 s left are not leased but expire on a later poll.
+      if (!pending() && !Number(rows(`SELECT count(*) n FROM receipt_jobs WHERE status IN ('queued', 'processing')`)[0]!.n)) break;
       idlePolls++;
       sim += 2000;
       clock.now = () => sim;
@@ -90,14 +91,15 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         const byStatus = Object.fromEntries(rows(`SELECT status || coalesce(':' || error, '') s, count(*) n FROM receipt_jobs GROUP BY s`).map((r) => [r.s, r.n]));
         const done = Number(byStatus.done ?? 0);
         const timedOut = Number(byStatus['failed:timeout'] ?? 0);
-        // Job k is leased at (k-1)*simMs and its result lands at k*simMs: it is accepted only while k*simMs <= 60 s. The one job
-        // leased just inside the window whose result lands after it is refused (409) and failed; later jobs are never leased.
-        const keptUpTo = Math.min(n - 1, Math.floor(60_000 / simMs));
+        // Job k is leased at (k-1)*simMs, only while at least 8 s of its 60 s are left (MC-FINAL-RELEASE-012), and its result
+        // lands at k*simMs, accepted only by 60 s. A job leased in time whose result lands after its deadline is refused (409).
+        const leasedUpTo = Math.min(n - 1, Math.floor(52_000 / simMs) + 1);
+        const keptUpTo = Math.min(leasedUpTo, Math.floor(60_000 / simMs));
         const tenMinuteRuleWouldKeep = Math.min(n - 1, Math.floor(600_000 / simMs) + 1);
         // One job (customer #2) was cancelled while waiting.
         expect(byStatus.cancelled).toBe(1);
         expect(done).toBe(keptUpTo);
-        expect(late).toBe(n - 1 > keptUpTo ? 1 : 0);
+        expect(late).toBe(leasedUpTo - keptUpTo);
         expect(done + timedOut + 1).toBe(n);
         expect(leases).toBe(done + late); // each job leased at most once: no double reading
         // A repeated result for an already finished job is refused (no duplicate result, no second notice).
@@ -106,7 +108,7 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         const status = (u: string) => rows(`SELECT status FROM receipt_jobs WHERE telegram_user_id = '${u}'`)[0]!.status;
         for (const u of users) {
           if (status(u) === 'done') expect(lastReply(u)).toBe(t('en', 'claim_received'));
-          else if (status(u) === 'failed') expect(lastReply(u)).toBe(t('en', 'processing_unavailable'));
+          else if (status(u) === 'failed') expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
           else expect(lastReply(u)).toBe(t('en', 'cancelled'));
         }
         expect(rows(`SELECT count(*) n FROM payment_claims`)[0]!.n).toBe(done); // one claim per read job, none for the rest
@@ -121,7 +123,7 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
     await runScheduled(env, '*/5 * * * *');
     await processOutbox(env);
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status = 'failed' AND error = 'timeout'`)[0]!.n).toBe(19);
-    expect(lastReply(users[5]!)).toBe(t('en', 'processing_unavailable'));
+    expect(lastReply(users[5]!)).toBe(t('en', 'verification_timeout'));
   });
 
   it('a job waiting longer than 60 seconds is failed and never leased; one inside the window is leased', async () => {
@@ -144,7 +146,7 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
     expect((await post(id, l, ok)).status).toBe(409); // late result refused
     expect(rows(`SELECT status, error FROM receipt_jobs WHERE telegram_user_id = '${u}'`)).toEqual([{ status: 'failed', error: 'timeout' }]);
     await processOutbox(env);
-    expect(lastReply(u!)).toBe(t('en', 'processing_unavailable'));
+    expect(lastReply(u!)).toBe(t('en', 'verification_timeout'));
     expect(rows(`SELECT count(*) n FROM payment_claims`)[0]!.n).toBe(0); // the refused result created nothing
     expect((await lease()).status).toBe(204); // nothing is handed out again
   });

@@ -368,10 +368,10 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(lastReply(U)).toBe(t('en', 'receipt_received'));
     // ...and then nobody picks the job up for 4 minutes.
     clock.now = () => T0 + 4 * 60_000;
-    await runScheduled(env, '*/5 * * * *');
+    await runScheduled(env, '* * * * *');
     await processOutbox(env);
     expect(q('SELECT status, error FROM receipt_jobs')).toEqual({ status: 'failed', error: 'timeout' });
-    expect(lastReply(U)).toBe(t('en', 'processing_unavailable'));
+    expect(lastReply(U)).toBe(t('en', 'verification_timeout'));
   }, 30_000);
 
   it('duplicates: the same file while reading is refused, after reading it reuses the result; daily limit applies', async () => {
@@ -439,7 +439,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await runScheduled(env, '* * * * *');
     await processOutbox(env);
     expect(q(`SELECT status, lease_token FROM receipt_jobs WHERE file_unique_id = 'second'`)).toEqual({ status: 'failed', lease_token: null });
-    expect(lastReply(U)).toBe(t('en', 'processing_unavailable')); // the customer is released from "still reading"
+    expect(lastReply(U)).toBe(t('en', 'verification_timeout')); // the customer is released from "still reading"
   }, 30_000);
 
   it('a language change mid-flow keeps the step, the pending job and the claim; the notice comes in the new language', async () => {

@@ -10,7 +10,12 @@
 //     validated with a conflict                                         -> manual_review (no engine may override it)
 //   Mistral failed (outage, circuit open, budget, invalid reply, admin off)
 //     PDF with a text layer -> local_native_fallback; otherwise          -> local_ocr_fallback (MANAGED_OCR_FALLBACK=local)
-//   nothing usable / no time left inside the Worker lease               -> manual_review (the customer types the reference)
+//   nothing usable / no time left before the job's deadline             -> manual_review (the customer types the reference)
+//
+// MC-FINAL-RELEASE-012 (WO-06): one absolute deadline per job. The Worker's lease ends at the customer's 60-second deadline;
+// the poller passes `deadline` (lease end minus its margins); this router never spends more than TOTAL_BUDGET_MS and never
+// past that deadline. Mistral gets the time minus LOCAL_MIN_MS (room for a fallback), each request clamped (mistral.mjs);
+// a local read starts only with LOCAL_MIN_MS left and is stopped at the deadline (isolated.mjs). Nothing gets a fresh allowance.
 //
 // 007F (D-89): the route names where the FINAL fields came from, and manual_review means exactly what the Worker does
 // with them: no unflagged, unconflicted reference, so the customer types it. A result with a usable reference but no
@@ -23,10 +28,10 @@ import { LIMITS } from './limits.mjs';
 import { sniff } from './sniff.mjs';
 import { createHash } from 'node:crypto';
 
-// Worker lease 120 s, poller stops 5 s early; keep about 5 s for posting the result.
-export const TOTAL_BUDGET_MS = 110_000;
-/** A full local read: the isolated child's job limit plus its kill grace (isolated.mjs). */
-export const LOCAL_MAX_MS = LIMITS.jobMs + 5_000;
+/** The most one receipt may take here, whatever time the job has left (inside the 60-second customer deadline). */
+export const TOTAL_BUDGET_MS = 50_000;
+/** A local read (text layer or OCR) is started only with at least this much time left; it is cut off at the deadline. */
+export const LOCAL_MIN_MS = 10_000;
 
 const confusable = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1');
 /** Complete enough to need no other engine: an unflagged reference, an amount, a provider and a date. */
@@ -160,16 +165,16 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
     log(`receipt route: ${route}${source !== route ? ` (from ${source})` : ''}${r.ok ? '' : ` (${r.error})`}; worker: ${action}; ${ms} ms`);
     return r.ok ? { ok: true, fields: r.fields, timingsMs: { ...(r.timingsMs ?? {}), total: ms }, diagnostics } : { ok: false, error: r.error, diagnostics };
   };
-  /** Time left for a full local read inside the lease. */
-  const timeForLocal = (started) => now() - started + LOCAL_MAX_MS <= TOTAL_BUDGET_MS;
-  async function localRead(bytes, opts) {
+  /** Enough time left before this job's end for a local read worth starting. */
+  const timeForLocal = (end) => end - now() >= LOCAL_MIN_MS;
+  async function localRead(bytes, opts, end) {
     const t0 = now();
-    const r = await local.read(bytes, opts);
+    const r = await local.read(bytes, { ...opts, deadline: end });
     t.fallback.add(now() - t0);
     return r;
   }
-  async function managedRead(bytes, type) {
-    const key = keyOf(bytes);
+  async function managedRead(bytes, type, opts) {
+    const key = `${keyOf(bytes)}${opts.profile ? `|${opts.profile}` : ''}`;
     const hit = safe(() => cache.get(key), undefined);
     if (hit) return { ...hit, ok: true, cached: true };
     if (inflight.has(key)) {
@@ -178,7 +183,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
     }
     const p = (async () => {
       const t0 = now();
-      const m = await managed.read(bytes, type);
+      const m = await managed.read(bytes, type, opts);
       t.managed.add(now() - t0);
       if (m.ok) safe(() => cache.set(key, { fields: m.fields, notes: m.notes ?? [] })); // internal fields + check names only
       return m;
@@ -192,42 +197,45 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
   }
 
   /** Managed unavailable: the previous local behaviour (text layer, then OCR). */
-  async function localFallback(bytes, type, started, d, p = {}) {
+  async function localFallback(bytes, type, started, d, p, end) {
     if (fallback === 'none') return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
     d.fallback.attempted = true;
     if (type === 'pdf') {
-      if (!timeForLocal(started)) return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
+      if (!timeForLocal(end)) return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
       d.fallback.source = 'native';
-      const n = await localRead(bytes, { nativeOnly: true, ...p });
+      const n = await localRead(bytes, { nativeOnly: true, ...p }, end);
       if (n.ok) return done('local_native_fallback', n, started, d);
       if (n.error !== 'no_text_layer') return done('local_native_fallback', n, started, d); // encrypted, malformed, too many pages
     }
-    if (!timeForLocal(started)) {
+    if (!timeForLocal(end)) {
       counts.recoverySkippedNoTime++;
       d.fallback.skipped = 'no_time_in_lease';
       return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
     }
     log(`managed OCR unavailable (${d.managed.error}): local OCR`);
     d.fallback.source = 'ocr';
-    return done('local_ocr_fallback', await localRead(bytes, p), started, d);
+    return done('local_ocr_fallback', await localRead(bytes, p, end), started, d);
   }
 
   return {
     async read(input, opts = {}) {
       const started = now();
-      const p = opts.profile ? { profile: opts.profile } : {}; // local reads only; the managed schema is generic
+      const end = Math.min(started + TOTAL_BUDGET_MS, Number.isFinite(opts.deadline) ? opts.deadline : Infinity);
+      const p = opts.profile ? { profile: opts.profile } : {}; // 'cbe-receipt' for official CBE receipts: both engines apply it
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const type = bytes.length <= LIMITS.maxBytes ? sniff(bytes) : null;
-      if (!type) return local.read(bytes, p); // too large or unknown: never sent; the local reader returns the proper error
+      if (!type) return local.read(bytes, { ...p, deadline: end }); // too large or unknown: never sent; the local reader returns the proper error
       const d = { managed: { attempted: false, cached: false, responded: false, validated: false, error: null, fields: [], values: {} }, recovery: { attempted: false, source: null, filled: [], skipped: null }, fallback: { attempted: false, source: null, skipped: null } };
-      const m = await managedRead(bytes, type);
+      // Mistral keeps LOCAL_MIN_MS for a fallback unless there is none; a job with no time left at all is not read (the customer is told).
+      if (end - now() <= 0) return done('manual_review', { ok: false, error: 'timeout' }, started, d);
+      const m = await managedRead(bytes, type, { ...p, deadline: fallback === 'none' ? end : end - LOCAL_MIN_MS });
       d.managed.cached = !!m.cached;
       d.managed.attempted = (m.attempts ?? 0) > 0;
       d.managed.responded = !!(m.ok && !m.cached) || !!m.responded;
       if (!m.ok) {
         counts.managedFailed++;
         d.managed.error = m.error;
-        return localFallback(bytes, type, started, d, p);
+        return localFallback(bytes, type, started, d, p, end);
       }
       d.managed.validated = true;
       d.managed.fields = valueKeys(m.fields);
@@ -245,7 +253,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       }
       counts.managedIncomplete++;
       // Quality recovery: a PDF's text layer is exact and quick; OCR only for images and scanned PDFs, only if time allows.
-      if (fallback === 'none' || !timeForLocal(started)) {
+      if (fallback === 'none' || !timeForLocal(end)) {
         if (fallback !== 'none') counts.recoverySkippedNoTime++;
         d.recovery.skipped = fallback === 'none' ? 'fallback_none' : 'no_time_in_lease';
         return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
@@ -255,11 +263,11 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       let l = null;
       if (type === 'pdf') {
         d.recovery.source = 'native';
-        l = await localRead(bytes, { nativeOnly: true, ...p });
+        l = await localRead(bytes, { nativeOnly: true, ...p }, end);
       }
-      if ((!l || l.error === 'no_text_layer') && timeForLocal(started)) {
+      if ((!l || l.error === 'no_text_layer') && timeForLocal(end)) {
         d.recovery.source = 'ocr';
-        l = await localRead(bytes, p);
+        l = await localRead(bytes, p, end);
       }
       if (!l?.ok) return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
       const merged = mergeRecovery(m.fields, l.fields);

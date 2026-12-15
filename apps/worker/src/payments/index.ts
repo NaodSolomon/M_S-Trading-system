@@ -176,7 +176,7 @@ async function rejectAttempt(env: Env, claimIds: string[], reasons: string[], no
   await db.batch([
     ...claimIds.map((id) => db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = 'system' WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, now, id)),
     auditStmt(db, 'system', 'claim_auto_rejected', claimIds.join(','), { reasons }),
-    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!)] : [])) : []),
+    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!, reasons.includes('verification_timeout') ? 'verification_timeout' : 'claim_rejected')] : [])) : []),
     ...(loud ? alertAdmins(db, env, `autoreject:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`) : []),
   ]);
 }
@@ -198,7 +198,7 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
     // 60-second deadline: the attempt expires whether or not evidence turns up later (late results are rejected); the
     // merchant credit is untouched, so the customer's retry is matched at once. A claim left in review by an earlier
     // release has no reviewer any more: it is retired the same way.
-    const late = clock.now() - Date.parse(claim.created_at) > ATTEMPT_DEADLINE_MS;
+    const late = clock.now() - Date.parse(await attemptStart(db, claim)) > ATTEMPT_DEADLINE_MS;
     if (claim.status === 'review' || late) {
       await rejectAttempt(env, [claimId], [claim.status === 'review' ? 'review_retired' : 'verification_timeout'], notify);
       return 'rejected';
@@ -256,11 +256,26 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
   return manual ? 'review' : 'rejected';
 }
 
-/** The 1-minute sweep: ends open claims whose 60 seconds are over (and retires review leftovers) when no human queue exists. */
+/**
+ * MC-FINAL-RELEASE-012 (WO-06): the absolute deadline counts from acceptance of the verification attempt. A claim the
+ * receipt reader created inherits the receipt job's start, so reading and the evidence wait share one 60 seconds. The
+ * same file sent again later (a reused job) is a new attempt: then the claim's own time counts.
+ */
+async function attemptStart(db: D1Database, claim: { created_at: string; entry_method: string | null; receipt_job_id: string | null }) {
+  if (claim.entry_method !== 'receipt' || !claim.receipt_job_id) return claim.created_at;
+  const job = await db.prepare('SELECT created_at FROM receipt_jobs WHERE id = ?').bind(claim.receipt_job_id).first<{ created_at: string }>();
+  return job && Date.parse(claim.created_at) - Date.parse(job.created_at) <= ATTEMPT_DEADLINE_MS ? job.created_at : claim.created_at;
+}
+
+/** Ends open claims whose 60 seconds are over (and retires review leftovers) when no human queue exists. Cron and processor polls. */
 export async function expireClaimAttempts(env: Env): Promise<number> {
   if (config(env).manualApprovalOverride) return 0;
-  const due = await env.DB.prepare(`SELECT id FROM payment_claims WHERE status IN ('pending', 'review') AND (status = 'review' OR created_at < ?) LIMIT 50`)
-    .bind(new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString())
+  const cutoff = new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
+  const due = await env.DB.prepare(
+    `SELECT p.id FROM payment_claims p LEFT JOIN receipt_jobs j ON j.id = p.receipt_job_id AND p.entry_method = 'receipt'
+     WHERE p.status IN ('pending', 'review') AND (p.status = 'review' OR p.created_at < ? OR j.created_at < ?) LIMIT 50`,
+  )
+    .bind(cutoff, cutoff)
     .all<{ id: string }>();
   let n = 0;
   for (const c of due.results) if ((await tryMatchClaim(env, c.id)) === 'rejected') n++;

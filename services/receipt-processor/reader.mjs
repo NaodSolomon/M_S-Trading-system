@@ -18,7 +18,7 @@ import { currencyEvidence, permittedFields, readerFields } from './fields.mjs';
 export { imageSize, sniff, permittedFields };
 
 const require = createRequire(import.meta.url);
-const { extractCbeReceiptText, extractReceipt } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+const { extractCbeReceiptText, extractReceipt, resolveCbeReference } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
 // MC-FINAL-PAYMENT-010 (WO-05): an official CBE receipt (profile 'cbe-receipt', merchant enrichment only) also gets the CBE
 // reading of the same text: the FT reference and the receipt number stay separate. Never part of a customer result.
 const withProfile = (job, fields, text) => (job.profile === 'cbe-receipt' && typeof text === 'string' ? { ...fields, cbe: extractCbeReceiptText(text) } : fields);
@@ -44,7 +44,9 @@ const confusable = (ref) => ref.replace(/O/g, '0').replace(/[IL]/g, '1');
  * types the reference. With `diagnostic`, also records the reference candidates (never sent to the Worker).
  */
 export function combine(input, qr, diagnostic = null) {
-  const fromText = extractReceipt(input ?? '');
+  const plain = typeof input === 'string' ? input : (input?.lines ?? []).map((l) => l.text).join('\n');
+  // MC-FINAL-RELEASE-012 (WO-03): a CBE receipt number / invoice id beside the one FT reference is not a second reference.
+  const fromText = resolveCbeReference(extractReceipt(input ?? ''), plain);
   const fromQr = qr ? extractReceipt(String(qr).slice(0, 2000)) : null;
   const { candidates, reasons: textReasons, ...fields } = fromText;
   const reasons = new Set(textReasons);
@@ -68,8 +70,7 @@ export function combine(input, qr, diagnostic = null) {
   }
   if (diagnostic) diagnostic.candidates = [...candidates, ...(fromQr?.candidates ?? []).map((c) => ({ ...c, source: `qr_${c.source}` }))];
   // 007F: currency evidence from the same text (the parser's own `currency` only ever says ETB); internal, see fields.mjs.
-  const text = typeof input === 'string' ? input : (input?.lines ?? []).map((l) => l.text).join('\n');
-  return readerFields({ ...fields, currency: currencyEvidence(text), reasons: [...reasons] });
+  return readerFields({ ...fields, currency: currencyEvidence(plain), reasons: [...reasons] });
 }
 
 const withTimeout = (p, ms) => {
@@ -467,11 +468,12 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
      * bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. `nativeOnly` (007D managed route):
      * a PDF's text layer or `no_text_layer` (an internal code the router handles; never sent to the Worker).
      */
-    async read(input, { nativeOnly = false, profile = null } = {}) {
+    async read(input, { nativeOnly = false, profile = null, deadline = null } = {}) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const t = {};
       const started = Date.now();
-      const job = { aborted: false, deadline: started + jobMs, profile };
+      // MC-FINAL-RELEASE-012 (WO-06): never past the customer's absolute verification deadline (epoch ms), when given.
+      const job = { aborted: false, deadline: Math.min(started + jobMs, Number.isFinite(deadline) ? deadline : Infinity), profile };
       const diag = diagnostics ? { engine } : null;
       try {
         if (bytes.length > LIMITS.maxBytes) throw new ReadError('too_large');
@@ -479,7 +481,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
         if (!type) throw new ReadError('unsupported');
         const work = type === 'pdf' ? readPdf(bytes, t, job, diag, nativeOnly) : nativeOnly ? Promise.reject(new ReadError('no_text_layer')) : readImage(bytes, type, t, job, diag);
         work.catch(() => {}); // after a timeout nobody awaits it
-        const fields = await withTimeout(work, jobMs);
+        const fields = await withTimeout(work, Math.max(0, job.deadline - started));
         t.total = Date.now() - started;
         t.ocrPasses = job.passes ?? 0;
         const res = fieldCount(fields) ? { ok: true, fields, timingsMs: t } : { ok: false, error: 'unreadable' };

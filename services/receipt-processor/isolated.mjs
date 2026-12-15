@@ -10,6 +10,7 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LIMITS } from './limits.mjs';
 
+export const DEADLINE_GRACE_MS = 1_500;
 const CHILD = fileURLToPath(new URL('./reader-child.mjs', import.meta.url));
 
 /** The child's environment: everything except token-, secret-, password- or key-like variables. */
@@ -67,11 +68,14 @@ export function createIsolatedReader({
           pending.delete(id);
           resolve(r);
         };
+        // MC-FINAL-RELEASE-012 (WO-06): a job with an absolute deadline (epoch ms): the child stops itself at it (reader.mjs);
+        // the parent kills it 1.5 s later if it has not answered, never jobMs + grace later.
+        const limit = Number.isFinite(opts?.deadline) ? Math.max(0, Math.min(jobMs + graceMs, opts.deadline - Date.now() + DEADLINE_GRACE_MS)) : jobMs + graceMs;
         const timer = setTimeout(() => {
           onEvent('reader child killed: job over its time limit');
           finish({ ok: false, error: 'timeout' });
           kill(c);
-        }, jobMs + graceMs);
+        }, limit);
         pending.set(id, { finish, c });
         c.send({ id, bytes, opts }, (err) => err && finish({ ok: false, error: 'internal' }));
       });

@@ -33,7 +33,7 @@ describe('Mistral-first routing through the isolated reader child', () => {
     const l = spy();
     const r = createRoutedReader({ local: l, managed: managed({ ok: true, fields: { ...partial, reasons: ['amount_missing'] } }) });
     expect((await r.read(CBE_PDF())).fields).toMatchObject({ reference: 'FT26SYN1001A', amountMinor: 300000 });
-    expect(l.read.mock.calls.map((c) => c[1])).toEqual([{ nativeOnly: true }]);
+    expect(l.read.mock.calls.map((c) => c[1])).toEqual([expect.objectContaining({ nativeOnly: true, deadline: expect.any(Number) })]); // MC-FINAL-RELEASE-012: every local read carries the job's deadline
     expect(r.health().routes.quality_recovery).toBe(1);
   }, 60_000);
 

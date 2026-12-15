@@ -369,6 +369,7 @@ async function status(ctx: Ctx): Promise<BotReply> {
 function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: string | null }): BotReply {
   const L = ctx.lang;
   const reasons = claim.status === 'review' || claim.status === 'rejected' ? (claim.review_reason ?? '').split(',') : [];
+  if (claim.status === 'rejected' && reasons.includes('verification_timeout')) return view(ctx, msg(ctx, 'verification_timeout'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
   if (claim.status === 'rejected' && !reasons.includes('credit_allocated') && !reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
   if (reasons.includes('credit_allocated')) return view(ctx, msg(ctx, 'payment_used'), [supportRow(ctx)]);
   if (reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'amount_discrepancy'), [[nav(L, 'support', 'support'), nav(L, 'status', 'status')]]);
@@ -584,7 +585,7 @@ async function cancel(ctx: Ctx): Promise<BotReply> {
 }
 
 // ---- Native receipts ----
-type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; key: 'reference_unreadable' | 'file_unsupported' | 'processing_unavailable' };
+type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; key: 'reference_unreadable' | 'file_unsupported' | 'processing_unavailable' | 'verification_timeout' };
 
 /**
  * A reference is used only when the reader is sure of it: not flagged uncertain (re-reads disagreed or ambiguous
@@ -593,6 +594,7 @@ type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; ke
  */
 function afterReceipt(r: ReceiptResult): AfterReceipt {
   if (r.ok && r.fields.reference && !r.fields.conflict && !r.fields.uncertain) return { kind: 'submit', reference: r.fields.reference };
+  if (!r.ok && r.error === 'timeout') return { kind: 'prompt', key: 'verification_timeout' }; // D-109: out of time, not an invalid payment
   const o = outcomeOf(r);
   return { kind: 'prompt', key: o === 'unsupported' ? 'file_unsupported' : o === 'unavailable' ? 'processing_unavailable' : 'reference_unreadable' };
 }
@@ -662,7 +664,7 @@ export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
 export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
-  if (p.view === 'claim_rejected') return view(ctx, msg(ctx, 'claim_rejected'), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  if (p.view === 'claim_rejected' || p.view === 'verification_timeout') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
   if (p.view === 'invite_unavailable') {
     // Read-only re-check (the outbox already gave up; no further link attempt): stay silent if a link was shown or used meanwhile.
     const waiting = await env.DB.prepare(
@@ -712,7 +714,8 @@ export async function sendReply(env: Env, chatId: string, r: BotReply) {
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
-export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string) => outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view: 'claim_rejected' });
+export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' = 'claim_rejected') =>
+  outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }); // one notice per claim, whatever ended it
 
 // ---- Free text, buttons, commands ----
 export async function plainText(env: Env, who: Who, text: string): Promise<BotReply> {

@@ -196,7 +196,7 @@ describe.each(['cbe', 'telebirr'] as const)('automatic approval: %s', (provider)
     await runScheduled(env, '* * * * *');
     expect(claimOf(wrong.claimId)).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout', decided_by: 'system' });
     await processOutbox(env);
-    expect(lastReply(u)).toBe(t('en', 'claim_rejected'));
+    expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
     expect(enrollmentOf(u).status).toBe('pending_payment'); // the enrollment is not terminated
     expect(await claim(u, provider, REF)).toMatchObject({ outcome: 'approved' });
     expect(safe()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
@@ -210,7 +210,7 @@ describe.each(['cbe', 'telebirr'] as const)('automatic approval: %s', (provider)
     expect(claimOf(first.claimId)).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
     expect(safe()).toMatchObject({ credits: 1, alloc: 0, paid: 0 });
     await processOutbox(env);
-    expect(lastReply(u)).toBe(t('en', 'claim_rejected'));
+    expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
     expect(await claim(u, provider, REF)).toMatchObject({ outcome: 'approved' });
   });
   it('a reference that already paid for one enrollment cannot pay for another', async () => {

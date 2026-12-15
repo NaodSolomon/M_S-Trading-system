@@ -29,8 +29,10 @@ export const MISTRAL = {
 /** Everything that changes what a cached extraction means (WO-007E-06): a change here never reuses an older result. */
 export const POLICY_VERSION = 'route-v3'; // 007F: cached results carry currency evidence; v2 entries are never reused
 export const PROMPT_HASH = createHash('sha256').update(ANNOTATION_PROMPT).update(JSON.stringify(RECEIPT_SCHEMA)).digest('hex').slice(0, 12);
-/** Managed time must leave room for a full local read inside the Worker's 2-minute lease (see routed.mjs). */
+/** Upper bound of the configured attempts (timeouts x attempts + waits). Each job is further clamped to its own deadline. */
 export const MANAGED_MAX_MS = 47_000;
+/** MC-FINAL-RELEASE-012 (WO-06): no request (first or retry) is started with less time than this before the job's deadline. */
+export const MIN_ATTEMPT_MS = 2_000;
 const MIME = { pdf: 'application/pdf', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 /** Dated or numbered model ids only: "latest" aliases move under you (WO-007D-09 asks for an explicit pin). */
 export const PINNED_MODEL = /^mistral-ocr-(?!latest)[0-9][0-9a-z-]*$/;
@@ -109,6 +111,7 @@ export function createMistralOcr({
   fetchImpl = globalThis.fetch,
   sleep = sleepFor,
   log = () => {},
+  now = Date.now,
 } = {}) {
   if (!PINNED_MODEL.test(model)) throw new Error('MISTRAL_OCR_MODEL must be a pinned OCR model id (for example mistral-ocr-4-1), not an alias');
   const url = new URL(endpoint);
@@ -121,7 +124,7 @@ export function createMistralOcr({
     state.failures[error] = (state.failures[error] ?? 0) + 1;
   };
 
-  async function attempt(body, pages) {
+  async function attempt(body, pages, ms) {
     let r;
     try {
       r = budget.reserve(pages);
@@ -133,7 +136,7 @@ export function createMistralOcr({
     state.attempts++;
     let res;
     try {
-      res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body, signal: AbortSignal.timeout(timeoutMs) });
+      res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body, signal: AbortSignal.timeout(ms) });
     } catch (e) {
       // A timeout may have been billed: kept in the budget, not retried. A refused connection is retried.
       return e?.name === 'TimeoutError' || e?.name === 'AbortError' ? { error: 'timeout' } : { error: 'network', retry: true };
@@ -154,8 +157,11 @@ export function createMistralOcr({
     return { json };
   }
 
-  async function read(bytes, type) {
-    const started = Date.now();
+  /** opts.deadline (epoch ms): the job's absolute deadline; opts.profile: 'cbe-receipt' for official CBE receipts. */
+  async function read(bytes, type, opts = {}) {
+    const started = now();
+    const end = Number.isFinite(opts.deadline) ? opts.deadline : Infinity;
+    const left = () => end - now();
     let off;
     try {
       off = adminDisabled() ? 'admin_disabled' : null;
@@ -165,6 +171,7 @@ export function createMistralOcr({
     if (off) return { ok: false, error: off, attempts: 0 };
     if (state.disabled) return { ok: false, error: state.disabled, attempts: 0 };
     if (!MIME[type]) return { ok: false, error: 'unsupported', attempts: 0 };
+    if (left() < MIN_ATTEMPT_MS) return { ok: false, error: 'no_time', attempts: 0 }; // too late to start: the router decides what is left
     if (state.inFlight >= maxConcurrency) return { ok: false, error: 'concurrency_limit', attempts: 0 };
     if (!breaker.allow()) {
       fail('circuit_open');
@@ -184,18 +191,26 @@ export function createMistralOcr({
       });
       let r;
       let attempts = 0;
+      let clamped = false;
       for (;;) {
         attempts++;
-        r = await attempt(body, pages);
+        const ms = Math.min(timeoutMs, left());
+        clamped = ms < timeoutMs;
+        r = await attempt(body, pages, ms);
         if (r.json || !r.retry || attempts > maxRetries) break;
         const wait = r.category === 'rate_limited' ? Math.min(maxRetryAfterMs, Math.max(1000, (Number(r.retryAfter) || 1) * 1000)) : 1000 * 2 ** (attempts - 1);
+        if (left() - wait < MIN_ATTEMPT_MS) {
+          log(`managed OCR attempt ${attempts} failed (${r.category ?? r.error}); no time left for a retry before the deadline`);
+          break;
+        }
         log(`managed OCR attempt ${attempts} failed (${r.category ?? r.error}); retry in ${wait} ms`);
         await sleep(wait);
       }
       if (!r.json) {
         const error = r.category ?? r.error;
         if (r.disable) state.disabled = error; // a bad key, empty balance or missing model fails every job: stop spending attempts
-        if (TRANSIENT.has(error)) breaker.failure();
+        if (error === 'timeout' && clamped) breaker.neutral(); // cut short by the job's deadline: not evidence of an outage
+        else if (TRANSIENT.has(error)) breaker.failure();
         else if (r.status || r.responded) breaker.success(); // the provider answered: it is up
         else breaker.neutral();
         fail(error);
@@ -212,10 +227,10 @@ export function createMistralOcr({
         log(`managed OCR reply rejected: ${ocrPages.length ? v.errors.join('; ') : 'no page text'}`);
         return { ok: false, error: 'invalid_response', attempts, responded: true };
       }
-      const { fields, notes } = annotationToFields(v.value, markdownText(ocrPages));
+      const { fields, notes } = annotationToFields(v.value, markdownText(ocrPages), { profile: opts.profile });
       state.validated++;
       // `annotation` (validated, may hold names) is for the private benchmark only; the router forwards `fields` alone.
-      return { ok: true, fields, notes, annotation: v.value, pages: r.json.usage_info?.pages_processed ?? null, attempts, ms: Date.now() - started };
+      return { ok: true, fields, notes, annotation: v.value, pages: r.json.usage_info?.pages_processed ?? null, attempts, ms: now() - started };
     } finally {
       state.inFlight--;
     }

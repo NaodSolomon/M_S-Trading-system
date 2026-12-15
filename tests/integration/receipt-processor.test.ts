@@ -65,7 +65,7 @@ async function queuedReceipt(env: Env, U: string, provider: 'cbe' | 'telebirr' =
   await webhook(env, { message: { photo: [{ file_id: 'f1', file_unique_id: 'u1', file_size: 40000, width: 900, height: 600 }], chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
   expect(lastReply(U)).toBe(t('en', 'receipt_received'));
 }
-const notices = (U: string, key: 'claim_received' | 'reference_unreadable' | 'processing_unavailable') => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && c.params.text === t('en', key)).length;
+const notices = (U: string, key: 'claim_received' | 'reference_unreadable' | 'verification_timeout') => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && c.params.text === t('en', key)).length;
 
 describe('receipt processor service', () => {
   it('leases, downloads, reads and posts one job, then exits with --once; logs carry no token or receipt values', async () => {
@@ -136,7 +136,7 @@ describe('receipt processor service', () => {
     expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0); // the restarted processor's poll fails the expired job; nothing to read
     expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'failed', attempts: 1 });
     await processOutbox(env);
-    expect(notices(U, 'processing_unavailable')).toBe(1);
+    expect(notices(U, 'verification_timeout')).toBe(1);
     expect(notices(U, 'reference_unreadable')).toBe(0);
   }, 90_000);
 

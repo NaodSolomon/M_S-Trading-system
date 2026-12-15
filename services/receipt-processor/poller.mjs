@@ -14,6 +14,9 @@ export const RETRY_INTERVAL_MS = 4_000;
 export const IDLE_MS = 2_000; // empty healthy queue: unchanged from before
 export const MAX_RETRY_AFTER_MS = 5 * 60_000;
 export const LEASE_MARGIN_MS = 5_000; // stop retrying a job this long before its lease ends
+// MC-FINAL-RELEASE-012 (WO-06): the Worker's lease ends at the customer's 60-second deadline, so a job leased late has a short
+// lease. Reading must end this long before the poller's lease end, leaving time to post the result.
+export const POST_RESERVE_MS = 2_000;
 export const DISCONNECTED_AFTER = 15; // failed polls in a row (about 1 min) before "reconnecting" becomes "disconnected"
 
 const TRANSIENT = new Set([500, 502, 503, 504]);
@@ -113,9 +116,9 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
   }
 
   /** The job's file, retried every 4 s on transient failures while the lease lasts. */
-  async function download(job, leaseOk) {
+  async function download(job, leaseOk, leaseLeft) {
     for (;;) {
-      const { res, err } = await request(`/receipts/jobs/${job.id}/file`, { headers: { 'x-receipt-lease': job.lease ?? '' } });
+      const { res, err } = await request(`/receipts/jobs/${job.id}/file`, { headers: { 'x-receipt-lease': job.lease ?? '' }, signal: AbortSignal.timeout(Math.max(1, leaseLeft())) });
       let c;
       if (!err) {
         if (res.status === 409) return { gone: true }; // cancelled, superseded by manual entry, or lease gone
@@ -175,11 +178,11 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
     const leaseEnd = now() + (Number(job.leaseMs) || 120_000) - LEASE_MARGIN_MS;
     const leaseOk = (ms) => now() + ms < leaseEnd;
     try {
-      const file = await download(job, leaseOk);
+      const file = await download(job, leaseOk, () => leaseEnd - now());
       if (file.gone) return log(`job ${short(job.id)} no longer leased`);
       let result;
       try {
-        result = file.error ? { ok: false, error: file.error } : await reader.read(file.bytes);
+        result = file.error ? { ok: false, error: file.error } : await reader.read(file.bytes, { deadline: leaseEnd - POST_RESERVE_MS });
       } finally {
         file.bytes?.fill(0); // drop our copy of the receipt now
       }

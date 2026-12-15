@@ -10,6 +10,7 @@ import { ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outb
 import { downloadFile, FileTooLargeError } from '../telegram/client.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { onReceiptFinished } from '../telegram/customer.ts'; // cycle is fine: used only inside functions
+import { expireClaimAttempts } from '../payments/index.ts';
 
 const MB = 1024 * 1024;
 export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000, perUserPerDay: 10 } as const;
@@ -18,6 +19,9 @@ const MAX_ATTEMPTS = 2;
 // MC-FINAL-OCR-011B: a receipt job lives ATTEMPT_DEADLINE_MS (60 s) from its creation, queued or being read. After that it is
 // failed ('timeout'), the customer is told to retry or type the reference, and a late result is refused.
 const deadlineCutoff = () => new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
+// MC-FINAL-RELEASE-012 (WO-06/07): a lease ends at the job's deadline, never later, so a job leased late gets only what is
+// left (the processor derives its whole reading budget from leaseMs). A job with less than this left is not handed out.
+const MIN_LEASE_MS = 8_000;
 export const PROCESSOR_STALE_MS = 2 * 60_000; // no lease poll for this long: treat the processor as down
 const RETENTION_MS = 7 * 86400_000;
 const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'];
@@ -185,7 +189,10 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const seen = await getSetting(db, 'receipt_processor_seen_at');
     if (!seen || clock.now() - Date.parse(seen) > 30_000) await setSetting(db, 'receipt_processor_seen_at', nowIso());
     // MC-REC-004: timed-out customers are told within a poll or two, not at the cron's 25 messages per 5 minutes.
-    if (await sweepReceiptJobs(c.env)) {
+    // MC-FINAL-RELEASE-012 (WO-07): claims whose 60 seconds are over are ended on the same poll (about every 2 s while the
+    // processor runs); the minute cron is the fallback when no processor polls.
+    const expired = (await sweepReceiptJobs(c.env)) + (await expireClaimAttempts(c.env));
+    if (expired) {
       try {
         c.executionCtx.waitUntil(processOutbox(c.env));
       } catch {
@@ -194,18 +201,19 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     }
     const now = nowIso();
     const job = await db
-      .prepare(`SELECT id, kind, provider FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
-      .bind(now, MAX_ATTEMPTS, deadlineCutoff())
-      .first<{ id: string; kind: string; provider: string }>();
+      .prepare(`SELECT id, kind, provider, created_at FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
+      .bind(now, MAX_ATTEMPTS, new Date(clock.now() - ATTEMPT_DEADLINE_MS + MIN_LEASE_MS).toISOString())
+      .first<{ id: string; kind: string; provider: string; created_at: string }>();
     if (!job) return c.body(null, 204);
+    const leaseMs = Math.min(LEASE_MS, Date.parse(job.created_at) + ATTEMPT_DEADLINE_MS - clock.now());
     // SEC-06a: each lease has its own token; /file and /result need it, so a stale holder cannot post a result.
     const lease = randomId('', 24);
     const r = await db
       .prepare(`UPDATE receipt_jobs SET status = 'processing', attempts = attempts + 1, lease_expires_at = ?, lease_token = ? WHERE id = ? AND (status = 'queued' OR (status = 'processing' AND lease_expires_at < ?))`)
-      .bind(new Date(clock.now() + LEASE_MS).toISOString(), lease, job.id, now)
+      .bind(new Date(clock.now() + leaseMs).toISOString(), lease, job.id, now)
       .run();
     if (r.meta.changes !== 1) return c.body(null, 204); // another poller won
-    return c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs: LEASE_MS, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes });
+    return c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes });
   });
 
   /** The leased job's file, fetched from Telegram now and passed through; nothing is written to storage. */
