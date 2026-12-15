@@ -64,7 +64,10 @@ describe('serialized result contract', () => {
     // compiled bundles were compared separately (docs/evidence/mc-integration-007f/worker-bundle-identity.md); this
     // pins the only shared file that changed, so any further change to it fails here and needs a new bundle check.
     const domainDiff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'packages'], { encoding: 'utf8' });
-    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/attribution.ts', 'packages/domain/src/index.ts', 'packages/domain/src/merchant-sms.ts', 'packages/domain/src/receipt.ts', '5']); // those files, "5 files changed"
+    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/attribution.ts', 'packages/domain/src/index.ts', 'packages/domain/src/merchant-sms.ts', 'packages/domain/src/merchant-transaction.ts', 'packages/domain/src/receipt.ts', '6']); // those files, "6 files changed"
+    // MC-CBE-ENRICHMENT-008 added packages/domain/src/merchant-transaction.ts (CBE receipt-link, receipt-text and SMS/receipt
+    // cross-validation rules) and its one export line in index.ts. Additive: receipt.ts (blob below) and the receipt-result
+    // schema (apps/worker/src/receipts, pinned above) are unchanged, so the processor/Worker receipt contract is untouched.
     // MC-HOTFIX-002 added the pricing helper referencePrice to packages/domain/src/attribution.ts: price arithmetic only, no receipt or
     // processor-facing type (receipt.ts is still pinned by blob below).
     // MC-SMS-FASTTRACK-002 added one device event type to packages/contracts/src/index.ts. The receipt-result schema lives
