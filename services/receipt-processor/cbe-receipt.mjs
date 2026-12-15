@@ -214,7 +214,25 @@ export function enrichmentFields(f) {
  * FT reference counts as the transaction reference; the reader's internal currency is passed only when it is ETB.
  */
 export function fromReaderResult(r) {
-  const f = r.fields ?? {};
+  const { cbe, ...f } = r.fields ?? {};
+  // WO-05: the CBE reading of the same text (profile 'cbe-receipt') decides the identifiers: the reference only when exactly
+  // one FT number is printed, the receipt number kept apart, a conflict only for two different FT numbers. Amounts, date,
+  // status and currency stay the reader's (its currency check may have withheld a non-ETB amount).
+  if (cbe) {
+    const etb = f.currency === undefined || f.currency === 'ETB';
+    return enrichmentFields({
+      ...f,
+      reference: typeof cbe.reference === 'string' && CBE_FT_REFERENCE.test(cbe.reference) ? cbe.reference : undefined,
+      receiptId: cbe.receiptId,
+      payerName: cbe.payerName ?? f.payerName,
+      recipientName: cbe.recipientName,
+      feeMinor: etb ? cbe.feeMinor : undefined,
+      vatMinor: etb ? cbe.vatMinor : undefined,
+      conflict: cbe.conflict,
+      uncertain: f.uncertain && f.reference === cbe.reference,
+      currency: f.currency === 'ETB' ? 'ETB' : undefined,
+    });
+  }
   return enrichmentFields({
     ...f,
     reference: typeof f.reference === 'string' && CBE_FT_REFERENCE.test(f.reference) ? f.reference : undefined,
@@ -236,7 +254,7 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt } 
       if (!fields.amountMinor && !fields.reference) return { ok: false, error: 'unreadable' };
       return { ok: true, source: 'html', route: 'deterministic', fields };
     }
-    const read = await reader.read(new Uint8Array(got.body.buffer, got.body.byteOffset, got.body.byteLength));
+    const read = await reader.read(new Uint8Array(got.body.buffer, got.body.byteOffset, got.body.byteLength), { profile: 'cbe-receipt' });
     if (!read?.ok) return { ok: false, error: READER_ERROR[read?.error] ?? 'internal' };
     return { ok: true, source: got.kind, route: routeOf(read, 'local'), fields: fromReaderResult(read) };
   } catch {

@@ -149,11 +149,18 @@ describe('reading: HTML deterministically, documents through the existing reader
       const r = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'pdf', body: pdf }) });
       expect(r).toMatchObject({ ok: true, source: 'pdf', route: 'local', fields: { reference: FT, amountMinor: 315000, receiverSuffix: MERCHANT_SUFFIX } });
       expect(pdf.every((b: number) => b === 0)).toBe(true);
-      // The shared reader (unchanged) treats a separately printed receipt number as a second reference: it flags a
-      // conflict instead of choosing, so the Worker keeps the transaction in review. Only the HTML path tells them apart.
+      // MC-FINAL-PAYMENT-010 (WO-05): with the 'cbe-receipt' profile a separately printed receipt number is kept apart
+      // from the FT reference (no false conflict), exactly as on the HTML path.
       const both = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'pdf', body: pdfOf() }) });
-      expect(both).toMatchObject({ ok: true, fields: { conflict: true, amountMinor: 315000 } });
-      expect(both.ok && both.fields.reference).toBeFalsy();
+      expect(both).toMatchObject({ ok: true, fields: { reference: FT, receiptId: 'RC26SYN00042', amountMinor: 315000, payerName: 'KEBEDE BEKELE', status: 'completed' } });
+      expect(both.ok && both.fields.conflict).toBeFalsy();
+      // Two different FT numbers on one receipt are a real conflict: no reference is chosen.
+      const two = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'pdf', body: pdfOf({ extraReference: 'FT26SYN0002B' }) }) });
+      expect(two).toMatchObject({ ok: true, fields: { conflict: true, amountMinor: 315000 } });
+      expect(two.ok && two.fields.reference).toBeFalsy();
+      // The same reader without the profile (customer receipts) is unchanged: no CBE facts, nothing extra.
+      const plain = await reader.read(new Uint8Array(pdfOf()));
+      expect(plain.ok && 'cbe' in plain.fields).toBe(false);
     } finally {
       await reader.close();
     }
@@ -163,6 +170,9 @@ describe('reading: HTML deterministically, documents through the existing reader
     const r = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'image', body: Buffer.from(PNG_MAGIC) }) });
     expect(r).toEqual({ ok: true, source: 'image', route: 'local_ocr_fallback', fields: { provider: 'cbe', amountMinor: 315000, receiverSuffix: MERCHANT_SUFFIX, payerName: 'not a reader field' } });
     expect(fromReaderResult({ fields: { reference: FT, currency: 'ETB', uncertain: true } })).toEqual({ reference: FT, currency: 'ETB', uncertain: true });
+    // WO-05: with the CBE reading, the identifiers come from it; a withheld non-ETB amount stays withheld.
+    expect(fromReaderResult({ fields: { reference: 'RC26SYN00042', conflict: true, amountMinor: 315000, currency: 'ETB', cbe: { reference: FT, receiptId: 'RC26SYN00042', feeMinor: 500, amountMinor: 315000 } } })).toEqual({ reference: FT, receiptId: 'RC26SYN00042', amountMinor: 315000, currency: 'ETB', feeMinor: 500 });
+    expect(fromReaderResult({ fields: { currency: 'foreign', cbe: { reference: FT, amountMinor: 315000, feeMinor: 500 } } })).toEqual({ reference: FT });
   });
   it('reader failures map to safe errors', async () => {
     const run = (error: string) => enrichReceipt(LINK, { reader: fakeReader({ ok: false, error }), retrieve: async () => ({ ok: true, kind: 'pdf', body: Buffer.from(PDF_MAGIC) }) });

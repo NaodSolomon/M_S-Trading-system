@@ -192,13 +192,13 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
   }
 
   /** Managed unavailable: the previous local behaviour (text layer, then OCR). */
-  async function localFallback(bytes, type, started, d) {
+  async function localFallback(bytes, type, started, d, p = {}) {
     if (fallback === 'none') return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
     d.fallback.attempted = true;
     if (type === 'pdf') {
       if (!timeForLocal(started)) return done('manual_review', { ok: false, error: 'unreadable' }, started, d);
       d.fallback.source = 'native';
-      const n = await localRead(bytes, { nativeOnly: true });
+      const n = await localRead(bytes, { nativeOnly: true, ...p });
       if (n.ok) return done('local_native_fallback', n, started, d);
       if (n.error !== 'no_text_layer') return done('local_native_fallback', n, started, d); // encrypted, malformed, too many pages
     }
@@ -209,15 +209,16 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
     }
     log(`managed OCR unavailable (${d.managed.error}): local OCR`);
     d.fallback.source = 'ocr';
-    return done('local_ocr_fallback', await localRead(bytes), started, d);
+    return done('local_ocr_fallback', await localRead(bytes, p), started, d);
   }
 
   return {
-    async read(input) {
+    async read(input, opts = {}) {
       const started = now();
+      const p = opts.profile ? { profile: opts.profile } : {}; // local reads only; the managed schema is generic
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const type = bytes.length <= LIMITS.maxBytes ? sniff(bytes) : null;
-      if (!type) return local.read(bytes); // too large or unknown: never sent; the local reader returns the proper error
+      if (!type) return local.read(bytes, p); // too large or unknown: never sent; the local reader returns the proper error
       const d = { managed: { attempted: false, cached: false, responded: false, validated: false, error: null, fields: [], values: {} }, recovery: { attempted: false, source: null, filled: [], skipped: null }, fallback: { attempted: false, source: null, skipped: null } };
       const m = await managedRead(bytes, type);
       d.managed.cached = !!m.cached;
@@ -226,7 +227,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       if (!m.ok) {
         counts.managedFailed++;
         d.managed.error = m.error;
-        return localFallback(bytes, type, started, d);
+        return localFallback(bytes, type, started, d, p);
       }
       d.managed.validated = true;
       d.managed.fields = valueKeys(m.fields);
@@ -254,11 +255,11 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       let l = null;
       if (type === 'pdf') {
         d.recovery.source = 'native';
-        l = await localRead(bytes, { nativeOnly: true });
+        l = await localRead(bytes, { nativeOnly: true, ...p });
       }
       if ((!l || l.error === 'no_text_layer') && timeForLocal(started)) {
         d.recovery.source = 'ocr';
-        l = await localRead(bytes);
+        l = await localRead(bytes, p);
       }
       if (!l?.ok) return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
       const merged = mergeRecovery(m.fields, l.fields);

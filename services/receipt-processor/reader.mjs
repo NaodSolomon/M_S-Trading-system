@@ -18,7 +18,10 @@ import { currencyEvidence, permittedFields, readerFields } from './fields.mjs';
 export { imageSize, sniff, permittedFields };
 
 const require = createRequire(import.meta.url);
-const { extractReceipt } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+const { extractCbeReceiptText, extractReceipt } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+// MC-FINAL-PAYMENT-010 (WO-05): an official CBE receipt (profile 'cbe-receipt', merchant enrichment only) also gets the CBE
+// reading of the same text: the FT reference and the receipt number stay separate. Never part of a customer result.
+const withProfile = (job, fields, text) => (job.profile === 'cbe-receipt' && typeof text === 'string' ? { ...fields, cbe: extractCbeReceiptText(text) } : fields);
 const pdfjs = await import(pathToFileURL(join(dirname(require.resolve('pdfjs-dist/package.json')), 'legacy/build/pdf.mjs')).href);
 const LANG_PATH = join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 const FONT_PATH = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
@@ -364,7 +367,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
       if (diag) Object.assign(diag, { secondEngine: 'paddleocr', secondEngineUsed: take, secondEngineCheck: second?.referenceCheck ?? null, ...(take ? { text: r.text } : {}) });
     }
     t.ocr = (t.ocr ?? 0) + Date.now() - t0;
-    return { fields, page };
+    return { fields: withProfile(job, fields, page.text), page };
   }
 
   async function readImage(bytes, type, t, job, diag) {
@@ -425,7 +428,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
         const qr = qrOf(await render(pages[0]));
         t.render = Date.now() - t0;
         if (diag) diag.text = lines.map((l) => l.text).join('\n');
-        return combine({ engine: 'pdf-text', lines }, qr, diag);
+        return withProfile(job, combine({ engine: 'pdf-text', lines }, qr, diag), lines.map((l) => l.text).join('\n'));
       }
       // Image-only (scanned) PDF: each page is read like a photo (same engine, layout, rotation and reference checks).
       // When no single page has both reference and amount, the pages are read together (fields split across pages).
@@ -438,6 +441,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
       t.render = Date.now() - t0;
       if (read.length > 1) {
         const all = read.flatMap((r, i) => r.page.lines.map((l) => ({ ...l, page: i + 1 })));
+        // shortcut: the joined-pages reading gets no CBE profile facts (fromReaderResult then keeps only an FT reference); a CBE receipt is one page.
         const f = combine({ engine: read[0].page.engine, lines: all }, null);
         // A reference from the joined pages has not been re-read: it may only be used when one page already had it.
         if (f.reference && !read.some((r) => r.fields.reference === f.reference && !r.fields.uncertain)) {
@@ -463,11 +467,11 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
      * bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. `nativeOnly` (007D managed route):
      * a PDF's text layer or `no_text_layer` (an internal code the router handles; never sent to the Worker).
      */
-    async read(input, { nativeOnly = false } = {}) {
+    async read(input, { nativeOnly = false, profile = null } = {}) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const t = {};
       const started = Date.now();
-      const job = { aborted: false, deadline: started + jobMs };
+      const job = { aborted: false, deadline: started + jobMs, profile };
       const diag = diagnostics ? { engine } : null;
       try {
         if (bytes.length > LIMITS.maxBytes) throw new ReadError('too_large');
