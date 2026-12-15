@@ -65,7 +65,7 @@ async function queuedReceipt(env: Env, U: string, provider: 'cbe' | 'telebirr' =
   await webhook(env, { message: { photo: [{ file_id: 'f1', file_unique_id: 'u1', file_size: 40000, width: 900, height: 600 }], chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
   expect(lastReply(U)).toBe(t('en', 'receipt_received'));
 }
-const notices = (U: string, key: 'claim_received' | 'reference_unreadable') => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && c.params.text === t('en', key)).length;
+const notices = (U: string, key: 'claim_received' | 'reference_unreadable' | 'processing_unavailable') => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U && c.params.text === t('en', key)).length;
 
 describe('receipt processor service', () => {
   it('leases, downloads, reads and posts one job, then exits with --once; logs carry no token or receipt values', async () => {
