@@ -110,7 +110,7 @@ export function parseMerchantSms(body: string, provider: MerchantProvider): Merc
     payerSuffix = tokens[0]?.suffix ?? null;
   }
   const printedDateTime = provider === 'telebirr' ? (/\d{1,2}[/.-]\d{1,2}[/.-]\d{4}(?:[ T,]+\d{1,2}:\d{2}(?::\d{2})?)?|\d{4}-\d{2}-\d{2}(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?/.exec(text)?.[0] ?? null) : null;
-  const ref = provider === 'telebirr' ? /\b(?:transaction\s*(?:number|no\.?|id)|txn\s*(?:no\.?|id)?)\s*(?:is|:)?\s*([A-Z0-9]{6,20})\b/i.exec(text)?.[1] : undefined;
+  const ref = provider === 'telebirr' ? /\b(?:transaction\s*(?:number|no\.?|id)|txn\s*(?:no\.?|id)?)\s*(?:is|:)?\s*([A-Z0-9][A-Z0-9-]{4,28}[A-Z0-9])(?![A-Z0-9-])/i.exec(text)?.[1] : undefined;
   return {
     provider,
     direction: incoming === outgoing ? null : incoming ? 'incoming' : 'outgoing',
@@ -119,7 +119,9 @@ export function parseMerchantSms(body: string, provider: MerchantProvider): Merc
     payerSuffix,
     receiverSuffix: provider === 'cbe' ? receiverSuffix : null, // Telebirr: never inferred from the sender id
     printedDateTime,
-    reference: ref ? normalizeReference(ref) : null,
+    // Hyphens in a PRINTED number are print formatting (the sanitized fixture reads QA-REF-001): dropped here only, so the SMS candidate
+    // and a customer's alphanumeric reference compare equal. The strict customer-side normalization is unchanged.
+    reference: ref ? normalizeReference(ref.replace(/-/g, '')) : null,
   };
 }
 
@@ -197,5 +199,22 @@ export function compareEvidence(claim: ClaimEvidence, sms: SmsEvidence, configur
   } else f.receivingAccount = 'missing';
   const states = Object.values(f);
   const verdict = states.includes('mismatch') ? 'conflict' : f.provider === 'ok' && f.direction === 'ok' && f.amount === 'ok' && f.date === 'ok' && f.name === 'ok' ? 'match' : 'incomplete';
+  return { verdict, fields: f, reasons };
+}
+
+/**
+ * Reference-based comparison (MC-TELEBIRR-DEMO-007): the claim and the SMS already share the transaction reference, which is the
+ * identifier. Required: incoming direction and the exact principal amount (SMS, receipt when read, frozen price). Date and payer name are
+ * checked only when BOTH sides have them (a difference blocks, absence does not). The receiving account is reported, never assumed:
+ * a Telebirr SMS prints none, so it stays 'missing' (unverifiable) and the payment needs the merchant statement.
+ */
+export function compareByReference(claim: ClaimEvidence, sms: SmsEvidence, configuredReceivingSuffix: string | null): Comparison {
+  const full = compareEvidence(claim, sms, configuredReceivingSuffix);
+  const f = { ...full.fields };
+  const reasons = full.reasons.filter((r) => !/^(receipt_payer_name_missing|sms_payer_name_missing|receipt_date_missing|sms_date_missing|date_format_ambiguous|date_near_midnight|receipt_amount_missing)$/.test(r));
+  // A typed reference has no receipt amount: the SMS principal against the frozen price is then the amount check.
+  if (f.amount === 'missing' && sms.amountMinor === claim.priceMinor && claim.receiptAmountMinor === null) f.amount = 'ok';
+  const blocked = [f.provider, f.direction, f.amount, f.date, f.name, f.receivingAccount].includes('mismatch');
+  const verdict = blocked ? 'conflict' : f.provider === 'ok' && f.direction === 'ok' && f.amount === 'ok' ? 'match' : 'incomplete';
   return { verdict, fields: f, reasons };
 }

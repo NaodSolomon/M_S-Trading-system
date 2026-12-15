@@ -75,7 +75,7 @@ describe('three-field matching', () => {
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'sms_match'`).n).toBeGreaterThan(0);
     expect(q<{ payload: string }>(`SELECT payload FROM outbox WHERE dedupe_key LIKE 'alert:smsmatch:%' LIMIT 1`).payload).toContain('ONE merchant SMS candidate');
     await command(env, ADMIN, `/claim ${id}`);
-    expect(lastReply(ADMIN)).toMatch(/SMS match \(unique: sc_\w+\)/);
+    expect(lastReply(ADMIN)).toMatch(/SMS match by amount, date and name \(unique: sc_\w+\)/);
     expect(lastReply(ADMIN)).toContain('A candidate is not a payment');
     // Nothing else moved: the claim waits, nothing is allocated, paid, commissioned or entitled.
     expect(q('SELECT status s FROM payment_claims')).toEqual({ s: 'pending' });

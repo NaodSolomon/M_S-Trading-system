@@ -37,7 +37,9 @@ export function extractSms(body: string, senderProvider: 'cbe' | 'telebirr' | nu
   const genuine = provider ? parseMerchantSms(body, provider) : null;
   const principal = genuine?.amountMinor ?? null;
   const directionOut = genuine?.direction ?? direction;
-  const referenceOut = reference ?? (genuine?.reference && !isUnresolvedReference(genuine.reference) ? genuine.reference : null);
+  // The labelled transaction number of a genuine Telebirr SMS wins over a number the generic reader may pick from the text.
+  const labelled = genuine?.reference && !isUnresolvedReference(genuine.reference) ? genuine.reference : null;
+  const referenceOut = labelled ?? reference;
   const missing = [
     !provider && 'provider_unknown',
     read && senderProvider && read !== senderProvider && 'provider_conflict',
@@ -55,7 +57,7 @@ export function extractSms(body: string, senderProvider: 'cbe' | 'telebirr' | nu
     provider,
     reference: referenceOut,
     amountMinor: principal ?? r.amountMinor ?? null,
-    currency: r.currency ?? null,
+    currency: principal ? 'ETB' : (r.currency ?? null), // the genuine parser reads ETB/Birr amounts only
     accountRef: genuine?.receiverSuffix ?? (r.receiverSuffix && /^[0-9]{2,6}$/.test(r.receiverSuffix) ? r.receiverSuffix : null),
     direction: directionOut,
     statusWord: r.status ?? null,
