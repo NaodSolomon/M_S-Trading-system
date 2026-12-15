@@ -17,7 +17,7 @@ type EnrollmentRow = { id: string; status: string; price_minor: number; direct_p
 const COOKIE = 'mc_key';
 
 const byKeyHash = (db: D1Database, keyHash: string) =>
-  db.prepare('SELECT e.*, c.direct_price_minor FROM enrollments e JOIN campaigns c ON c.id = e.campaign_id WHERE e.web_key_hash = ?').bind(keyHash).first<EnrollmentRow>();
+  db.prepare('SELECT e.*, COALESCE(c.reference_price_minor, c.direct_price_minor) AS direct_price_minor FROM enrollments e JOIN campaigns c ON c.id = e.campaign_id WHERE e.web_key_hash = ?').bind(keyHash).first<EnrollmentRow>();
 
 async function fromCookie(c: C) {
   const key = getCookie(c, COOKIE);

@@ -16,10 +16,10 @@ beforeEach(() => ({ env, db } = makeEnv({ ADMIN_TELEGRAM_IDS: PRIMARY, PUBLIC_BA
 describe('two-account live-test configuration (mock transport)', () => {
   it('secondary account is refused every admin and dashboard command, leaks nothing, changes nothing', async () => {
     const e = await enroll(env, SECONDARY);
-    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B1111222', amountMinor: 330000 }, e.cookie);
+    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B1111222', amountMinor: 315000 }, e.cookie);
     const claim = String(c.json.claimId);
     const eid = String(e.json.enrollmentId);
-    const attempts = ['/pending', `/claim ${claim}`, `/approve ${claim} looks fine to me`, `/approve_statement ${claim} 3300 statement line checked by me`,
+    const attempts = ['/pending', `/claim ${claim}`, `/approve ${claim} looks fine to me`, `/approve_statement ${claim} 3150 statement line checked by me`,
       `/reject ${claim} trying to reject`, '/paircode', '/devices', `/participant ${PRIMARY}`, `/enrollment ${eid}`, `/revoke_access ${eid} escalation attempt`,
       '/stats', '/health', '/dashboard', '/export', '/pause', '/automatch cbe on', `/correct_source ${SECONDARY} influencer_1`];
     for (const cmd of attempts) {
@@ -36,8 +36,8 @@ describe('two-account live-test configuration (mock transport)', () => {
 
   it('primary account keeps admin rights: approves the secondary account\'s synthetic claim and gets a dashboard link', async () => {
     const e = await enroll(env, SECONDARY);
-    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B1111333', amountMinor: 330000 }, e.cookie);
-    await command(env, PRIMARY, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
+    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B1111333', amountMinor: 315000 }, e.cookie);
+    await command(env, PRIMARY, `/approve_statement ${String(c.json.claimId)} 3150 statement line checked, payer matches`);
     await processOutbox(env);
     expect(count(`entitlements WHERE status = 'active'`)).toBe(1);
     await command(env, PRIMARY, '/dashboard');

@@ -11,7 +11,7 @@ import { buildSnapshot, renderReportEmail } from '../../apps/worker/src/reports/
 import type { Env } from '../../apps/worker/src/core.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createD1, migrationsDir, seed } from '../helpers/d1.ts';
+import { createD1, migrationsDir, seedLegacy } from '../helpers/d1.ts';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -25,8 +25,8 @@ beforeEach(() => {
 });
 
 type Kind = 'influencer1_link' | 'influencer2' | 'client_ads';
-// 007C WO-208: Kmoney (link) 3,000, Bertemios (questionnaire) 3,150, M_S Trading 3,300.
-const PRICE: Record<Kind, number> = { influencer1_link: 300000, influencer2: 315000, client_ads: 330000 };
+// Final pricing (MC-HOTFIX-002): Kmoney (link) 3,000, Bertemios 3,000, M_S Trading 3,150; all measured against 3,300.
+const PRICE: Record<Kind, number> = { influencer1_link: 300000, influencer2: 300000, client_ads: 315000 };
 let seq = 0;
 
 /** n open claims of one kind, each with an exact-amount merchant credit; returns [claimId, creditId] pairs. */
@@ -64,7 +64,7 @@ describe('commission calculation (pure)', () => {
   it('500 ETB only for a validated Influencer 1 link enrollment at a price above the commission', () => {
     expect(affiliateCommission({ pricing_basis: 'influencer1_link', affiliate_id: 'aff1', price_minor: 300000 })).toEqual({ grossMinor: 300000, commissionMinor: 50000, companyShareMinor: 250000 });
     expect(affiliateCommission({ pricing_basis: 'influencer2', affiliate_id: null, price_minor: 300000 })).toBeNull(); // no approved Influencer 2 rule
-    expect(affiliateCommission({ pricing_basis: 'client_ads', affiliate_id: null, price_minor: 330000 })).toBeNull();
+    expect(affiliateCommission({ pricing_basis: 'client_ads', affiliate_id: null, price_minor: 315000 })).toBeNull();
     expect(affiliateCommission({ pricing_basis: 'influencer1_link', affiliate_id: null, price_minor: 300000 })).toBeNull(); // no validated link
     expect(affiliateCommission({ pricing_basis: null, affiliate_id: 'aff1', price_minor: 300000 })).toBeNull(); // legacy record
     expect(affiliateCommission({ pricing_basis: 'influencer1_link', affiliate_id: 'aff1', price_minor: 50000 })).toBeNull();
@@ -77,7 +77,7 @@ describe('commission ledger through the real allocation path', () => {
   it.each([1, 10, 100, 1000])('%i verified Influencer 1 payments → 500 ETB commission and 2,500 ETB company share each', async (n) => {
     expect(await approveAll(seedOpen('influencer1_link', n))).toBe(n);
     expect(ledger()).toEqual({ n, gross: n * 300000, commission: n * 50000, company: n * 250000 });
-  });
+  }, 30_000); // the 1,000-payment case is CPU-bound and timed out once under a loaded machine (5 s default)
 
   it('1 payment through the admin command: 3,000 gross, 500 commission, 2,500 company share', async () => {
     const a = await enroll(env, '7600000001', 'CREATOR');
@@ -146,21 +146,21 @@ describe('commission ledger through the real allocation path', () => {
 });
 
 describe('mixed campaign: dashboard figures and the Kmoney email reconcile (007C WO-211..213)', () => {
-  it('100 Kmoney + 100 Bertemios + 100 direct → revenue 945,000, commission 50,000, company share 895,000 ETB', async () => {
+  it('100 Kmoney + 100 Bertemios + 100 direct → revenue 915,000, commission 50,000, company share 865,000 ETB', async () => {
     expect(await approveAll([...seedOpen('influencer1_link', 100), ...seedOpen('influencer2', 100), ...seedOpen('client_ads', 100)])).toBe(300);
     const ds = (await loadDataset(env.DB))!;
     const x = computeAnalytics(ds, DAY, {}, clock.now());
-    expect(x.finance).toEqual({ verifiedRevenueMinor: 94_500_000, affiliateRevenueMinor: 30_000_000, nonAffiliateRevenueMinor: 64_500_000, commissionMinor: 5_000_000, companyShareMinor: 89_500_000 });
+    expect(x.finance).toEqual({ verifiedRevenueMinor: 91_500_000, affiliateRevenueMinor: 30_000_000, nonAffiliateRevenueMinor: 61_500_000, commissionMinor: 5_000_000, companyShareMinor: 86_500_000 });
     expect(x.affiliate).toEqual({ verifiedPayments: 100, grossRevenueMinor: 30_000_000, commissionPerPaymentMinor: 50000, commissionMinor: 5_000_000, commissionOnHoldMinor: 0, companyShareMinor: 25_000_000 });
     const by = Object.fromEntries(x.byCategory.map((r) => [r.category, r]));
     // Collected revenue is the frozen fee actually paid; the discount is shown apart and never subtracted again.
     expect(by.influencer1_link).toMatchObject({ verified: 100, verifiedRevenueMinor: 30_000_000, discountMinor: 3_000_000 });
-    expect(by.influencer2).toMatchObject({ verified: 100, verifiedRevenueMinor: 31_500_000, discountMinor: 1_500_000 });
-    expect(by.client_ads).toMatchObject({ verified: 100, verifiedRevenueMinor: 33_000_000, discountMinor: 0 });
+    expect(by.influencer2).toMatchObject({ verified: 100, verifiedRevenueMinor: 30_000_000, discountMinor: 3_000_000 });
+    expect(by.client_ads).toMatchObject({ verified: 100, verifiedRevenueMinor: 31_500_000, discountMinor: 1_500_000 }); // 150 ETB off 3,300 each
     // Bertemios and direct: no commission liability, company share = collected revenue.
     const others = computeAnalytics(ds, DAY, { categories: ['influencer2'] }, clock.now()).finance;
-    expect(others).toMatchObject({ verifiedRevenueMinor: 31_500_000, commissionMinor: 0, companyShareMinor: 31_500_000 });
-    expect(computeAnalytics(ds, DAY, { categories: ['client_ads'] }, clock.now()).finance).toMatchObject({ verifiedRevenueMinor: 33_000_000, commissionMinor: 0, companyShareMinor: 33_000_000 });
+    expect(others).toMatchObject({ verifiedRevenueMinor: 30_000_000, commissionMinor: 0, companyShareMinor: 30_000_000 });
+    expect(computeAnalytics(ds, DAY, { categories: ['client_ads'] }, clock.now()).finance).toMatchObject({ verifiedRevenueMinor: 31_500_000, commissionMinor: 0, companyShareMinor: 31_500_000 });
     expect(ledger()).toEqual({ n: 100, gross: 30_000_000, commission: 5_000_000, company: 25_000_000 });
 
     const camp = q<{ name: string; opens_at: string }>(`SELECT name, opens_at FROM campaigns WHERE id = 'mc1'`);
@@ -174,12 +174,12 @@ describe('mixed campaign: dashboard figures and the Kmoney email reconcile (007C
     expect(mail.text).toContain('- Your commission earned: 50,000.00 ETB');
     expect(mail.text).toContain('- M_S Trading share of these payments: 250,000.00 ETB');
     expect(mail.text).toContain('- Commission per verified paying customer: 500.00 ETB');
-    expect(mail.text).not.toMatch(/945,000|895,000|315,000|Bertemios|M_S Trading \(questionnaire\)/); // Kmoney sees only their own link
+    expect(mail.text).not.toMatch(/915,000|865,000|315,000|Bertemios|M_S Trading \(questionnaire\)/); // Kmoney sees only their own link
   });
 
   it('historical prices stay as charged; repeated and concurrent approvals change nothing', async () => {
-    // A Bertemios customer who enrolled at the old 3,000 keeps 3,000: revenue is never recalculated at the new price.
-    const old = seedOpen('influencer2', 1, { price: 300000 });
+    // A Bertemios customer who enrolled at an earlier 3,150 keeps 3,150: revenue is never recalculated at the new price.
+    const old = seedOpen('influencer2', 1, { price: 315000 });
     const fresh = seedOpen('influencer2', 1);
     const kmoney = seedOpen('influencer1_link', 2);
     expect(await approveAll([...old, ...fresh, ...kmoney])).toBe(4);
@@ -203,7 +203,7 @@ describe('migration 0007 backfill', () => {
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const at = files.findIndex((f) => f.startsWith('0007_'));
     for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
-    seed(d);
+    seedLegacy(d);
     const T = '2026-12-12T06:00:00.000Z';
     const row = (k: string, src: string, basis: string, aff: string | null, price: number, paid: boolean) => {
       d.raw.prepare(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method, attribution_affiliate_id, source_selected_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(`p${k}`, `82${k}`, T, src, aff ? 'affiliate_link' : 'self_reported', aff, T);

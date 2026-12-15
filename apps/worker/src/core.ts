@@ -30,6 +30,7 @@ export interface Env {
   RECEIPT_PROCESSOR_TOKEN?: string;
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
+  DEMO_RESET_ON_START?: string; // 'true' (non-production only): an explicit /start by a customer without an enrollment restarts onboarding
   SUPPORT_TICKETS_ENABLED?: string; // 'true': two-way support tickets (007C WO-220..225); otherwise the contact line only
   DASHBOARD_ROLES?: string; // 'tgid:role,...' with role owner | finance | support | viewer (007C WO-223)
   INFLUENCER_2_NAME?: string;
@@ -83,6 +84,7 @@ export function config(env: Env) {
     influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Kmoney', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Bertemios' },
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
     supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
+    demoReset: env.DEMO_RESET_ON_START === 'true' && env.ENVIRONMENT !== 'production',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : ('disabled' as const),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
@@ -215,6 +217,7 @@ export interface Campaign {
   direct_price_minor: number;
   referral_price_minor: number;
   influencer2_price_minor: number | null;
+  reference_price_minor: number | null;
   status: 'active' | 'paused' | 'closed';
   opens_at: string;
   closes_at: string;

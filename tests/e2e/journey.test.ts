@@ -43,8 +43,8 @@ describe('integrated synthetic enrollment journey via the optional website (WO-0
     const device = await pairDevice(env);
     const A = '7600000001', B = '7600000002';
     const a = await journey(A, { link: 'ref_CREATOR' }, cbeScreenshot('3,000.00', 'FT26345J0URA'), T0 + 60_000);
-    const b = await journey(B, { answer: 'M_S Trading' }, telebirrReceipt('3,300', 'DLJOURNEYB1'), T0 + 120_000);
-    expect([a.price, b.price]).toEqual([300000, 330000]);
+    const b = await journey(B, { answer: 'M_S Trading' }, telebirrReceipt('3,150', 'DLJOURNEYB1'), T0 + 120_000);
+    expect([a.price, b.price]).toEqual([300000, 315000]);
     expect(q(`SELECT pricing_basis FROM enrollments WHERE id = (SELECT e.id FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?)`, A)).toEqual({ pricing_basis: 'influencer1_link' });
 
     // 10. Synthetic incoming credits arrive from the paired merchant device (one duplicate is ignored).
@@ -89,10 +89,10 @@ describe('integrated synthetic enrollment journey via the optional website (WO-0
     const ds = (await loadDataset(env.DB))!;
     const range = resolveRange('today', clock.now(), { opens_at: '2026-12-10T21:00:00.000Z' })!;
     const an = computeAnalytics(ds, range, {}, clock.now());
-    expect(an.activity).toMatchObject({ newUsers: 2, registrationCompleted: 2, claimsSubmitted: 2, verifiedPayments: 2, verifiedRevenueMinor: 630000, discountMinor: 30000, discountedEnrollments: 1, regularEnrollments: 1, invitationsIssued: 2, admissions: 2 });
-    expect(an.activity.providers).toEqual({ cbe: { count: 1, revenueMinor: 300000 }, telebirr: { count: 1, revenueMinor: 330000 } });
+    expect(an.activity).toMatchObject({ newUsers: 2, registrationCompleted: 2, claimsSubmitted: 2, verifiedPayments: 2, verifiedRevenueMinor: 615000, discountMinor: 45000, discountedEnrollments: 2, regularEnrollments: 0, invitationsIssued: 2, admissions: 2 });
+    expect(an.activity.providers).toEqual({ cbe: { count: 1, revenueMinor: 300000 }, telebirr: { count: 1, revenueMinor: 315000 } });
     expect(an.byCategory.find((x) => x.category === 'influencer1_link')).toMatchObject({ users: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 300000 });
-    expect(an.byCategory.find((x) => x.category === 'client_ads')).toMatchObject({ users: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 330000 });
+    expect(an.byCategory.find((x) => x.category === 'client_ads')).toMatchObject({ users: 1, verified: 1, admitted: 1, verifiedRevenueMinor: 315000 });
 
     // 19. The next day's Influencer 1 report counts only the affiliate-link customer.
     clock.now = () => Date.parse('2026-12-11T21:10:00.000Z'); // 00:10 EAT 12 Dec
@@ -101,6 +101,6 @@ describe('integrated synthetic enrollment journey via the optional website (WO-0
     expect(snap.periodStartDate).toBe('2026-12-11');
     expect(snap.link.period).toMatchObject({ newUsers: 1, registrationCompleted: 1, verifiedPayments: 1, admissions: 1, verifiedRevenueMinor: 300000, pendingConfirmations: 0 });
     expect((snap as unknown as Record<string, unknown>).selfReported).toBeUndefined();
-    expect(JSON.stringify(snap)).not.toMatch(new RegExp(`${A}|${B}|${a.ref}|${b.ref}|330000`));
+    expect(JSON.stringify(snap)).not.toMatch(new RegExp(`${A}|${B}|${a.ref}|${b.ref}|315000`));
   });
 });

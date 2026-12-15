@@ -17,7 +17,7 @@ describe('About master copies', () => {
     expect(ABOUT.am).toBe(normalizeAbout(am));
     expect(ABOUT.am.startsWith('✨2027 The Elite Circle Masterclass\n')).toBe(true);
     expect(ABOUT.am).not.toContain('\uFFFD'); // no mojibake / replacement characters
-    expect(ABOUT.am).toContain('@M_STRADING_MASTERCLASS'); // the Grade 12 contact is part of the copy, untouched
+    expect(ABOUT.am).toContain('@M_STrading_MASTERCLASS'); // the Grade 12 contact is part of the copy, untouched
   });
 
   it('English is exactly the founder document when supplied, and null (blocked) until then: nothing is invented', () => {

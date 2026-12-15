@@ -112,12 +112,12 @@ async function campaignDay() {
   await startIn(env, '7500000011');
   await tap(env, '7500000011', 'M_S Trading');
   const b = await enroll(env, '7500000011', undefined, null);
-  const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 330000 }, b.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} 3300 statement line checked, synthetic`);
+  const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 315000 }, b.cookie);
+  await command(env, ADMIN, `/approve_statement ${String(cb.json.claimId)} 3150 statement line checked, synthetic`);
   await command(env, '7500000013', '/start'); // pending: never answers
   const c = await enroll(env, '7500000012', undefined, 'influencer2');
-  const cc = await call(env, 'POST', '/api/claims', { provider: 'telebirr', reference: 'TB26RPT0001', amountMinor: 315000 }, c.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(cc.json.claimId)} 3150 statement line checked, synthetic`); // 007C: Bertemios 3,150
+  const cc = await call(env, 'POST', '/api/claims', { provider: 'telebirr', reference: 'TB26RPT0001', amountMinor: 300000 }, c.cookie);
+  await command(env, ADMIN, `/approve_statement ${String(cc.json.claimId)} 3000 statement line checked, synthetic`); // Bertemios 3,000
 }
 
 describe('daily Influencer 1 report', () => {
@@ -357,12 +357,12 @@ describe('daily Influencer 1 report', () => {
     expect(preview.headers.get('content-security-policy')).toMatch(/sandbox/);
     expect(preview.text).toContain('Daily report for Creator One (SYNTHETIC)');
     const an = JSON.parse((await req('/dashboard/api/analytics?range=yesterday', h)).text);
-    expect(an.activity).toMatchObject({ newUsers: 4, newUsersClassified: 3, newUsersPending: 1, newUsersLegacy: 0, verifiedPayments: 3, verifiedRevenueMinor: 945000, discountMinor: 45000 });
+    expect(an.activity).toMatchObject({ newUsers: 4, newUsersClassified: 3, newUsersPending: 1, newUsersLegacy: 0, verifiedPayments: 3, verifiedRevenueMinor: 915000, discountMinor: 75000 });
     // Three active sources, each with its own row; the unanswered user is pending, never M_S Trading.
     const by = Object.fromEntries(an.byCategory.map((r: { category: string }) => [r.category, r]));
     expect(by.influencer1_link).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
-    expect(by.influencer2).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 315000, discountMinor: 15000 });
-    expect(by.client_ads).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 330000, discountMinor: 0 });
+    expect(by.influencer2).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 300000, discountMinor: 30000 });
+    expect(by.client_ads).toMatchObject({ users: 1, verified: 1, verifiedRevenueMinor: 315000, discountMinor: 15000 });
     expect(by.pending).toMatchObject({ users: 1, registrationCompleted: 0, verified: 0 });
     expect(an.labels).toMatchObject({ influencer1_link: 'Creator One (SYNTHETIC) (affiliate link)', influencer2: 'Creator Two (SYNTHETIC) (questionnaire)', client_ads: 'M_S Trading (questionnaire)' });
   });

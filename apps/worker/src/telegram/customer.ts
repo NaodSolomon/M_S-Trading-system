@@ -6,6 +6,7 @@
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
 import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
+import { referencePrice } from '@mc/domain';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
@@ -76,9 +77,30 @@ function languagePicker(env: Env, resume: 's' | 'b' | 'm' | 'a'): BotReply {
   return view(ctx, t('en', resume === 'm' ? 'language_choose' : 'welcome_language'), [[{ text: label('en', 'lang_am'), callback_data: `l:am:${resume}` }, { text: label('en', 'lang_en'), callback_data: `l:en:${resume}` }]]);
 }
 
+/**
+ * DEMO_RESET_ON_START (staging only, never production): lets the same Telegram account re-run every onboarding journey.
+ * Only a customer without an enrollment is touched, and only language, source, link attribution, the open questionnaire,
+ * unfinished steps and support compose. Enrollments, claims, credits, allocations, commissions, invitations, entitlements
+ * and the audit log are never changed. The first-touch trigger is passed through its audited admin_correction path.
+ */
+async function demoReset(env: Env, tgId: string) {
+  const p = await ensureParticipant(env.DB, tgId);
+  if (await enrollmentOf(env, tgId)) return;
+  const now = nowIso();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE participants SET acquisition_source = NULL, attribution_method = 'admin_correction', attribution_affiliate_id = NULL WHERE id = ? AND acquisition_source IS NOT NULL`).bind(p.id),
+    env.DB.prepare(`UPDATE participants SET attribution_method = NULL, source_selected_at = NULL, registration_started_at = NULL, language = NULL WHERE id = ? AND acquisition_source IS NULL`).bind(p.id),
+    env.DB.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM bot_flows WHERE telegram_user_id = ?').bind(tgId),
+    env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) VALUES (?, 'system', 'demo_reset', ?, ?)`).bind(now, p.id, JSON.stringify({ had_source: p.acquisition_source ?? null })),
+  ]);
+  await endCompose(env, tgId);
+}
+
 async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   const db = env.DB;
   const camp = await getCampaign(db);
+  if (config(env).demoReset) await demoReset(env, who.id);
   let p = await ensureParticipant(db, who.id);
   let badLink = false;
   if (camp && args[0]) {
@@ -115,12 +137,13 @@ function feeView(ctx: Ctx, camp: Campaign, p: ParticipantRow): BotReply {
   const price = priceOf(ctx.env, camp, category);
   const fee = birr(price);
   const affiliate = p.attribution_method === 'affiliate_link';
-  // WO-210: the Bertemios answer shows the standard fee, the discount and the fee; never before the answer (D-rule).
-  const discounted = category === 'influencer2' && price < camp.direct_price_minor;
+  // Every ordinary category is discounted against the original reference price (3,300 ETB): the fee is shown with the
+  // original, the discount and the fee, only after the source is known (never before the answer). The fee itself is
+  // the server-side category price; nothing here is hard-coded.
+  const reference = referencePrice(camp);
   const parts = [
-    discounted
-      ? msg(ctx, 'fee_discount', { standard_fee: birr(camp.direct_price_minor), discount: birr(camp.direct_price_minor - price), fee })
-      : msg(ctx, affiliate ? 'affiliate_welcome' : 'fee', { fee }),
+    ...(affiliate ? [msg(ctx, 'affiliate_welcome')] : []),
+    price < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), discount: birr(reference - price), fee }) : msg(ctx, 'fee', { fee }),
   ];
   if (!enrollmentOpen(ctx.env, camp)) parts.push(msg(ctx, 'registration_closed'));
   const rows = [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')]];

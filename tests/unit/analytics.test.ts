@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-12-13T06:00:00.000Z');
 const P = (id: string, created_at: string, category: Dataset['participants'][number]['category'], registration_started_at: string | null = null) => ({ id, created_at, category, source_selected_at: category === 'pending' || category === 'legacy' ? null : created_at, registration_started_at });
 
 const ds: Dataset = {
-  directPriceMinor: 330000,
+  referencePriceMinor: 330000,
   participants: [
     P('p1', '2026-12-12T08:00:00.000Z', 'influencer1_link', '2026-12-12T08:10:00.000Z'),
     P('p2', '2026-12-11T21:00:00.000Z', 'legacy_influencer1_self'), // first instant of the day: inside (retired answer)

@@ -84,7 +84,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     if ('error' in q) return c.json({ error: q.error }, 400);
     const ds = (await loadDataset(c.env.DB))!;
     const result = computeAnalytics(ds, q.range, q.filters, clock.now());
-    return c.json({ campaign: { name: q.camp.name, directPriceMinor: q.camp.direct_price_minor, referralPriceMinor: q.camp.referral_price_minor }, labels: categoryLabels(c.env), ...result });
+    return c.json({ campaign: { name: q.camp.name, directPriceMinor: q.camp.direct_price_minor, referencePriceMinor: q.camp.reference_price_minor ?? q.camp.direct_price_minor, referralPriceMinor: q.camp.referral_price_minor }, labels: categoryLabels(c.env), ...result });
   });
 
   app.get('/dashboard/api/operations', requirePerm('analytics'), async (c) => {

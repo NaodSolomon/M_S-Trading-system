@@ -15,8 +15,8 @@ const OTHER = '7000000002';
 
 async function paidEnrollment(tgId = USER) {
   const e = await enroll(env, tgId);
-  const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
-  await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
+  const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 315000 }, e.cookie);
+  await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3150 statement line checked, payer matches`);
   await processOutbox(env);
   return String(e.json.enrollmentId);
 }
@@ -30,7 +30,8 @@ describe('customer commands', () => {
     await tap(env, USER, 'English');
     const text = lastReply(USER);
     expect(text).toBe(t('en', 'direct_welcome'));
-    expect(text).not.toMatch(/ETB|discount|cannot be changed/i);
+    expect(text.split('\n\n').at(-1)).toBe('📍 How did you hear about our masterclass?'); // the question reveals no price or discount
+    expect(text).not.toMatch(/ETB|cannot be changed/i);
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']); // 007C WO-209 default name
     await command(env, USER, '/start'); // saved language: no second language prompt
     expect(lastReply(USER)).toContain('How did you hear about our masterclass?');
@@ -42,9 +43,9 @@ describe('customer commands', () => {
     await command(env, USER, '/start ref_creator');
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
     await tap(env, USER, 'አማርኛ');
-    expect(lastReply(USER)).toBe(t('am', 'affiliate_welcome', { fee: '3,000' })); // EN-04, founder Amharic
+    expect(lastReply(USER)).toBe(`${t('am', 'affiliate_welcome')}\n\n${t('am', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`); // EN-04, founder Amharic
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
-    expect(lastReply(USER)).not.toMatch(/CREATOR|3,300|enroll\.example\.test/); // no code, no other price, no website
+    expect(lastReply(USER)).not.toMatch(/CREATOR|3,150|enroll\.example\.test/); // no code, no other price, no website
     // Invalid code: no discount, no code echoed; the question follows (M34).
     await startIn(env, OTHER, 'en', 'ref_BOGUS');
     expect(lastReply(OTHER)).toContain('We could not recognize that link. How did you hear about our masterclass?');
@@ -67,11 +68,11 @@ describe('customer commands', () => {
     expect(lastReply(USER)).toBe('📍 You have not registered yet.');
     const e = await enroll(env, USER);
     await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/^🎉 Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b>3,300 ETB<\/b>\./);
-    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
+    expect(lastReply(USER)).toMatch(/^🎉 Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b>3,150 ETB<\/b>\./);
+    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 315000 }, e.cookie);
     await command(env, USER, '/status');
     expect(lastReply(USER)).toBe('⌛ We have received your payment details and are waiting to confirm the transaction.');
-    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
+    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3150 statement line checked, payer matches`);
     // Status before the queued invitation job ran: the link is created now and sent with EN-31 (no "preparing" message).
     await command(env, USER, '/status');
     const link = inviteLinkFor(USER)!;
@@ -158,10 +159,10 @@ describe('admin security', () => {
     const eid = await paidEnrollment();
     const link = inviteLinkFor(USER)!;
     await command(env, ADMIN, `/participant ${USER}`);
-    expect(lastReply(ADMIN)).toMatch(new RegExp(`Enrollment ${eid} \\[paid\\] 3,300 ETB direct`));
+    expect(lastReply(ADMIN)).toMatch(new RegExp(`Enrollment ${eid} \\[paid\\] 3,150 ETB direct`));
     expect(lastReply(ADMIN)).toMatch(/Source: client_ads \(self_reported\)/);
     await command(env, ADMIN, `/enrollment ${eid}`);
-    expect(lastReply(ADMIN)).toMatch(/Claim c_\w+ cbe ref \*{8}4321 3,300 ETB \[approved\]/);
+    expect(lastReply(ADMIN)).toMatch(/Claim c_\w+ cbe ref \*{8}4321 3,150 ETB \[approved\]/);
     expect(lastReply(ADMIN)).toMatch(/entitlement active; invites 1 \(latest active\); joined no/);
     // Support can look an enrollment up by the last characters the customer sees (M02 shows them masked).
     await command(env, ADMIN, `/enrollment ${eid.slice(-4)}`);

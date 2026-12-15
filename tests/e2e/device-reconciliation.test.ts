@@ -47,7 +47,7 @@ function credit(p: Partial<Record<string, unknown>> = {}) {
     type: 'credit',
     provider: 'cbe',
     reference: 'FT00A1234567',
-    amountMinor: 330000,
+    amountMinor: 315000,
     currency: 'ETB',
     accountRef: '1234',
     payerHint: '9876',
@@ -109,7 +109,7 @@ describe('device authentication', () => {
     const r4 = await signed(d, '/device/events', { events: [credit({ amountMinor: 1000 })] }); // same reference, different amount
     expect(r4.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
     expect(count('incoming_credits')).toBe(1);
-    expect(q('SELECT amount_minor FROM incoming_credits')).toEqual({ amount_minor: 330000 }); // the first record is kept
+    expect(q('SELECT amount_minor FROM incoming_credits')).toEqual({ amount_minor: 315000 }); // the first record is kept
   });
 
   it('WO-162: one credit seen by SMS and by notification is one credit with two observations; a mismatch alerts, a match does not', async () => {
@@ -269,7 +269,7 @@ describe('automated reconciliation (synthetic)', () => {
     ({ env, db } = makeEnv(AUTO));
     d = await pair();
     const c = await claim('7100000006', 'FT00A1234567', { payerHint: '9876' });
-    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 seen in CBE statement, payer name matches`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3150 seen in CBE statement, payer name matches`);
     const late = await signed(d, '/device/events', { events: [credit()] });
     expect(late.json.acks?.[0]).toMatchObject({ status: 'duplicate', reason: 'reference_already_recorded' });
     expect(count('allocations')).toBe(1);
@@ -315,7 +315,7 @@ describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
     ({ env, db } = makeEnv());
     d = await pair();
     const c = await claim('7600000001', 'FT00A1234567');
-    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 verified in statement`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3150 verified in statement`);
     mockTelegram.calls = [];
     await Promise.all([processOutbox(env), processOutbox(env), processOutbox(env)]);
     expect(mockTelegram.calls.filter((x) => x.method === 'createChatInviteLink')).toHaveLength(1);
@@ -337,7 +337,7 @@ describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
     const c = await claim('7600000003', 'FT00A1234567', { payerHint: '9876' });
     // simulate a credit committed while its match attempt died
     db.raw.exec(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
-                 VALUES ('k9', 'device', 'cbe', 'FT00A1234567', 330000, 'ETB', '1234', '9876', 'synthetic-cbe-v1', 1, '${new Date(T0).toISOString()}', '${new Date(T0).toISOString()}')`);
+                 VALUES ('k9', 'device', 'cbe', 'FT00A1234567', 315000, 'ETB', '1234', '9876', 'synthetic-cbe-v1', 1, '${new Date(T0).toISOString()}', '${new Date(T0).toISOString()}')`);
     expect(claimRow(c.claimId).status).toBe('pending');
     const { runScheduled } = await import('../../apps/worker/src/jobs/scheduled.ts');
     await runScheduled(env, '*/5 * * * *');
@@ -348,7 +348,7 @@ describe('review regressions (MC-OVERNIGHT-001 reviewer findings)', () => {
     ({ env, db } = makeEnv());
     d = await pair();
     const c = await claim('7600000005', 'FT00A1234567');
-    await command(env, ADMIN, `/approve_statement ${c.claimId} 3300 verified in statement`);
+    await command(env, ADMIN, `/approve_statement ${c.claimId} 3150 verified in statement`);
     await command(env, ADMIN, `/reject ${c.claimId} oops wrong claim id`);
     expect(lastReply(ADMIN)).toMatch(/is approved; nothing changed/);
     expect(count(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'rejected:%'`)).toBe(0);

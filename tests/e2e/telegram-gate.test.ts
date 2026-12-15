@@ -241,8 +241,8 @@ describe('public access: webhook boundary', () => {
 
   it('identity-bound group admission: a customer holding someone else\'s invite link is not approved; the owner is', async () => {
     const e = await enroll(env, CUSTOMER);
-    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 330000 }, e.cookie);
-    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3300 statement line checked, payer matches`);
+    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 315000 }, e.cookie);
+    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3150 statement line checked, payer matches`);
     await processOutbox(env);
     const link = inviteLinkFor(CUSTOMER)!;
     expect(link).toBeTruthy();

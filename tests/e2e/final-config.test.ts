@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { liveEmailProblems, type Env } from '../../apps/worker/src/core.ts';
 import { t } from '../../apps/worker/src/telegram/messages.ts';
-import { ADMIN, command, lastReply, makeEnv, mockTelegram, startIn, tap } from '../helpers/env.ts';
+import { ADMIN, command, lastButtons, lastReply, makeEnv, mockTelegram, startIn, tap } from '../helpers/env.ts';
 
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
@@ -89,45 +89,58 @@ describe('real email never carries synthetic or staging reports to the genuine r
   });
 });
 
-describe('questionnaire, Grade 12 notice and emoji (WO-11, WO-12, WO-13, WO-14)', () => {
+describe('questionnaire, Grade 12 notice and final prices (MC-HOTFIX-002)', () => {
   const labelsOf = () => [...mockTelegram.calls].reverse().find((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U)!;
-  const G12 = { en: 'If you are a Grade 12 student, please use the following Telegram username to register:', am: 'የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦' };
+  const G12 = {
+    en: ['🎁 <b>Special Discount for Grade 12 Students</b>', 'Students who did not pass the Grade 12 National Examination are eligible for an additional enrollment discount upon providing valid proof of their examination results.', 'To claim this discount and complete your registration, please contact:', '➡️ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>'],
+    am: ['🎁 <b>ለ12ኛ ክፍል ተማሪዎች የተዘጋጀ ልዩ ቅናሽ</b>', 'የ12ኛ ክፍል ብሔራዊ ፈተናን ያላለፉ ተማሪዎች የፈተና ውጤታቸውን ትክክለኛ ማስረጃ ሲያቀርቡ ተጨማሪ የምዝገባ ቅናሽ ያገኛሉ።', 'ይህንን ቅናሽ ለማግኘት እና ምዝገባዎን ለማጠናቀቅ እባክዎ የሚከተለውን አድራሻ ያናግሩ፦', '➡️ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>'],
+  };
+  const FEE = {
+    en: (o: string, d: string, f: string) => `💰 Original enrollment fee: ${o} ETB\n\n🎁 Your discount: ${d} ETB\n\n✔️ Your enrollment fee: <b>${f} ETB</b>`,
+    am: (o: string, d: string, f: string) => `💰 መደበኛ የምዝገባ ክፍያ፦ ${o} ብር\n\n🎁 የተሰጥዎት ቅናሽ፦ ${d} ብር\n\n✔️ የሚከፍሉት የምዝገባ ክፍያ፦ <b>${f} ብር</b>`,
+  };
 
   for (const l of ['en', 'am'] as const) {
-    it(`${l}: the question shows two plain source buttons, no price or discount; the Grade 12 notice is a clickable username, once`, async () => {
+    it(`${l}: welcome = approved Grade 12 notice (clickable, once) + a neutral question with two plain buttons; no price or discount hint`, async () => {
       ({ env, db } = makeEnv({ INFLUENCER_2_NAME: 'Bertemios' }));
       await startIn(env, U, l);
       const m = labelsOf();
       const text = String(m.params.text);
-      expect(text).toContain(G12[l]);
-      expect(text).toContain('<a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>');
-      expect(text.split('@M_STrading_MASTERCLASS</a>')).toHaveLength(2); // exactly once
-      expect(text).not.toMatch(/\d{1,3},\d{3}|ETB|ብር|discount|ቅናሽ/);
+      expect(text).toContain(G12[l].join('\n\n'));
+      expect(text.split('@M_STrading_MASTERCLASS</a>')).toHaveLength(2);
+      expect(text.indexOf(G12[l][0]!)).toBeLessThan(text.indexOf('📍')); // the notice comes before the question
+      const question = text.split('\n\n').at(-1)!;
+      expect(question).not.toMatch(/\d|ETB|ብር|discount|ቅናሽ|🎁|🎟|💰|✔️/);
+      expect(text).not.toMatch(/\d{1,3},\d{3}|ETB|ብር/);
       const buttons = (m.params.reply_markup as { inline_keyboard: { text: string }[][] }).inline_keyboard.flat().map((b) => b.text);
       expect(buttons).toEqual(['Bertemios', 'M_S Trading']);
       for (const b of buttons) expect(b).not.toMatch(/\d|ETB|%|\p{Extended_Pictographic}/u);
+      // The bot never asks for exam documents and never changes a fee on a claim of eligibility.
+      expect(text).not.toMatch(/upload|send (us )?(your|a) (document|photo)|ሰነድ ይላኩ/i);
     });
   }
 
-  it('the answers show the right fee: Bertemios 3,150 with the 150 discount, M_S Trading 3,300 without any discount line', async () => {
+  it('answers: Bertemios 3,000 (300 off), M_S Trading 3,150 (150 off), Kmoney link 3,000 (300 off): all against 3,300, in both languages', async () => {
     ({ env, db } = makeEnv({ INFLUENCER_2_NAME: 'Bertemios' }));
     await startIn(env, U, 'en');
     await tap(env, U, 'Bertemios');
-    expect(lastReply(U)).toContain('Original enrollment fee: 3,300 ETB');
-    expect(lastReply(U)).toContain('Your discount: 150 ETB');
-    expect(lastReply(U)).toContain('Your enrollment fee: <b>3,150 ETB</b>');
+    expect(lastReply(U)).toBe(FEE.en('3,300', '300', '3,000'));
     const V = '7900000051';
-    await startIn(env, V, 'en');
+    await startIn(env, V, 'am');
     await tap(env, V, 'M_S Trading');
-    expect(lastReply(V)).toContain('Your enrollment fee is <b>3,300 ETB</b>');
-    expect(lastReply(V)).not.toMatch(/discount/i);
-  });
-
-  it('an affiliate-link customer still gets 3,000 ETB with no question, and sees the Grade 12 notice', async () => {
-    await startIn(env, U, 'en', 'ref_CREATOR');
-    expect(lastReply(U)).toContain(G12.en);
-    expect(lastReply(U)).toContain('Your enrollment fee is <b>3,000 ETB</b>');
-    expect(db.raw.prepare('SELECT acquisition_source s, attribution_method m FROM participants').get()).toEqual({ s: 'influencer1', m: 'affiliate_link' });
+    expect(lastReply(V)).toBe(FEE.am('3,300', '150', '3,150'));
+    const K = '7900000052';
+    await startIn(env, K, 'en', 'ref_CREATOR');
+    expect(lastReply(K)).toContain(G12.en.join('\n\n'));
+    expect(lastReply(K)).toContain(FEE.en('3,300', '300', '3,000'));
+    expect(lastButtons(K).some(([, d]) => d.startsWith('src:'))).toBe(false);
+    expect(db.raw.prepare('SELECT acquisition_source s, attribution_method m FROM participants WHERE telegram_user_id = ?').get(K)).toEqual({ s: 'influencer1', m: 'affiliate_link' });
+    // Frozen at registration from the server price, never the 3,300 reference.
+    for (const [u, price] of [[U, 300000], [V, 315000], [K, 300000]] as const) {
+      await tap(env, u, u === V ? 'አሁን ይመዝገቡ' : 'Register Now');
+      expect(db.raw.prepare('SELECT price_minor p FROM enrollments e JOIN participants x ON x.id = e.participant_id WHERE x.telegram_user_id = ?').get(u)).toEqual({ p: price });
+    }
+    expect(db.raw.prepare('SELECT count(*) n FROM enrollments WHERE price_minor = 330000').get()).toEqual({ n: 0 });
   });
 
   it('custom emoji ids render as tg-emoji with the Unicode inside; a refused custom emoji is retried once as plain Unicode, buttons and data intact', async () => {

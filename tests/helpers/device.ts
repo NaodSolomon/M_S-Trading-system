@@ -37,7 +37,7 @@ export function creditEvent(p: Record<string, unknown> = {}) {
     type: 'credit',
     provider: 'cbe',
     reference: 'FT00A1234567',
-    amountMinor: 330000,
+    amountMinor: 315000,
     currency: 'ETB',
     accountRef: '1234',
     payerHint: '9876',

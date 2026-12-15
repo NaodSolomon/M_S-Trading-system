@@ -10,7 +10,7 @@ const M: QaManifest = {
   target_receiver: 'QA-MERCHANT-01',
   clock: '2026-12-14T09:00:00+03:00',
   eligible_period: { start: '2026-12-12T00:00:00+03:00', end: '2026-12-19T23:59:59+03:00' },
-  pricing_profiles: { A: { required_amount_minor: 300000 }, S: { required_amount_minor: 330000 } },
+  pricing_profiles: { A: { required_amount_minor: 300000 }, S: { required_amount_minor: 315000 } },
   runs: [],
 };
 const ETB = (minor: number) => (minor / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
@@ -28,7 +28,7 @@ const event = (id: string, ref: string, amount: number, p: Partial<QaEvent> = {}
   ...p,
 });
 function run(profile: 'A' | 'S', ref: string, events: QaEvent[], ledger: QaLedger, scenario = 'match', d: Record<string, unknown> = {}): QaRun {
-  const price = profile === 'A' ? 300000 : 330000;
+  const price = profile === 'A' ? 300000 : 315000;
   return {
     run_id: 'T',
     case_id: 'T',
@@ -44,7 +44,7 @@ const go = (r: QaRun, lang: 'en' | 'am' = 'en') => runScenario(M, r, { lang, rea
 
 describe('QA harness (WO-M130..M135, M138)', () => {
   it('matched trusted event + confirmed ledger: one simulated entitlement (mock invite only)', async () => {
-    const r = await go(run('S', 'QA-T-ACC-01', [event('EV-T-ACC-1', 'QA-T-ACC-01', 330000)], doc('QA-T-ACC-01', 330000)));
+    const r = await go(run('S', 'QA-T-ACC-01', [event('EV-T-ACC-1', 'QA-T-ACC-01', 315000)], doc('QA-T-ACC-01', 315000)));
     expect(r.actual).toBe('ACCEPT');
     expect(r.grants).toBe(1);
     expect(r.testEntitlement).toMatch(/^SIMULATED entitlement: mock invite https:\/\/t\.me\/\+mock/);
@@ -65,8 +65,8 @@ describe('QA harness (WO-M130..M135, M138)', () => {
     const late = await go(run('A', 'QA-T-LATE-1', [event('EV-T-LATE-1', 'QA-T-LATE-1', 300000, { offset_seconds: 10 })], doc('QA-T-LATE-1', 300000)));
     expect(late.decisions.map((d) => [d.atSeconds, d.decision])).toEqual([[0, 'pending'], [10, 'accept']]);
     expect(late.actual).toBe('PENDING_THEN_ACCEPT');
-    const outage = await go(run('S', 'QA-T-OUT-1', [event('EV-T-OUT-1', 'QA-T-OUT-1', 330000)], { initial: 'UNAVAILABLE', after_recovery: doc('QA-T-OUT-1', 330000) }));
-    expect(outage.ledgerTimeline.map((l) => l.state)).toEqual(['unavailable', 'COMPLETED 3,300 ETB to QA-MERCHANT-01']);
+    const outage = await go(run('S', 'QA-T-OUT-1', [event('EV-T-OUT-1', 'QA-T-OUT-1', 315000)], { initial: 'UNAVAILABLE', after_recovery: doc('QA-T-OUT-1', 315000) }));
+    expect(outage.ledgerTimeline.map((l) => l.state)).toEqual(['unavailable', 'COMPLETED 3,150 ETB to QA-MERCHANT-01']);
     expect(outage.actual).toBe('PENDING_THEN_ACCEPT');
     expect(outage.grants).toBe(1);
   }, 30_000);
@@ -87,7 +87,7 @@ describe('QA harness (WO-M130..M135, M138)', () => {
   }, 30_000);
 
   it('replay of the same file after acceptance: no second allocation or grant', async () => {
-    const r = await go(run('S', 'QA-T-DUP-1', [event('EV-T-DUP-1', 'QA-T-DUP-1', 330000)], doc('QA-T-DUP-1', 330000), 'duplicate'));
+    const r = await go(run('S', 'QA-T-DUP-1', [event('EV-T-DUP-1', 'QA-T-DUP-1', 315000)], doc('QA-T-DUP-1', 315000), 'duplicate'));
     expect(r.actual).toBe('DUPLICATE');
     expect(r.grants).toBe(1);
   }, 30_000);
@@ -103,8 +103,8 @@ describe('QA harness (WO-M130..M135, M138)', () => {
   }, 60_000);
 
   it('scenarios are independent: each starts from an empty database', async () => {
-    const a = await go(run('S', 'QA-T-IND-1', [event('EV-T-IND-1', 'QA-T-IND-1', 330000)], doc('QA-T-IND-1', 330000)));
-    const b = await go(run('S', 'QA-T-IND-1', [event('EV-T-IND-1', 'QA-T-IND-1', 330000)], doc('QA-T-IND-1', 330000)));
+    const a = await go(run('S', 'QA-T-IND-1', [event('EV-T-IND-1', 'QA-T-IND-1', 315000)], doc('QA-T-IND-1', 315000)));
+    const b = await go(run('S', 'QA-T-IND-1', [event('EV-T-IND-1', 'QA-T-IND-1', 315000)], doc('QA-T-IND-1', 315000)));
     expect([a.actual, b.actual, a.grants, b.grants]).toEqual(['ACCEPT', 'ACCEPT', 1, 1]); // the same event id is new again
   }, 60_000);
 

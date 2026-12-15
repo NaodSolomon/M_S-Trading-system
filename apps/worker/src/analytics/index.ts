@@ -7,7 +7,7 @@
 import { ACTIVE_CATEGORIES, AFFILIATE_COMMISSION_MINOR, addisDate, categoryOf, CATEGORIES, commissionTotals, rate, rate2, type Category } from '@mc/domain';
 
 export interface Dataset {
-  directPriceMinor: number;
+  referencePriceMinor: number; // the original price discounts are measured against
   participants: { id: string; created_at: string; category: Category; source_selected_at: string | null; registration_started_at: string | null }[];
   enrollments: { id: string; participant_id: string; created_at: string; price_minor: number; status: string; refunded_at: string | null }[];
   claims: { enrollment_id: string; provider: string; status: string; created_at: string; decided_at: string | null }[];
@@ -20,7 +20,7 @@ export interface Dataset {
 }
 
 export async function loadDataset(db: D1Database): Promise<Dataset | null> {
-  const camp = await db.prepare('SELECT id, direct_price_minor FROM campaigns ORDER BY opens_at LIMIT 1').first<{ id: string; direct_price_minor: number }>();
+  const camp = await db.prepare('SELECT id, COALESCE(reference_price_minor, direct_price_minor) AS reference_price_minor FROM campaigns ORDER BY opens_at LIMIT 1').first<{ id: string; reference_price_minor: number }>();
   if (!camp) return null;
   const all = async <T>(sql: string) => (await (sql.includes('?') ? db.prepare(sql).bind(camp.id) : db.prepare(sql)).all<T>()).results;
   const [participants, enrollments, claims, allocations, invites, joins, revocations, commissions] = await Promise.all([
@@ -44,7 +44,7 @@ export async function loadDataset(db: D1Database): Promise<Dataset | null> {
     ),
   ]);
   return {
-    directPriceMinor: camp.direct_price_minor,
+    referencePriceMinor: camp.reference_price_minor,
     participants: participants.map((p) => ({ id: p.id, created_at: p.created_at, category: categoryOf(p.acquisition_source, p.attribution_method), source_selected_at: p.source_selected_at, registration_started_at: p.registration_started_at })),
     enrollments,
     claims,
@@ -86,7 +86,7 @@ export function computeAnalytics(ds: Dataset, range: { start: number; end: numbe
   const firstClaim = new Map<string, string>();
   for (const c of claims) if (!firstClaim.has(c.enrollment_id) || c.created_at < firstClaim.get(c.enrollment_id)!) firstClaim.set(c.enrollment_id, c.created_at);
   const regStartedAt = (p: Dataset['participants'][number]) => p.registration_started_at ?? enrollmentOf.get(p.id)?.created_at ?? null;
-  const discountOf = (x: { price_minor: number }) => ds.directPriceMinor - x.price_minor;
+  const discountOf = (x: { price_minor: number }) => ds.referencePriceMinor - x.price_minor;
 
   // ---- Period activity: events that happened in [s, e) ----
   const verified = allocations.filter((a) => inRange(a.created_at, s, e));

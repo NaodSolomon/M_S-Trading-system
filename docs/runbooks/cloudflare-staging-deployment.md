@@ -63,7 +63,7 @@ Get-Content "$Stg\apps\worker\wrangler.staging.example.jsonc"   # READ-ONLY
 cd "$Stg\apps\worker"
 npx wrangler whoami                                                   # the M_S Trading account, Workers Paid
 npx wrangler d1 list                                                  # ms-trading-enrollment-staging, same id as in your file
-npx wrangler d1 migrations list DB --remote --config wrangler.staging.jsonc   # expect: no migrations to apply (0001-0009 done; Phase A adds none)
+npx wrangler d1 migrations list DB --remote --config wrangler.staging.jsonc   # expect: only 0010_reference_price pending (0001-0009 done); see docs/runbooks/final-configuration.md
 npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT name, direct_price_minor, referral_price_minor, influencer2_price_minor FROM campaigns"
 ```
 

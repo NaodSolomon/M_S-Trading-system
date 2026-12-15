@@ -26,7 +26,7 @@ function credit(reference: string, p: { amount?: number; payer?: string | null; 
   const at = new Date(T0).toISOString();
   db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at)
                   VALUES (?, 'device', 'cbe', ?, ?, 'ETB', ?, ?, 'synthetic-cbe-v1', 1, ?, ?)`)
-    .run(`k${++seq}`, reference, p.amount ?? 330000, p.account === undefined ? '1234' : p.account, p.payer === undefined ? '9876' : p.payer, at, at);
+    .run(`k${++seq}`, reference, p.amount ?? 315000, p.account === undefined ? '1234' : p.account, p.payer === undefined ? '9876' : p.payer, at, at);
   return `k${seq}`;
 }
 const status = (id: string) => q<{ status: string; review_reason: string | null }>('SELECT status, review_reason FROM payment_claims WHERE id = ?', id);
@@ -74,11 +74,11 @@ describe('WO-111 financial integrity (synthetic)', () => {
     expect(count('allocations')).toBe(0);
     // A different statement amount is refused (no under/overpayment policy) and nothing is inserted.
     expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3200', 'statement line 14 Dec, payer checked')).toMatch(/^Not approved: the statement amount/);
-    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3300', 'statement line 14 Dec, payer checked')).toMatch(/^Approved .* from statement \(device credit/);
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3150', 'statement line 14 Dec, payer checked')).toMatch(/^Approved .* from statement \(device credit/);
     expect({ allocations: count('allocations'), credits: count('incoming_credits WHERE reference_norm = ?', 'FT00F0000020'), entitlements: count('entitlements') }).toEqual({ allocations: 1, credits: 1, entitlements: 1 });
     expect(q<{ credit_id: string; reason: string }>('SELECT credit_id, reason FROM allocations').credit_id).toBe(k);
     expect(count(`audit_log WHERE action = 'payment_allocated' AND detail LIKE '%confirms device credit without account%'`)).toBe(1);
-    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3300', 'statement line 14 Dec, payer checked')).toBe('Claim not found or not open.');
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, c.id, '3150', 'statement line 14 Dec, payer checked')).toBe('Claim not found or not open.');
   });
 
   it('overpayment: never auto-approved, and the allocation guard refuses a manual /approve too', async () => {
@@ -92,7 +92,7 @@ describe('WO-111 financial integrity (synthetic)', () => {
 
   it('a claim the customer typed with a different amount than the fee is refused before it exists', async () => {
     const e = await enroll(env, '7300000005');
-    for (const amountMinor of [300000, 400000, 330001]) {
+    for (const amountMinor of [300000, 400000, 315001]) {
       const r = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00F0000005', amountMinor, payerHint: '9876' }, e.cookie);
       expect(r.json.error).toBe('amount_must_equal_price');
     }
@@ -119,7 +119,7 @@ describe('WO-111 financial integrity (synthetic)', () => {
     expect(lastReply(ADMIN)).toMatch(/^Approved/);
     await command(env, ADMIN, `/approve ${c.id} payer confirmed in CBE app statement`);
     expect(lastReply(ADMIN)).toMatch(/not open/);
-    await command(env, ADMIN, `/approve_statement ${c.id} 3300 statement checked again by owner`);
+    await command(env, ADMIN, `/approve_statement ${c.id} 3150 statement checked again by owner`);
     expect(lastReply(ADMIN)).toMatch(/not open/);
     expect(count('allocations')).toBe(1);
     expect(count('entitlements')).toBe(1);

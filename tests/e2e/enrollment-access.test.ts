@@ -37,9 +37,9 @@ describe('direct enrollment with manual statement approval', () => {
   it('runs end to end and admits only the right account', async () => {
     const e = await enroll(env, '7000000001');
     expect(e.status).toBe(200);
-    expect(e.json).toMatchObject({ priceMinor: 330000, discounted: false, status: 'pending_payment', alreadyEnrolled: false });
+    expect(e.json).toMatchObject({ priceMinor: 315000, discounted: true, status: 'pending_payment', alreadyEnrolled: false });
 
-    const c = await claim(e.cookie!, 'ft00a1234567', 330000);
+    const c = await claim(e.cookie!, 'ft00a1234567', 315000);
     expect(c.status).toBe(201);
     expect(c.json.outcome).toBe('awaiting_credit');
     const claimId = String(c.json.claimId);
@@ -47,9 +47,9 @@ describe('direct enrollment with manual statement approval', () => {
     // Approval without a reason is refused; with reason it allocates from the statement.
     await command(env, ADMIN, `/approve_statement ${claimId}`);
     expect(lastReply(ADMIN)).toMatch(/Usage: \/approve_statement <claimId> <amount/);
-    await command(env, ADMIN, `/approve_statement ${claimId} 3300 short`);
+    await command(env, ADMIN, `/approve_statement ${claimId} 3150 short`);
     expect(lastReply(ADMIN)).toMatch(/reason/);
-    await command(env, ADMIN, `/approve_statement ${claimId} 3300 statement line 11-Dec FT00A1234567 payer name matches`);
+    await command(env, ADMIN, `/approve_statement ${claimId} 3150 statement line 11-Dec FT00A1234567 payer name matches`);
     expect(lastReply(ADMIN)).toMatch(/^Approved/);
     expect(q(`SELECT status FROM enrollments`)).toEqual({ status: 'paid' });
 
@@ -93,8 +93,8 @@ describe('referral attribution and identity', () => {
     const d = await enroll(env, '7000000003');
     clock.now = () => T0 + 2000;
     const d2 = await enroll(env, '7000000003', 'CREATOR');
-    expect(d.json.priceMinor).toBe(330000);
-    expect(d2.json).toMatchObject({ priceMinor: 330000, discounted: false });
+    expect(d.json.priceMinor).toBe(315000);
+    expect(d2.json).toMatchObject({ priceMinor: 315000, discounted: true });
     expect(count('enrollments')).toBe(2);
   });
 
@@ -110,7 +110,7 @@ describe('referral attribution and identity', () => {
 describe('claim validation and payment safety', () => {
   it('rejects wrong amount, bad reference, duplicates; allows resubmission after rejection', async () => {
     const e = await enroll(env, '7000000020', 'CREATOR');
-    expect((await claim(e.cookie!, 'FT1234567890', 330000)).json.error).toBe('amount_must_equal_price');
+    expect((await claim(e.cookie!, 'FT1234567890', 315000)).json.error).toBe('amount_must_equal_price');
     expect((await claim(e.cookie!, 'FT-1234567', 300000)).json.error).toBe('invalid_reference');
     const c = await claim(e.cookie!, 'FT1234567890', 300000);
     expect(c.status).toBe(201);
@@ -125,14 +125,14 @@ describe('claim validation and payment safety', () => {
   it('stolen receipt: two registrants, one reference -> both to review, only one can ever be paid', async () => {
     const a = await enroll(env, '7000000030');
     const b = await enroll(env, '7000000031');
-    const ca = String((await claim(a.cookie!, 'FT5555555555', 330000)).json.claimId);
-    const cb = String((await claim(b.cookie!, 'FT5555555555', 330000)).json.claimId);
+    const ca = String((await claim(a.cookie!, 'FT5555555555', 315000)).json.claimId);
+    const cb = String((await claim(b.cookie!, 'FT5555555555', 315000)).json.claimId);
     expect(q(`SELECT status, review_reason FROM payment_claims WHERE id = ?`, ca)).toEqual({ status: 'review', review_reason: 'duplicate_claim_for_reference' });
     expect(q(`SELECT status FROM payment_claims WHERE id = ?`, cb)).toEqual({ status: 'review' });
 
     // One real credit exists. Concurrent approvals of both claims: exactly one allocation.
     db.raw.exec(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at)
-                 VALUES ('k1', 'manual_statement', 'cbe', 'FT5555555555', 330000, 'ETB', '2026-12-11T09:00:00Z', '2026-12-11T09:00:00Z')`);
+                 VALUES ('k1', 'manual_statement', 'cbe', 'FT5555555555', 315000, 'ETB', '2026-12-11T09:00:00Z', '2026-12-11T09:00:00Z')`);
     const results = await Promise.all([
       approveWithCredit(env, `admin:${ADMIN}`, ca, 'payer verified by phone call'),
       approveWithCredit(env, `admin:${ADMIN}`, cb, 'payer verified by phone call'),
@@ -147,7 +147,7 @@ describe('claim validation and payment safety', () => {
     const e = await enroll(env, '7000000040', 'CREATOR');
     const c = String((await claim(e.cookie!, 'TB0000000001', 300000, 'telebirr')).json.claimId);
     db.raw.exec(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at)
-                 VALUES ('k2', 'manual_statement', 'telebirr', 'TB0000000001', 330000, 'ETB', '2026-12-11T09:00:00Z', '2026-12-11T09:00:00Z')`);
+                 VALUES ('k2', 'manual_statement', 'telebirr', 'TB0000000001', 315000, 'ETB', '2026-12-11T09:00:00Z', '2026-12-11T09:00:00Z')`);
     expect(await approveWithCredit(env, `admin:${ADMIN}`, c, 'looks fine to me')).toMatch(/Refused/);
     expect(count('entitlements')).toBe(0);
   });
@@ -156,8 +156,8 @@ describe('claim validation and payment safety', () => {
 describe('admin authorization, pause and webhook hygiene', () => {
   it('non-admin cannot invoke admin commands', async () => {
     const e = await enroll(env, '7000000050');
-    const c = String((await claim(e.cookie!, 'FT7777777777', 330000)).json.claimId);
-    await command(env, '7000000050', `/approve_statement ${c} 3300 I approve myself please`);
+    const c = String((await claim(e.cookie!, 'FT7777777777', 315000)).json.claimId);
+    await command(env, '7000000050', `/approve_statement ${c} 3150 I approve myself please`);
     await command(env, '7000000050', '/pause');
     expect(lastReply('7000000050')).toMatch(/^Sorry, I did not understand that/);
     expect(count('allocations')).toBe(0);
@@ -175,9 +175,9 @@ describe('admin authorization, pause and webhook hygiene', () => {
     const e = await enroll(env, '7000000060');
     await command(env, ADMIN, '/pause');
     expect((await enroll(env, '7000000061')).json.error).toBe('campaign_not_open');
-    expect((await claim(e.cookie!, 'FT8888888888', 330000)).json.error).toBe('enrollment_paused');
+    expect((await claim(e.cookie!, 'FT8888888888', 315000)).json.error).toBe('enrollment_paused');
     await command(env, ADMIN, '/resume');
-    expect((await claim(e.cookie!, 'FT8888888888', 330000)).status).toBe(201);
+    expect((await claim(e.cookie!, 'FT8888888888', 315000)).status).toBe(201);
   });
 
   it('payment flow flag off -> customer endpoints refuse', async () => {
@@ -199,8 +199,8 @@ describe('admin authorization, pause and webhook hygiene', () => {
 describe('access edge cases', () => {
   async function paidUser(tgId: string, ref: string) {
     const e = await enroll(env, tgId);
-    const c = String((await claim(e.cookie!, ref, 330000)).json.claimId);
-    await command(env, ADMIN, `/approve_statement ${c} 3300 verified in statement`);
+    const c = String((await claim(e.cookie!, ref, 315000)).json.claimId);
+    await command(env, ADMIN, `/approve_statement ${c} 3150 verified in statement`);
     return e;
   }
 

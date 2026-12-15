@@ -136,7 +136,7 @@ describe('staff side (dashboard)', () => {
     expect(text).not.toContain(A); // the full Telegram id is not shown, only its last 4 digits
     expect(text).toContain('"id_tail":"7201"');
     expect(text).not.toMatch(/reference|payer|amount_minor/);
-    expect(detail.context).toMatchObject({ enrollment: { status: 'pending_payment', feeMinor: 330000 }, latestClaim: null });
+    expect(detail.context).toMatchObject({ enrollment: { status: 'pending_payment', feeMinor: 315000 }, latestClaim: null });
 
     expect((await api(staff, 'POST', `/tickets/${a}/read`)).status).toBe(200);
     expect(ticketOf(A).unread_staff).toBe(0);

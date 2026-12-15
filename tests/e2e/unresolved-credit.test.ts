@@ -18,7 +18,7 @@ beforeEach(async () => {
 
 async function openClaim(tgId: string, reference = 'FT26ABCDE001') {
   const e = await enroll(env, tgId);
-  const r = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference, amountMinor: 330000 }, e.cookie);
+  const r = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference, amountMinor: 315000 }, e.cookie);
   return String(r.json.claimId);
 }
 
@@ -48,7 +48,7 @@ describe('credit without a provider reference', () => {
 
   it('customers cannot claim a placeholder reference', async () => {
     const e = await enroll(env, '7300000002');
-    const r = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'RCPTX' + KEY.slice(0, 27).toUpperCase(), amountMinor: 330000 }, e.cookie);
+    const r = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'RCPTX' + KEY.slice(0, 27).toUpperCase(), amountMinor: 315000 }, e.cookie);
     expect(r.json.error).toBe('invalid_reference');
   });
 

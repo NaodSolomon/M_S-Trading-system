@@ -101,7 +101,7 @@ check('admin approval allocated (real D1 batch + trigger)', d1(`SELECT status FR
 // Stolen receipt on real D1: two registrants, one reference, concurrent approvals.
 const B = await enrollAndClaim(7400000000 + (Date.now() % 1000000), `FTB${run}`);
 const C = await enrollAndClaim(7500000000 + (Date.now() % 1000000), `FTB${run}`);
-await signedPost('/device/events', { events: [credit(`smoke-${run}-b`, `FTB${run}`, 330000)] });
+await signedPost('/device/events', { events: [credit(`smoke-${run}-b`, `FTB${run}`, 315000)] });
 await Promise.all([admin(`/approve ${B.c.json.claimId} concurrent approval one`), admin(`/approve ${C.c.json.claimId} concurrent approval two`)]);
 check('concurrent approvals of one credit -> exactly one allocation', d1(`SELECT count(*) AS n FROM allocations a JOIN incoming_credits c ON c.id = a.credit_id WHERE c.reference_norm = 'FTB${run}'`)[0]?.n === 1);
 check('immutable price trigger active', (() => { try { d1(`UPDATE enrollments SET price_minor = 1`); return false; } catch { return true; } })());
@@ -137,7 +137,7 @@ check('no 6-hour affiliate reports queued', sixHour === 0, `${sixHour} queued or
 
 // CBE credit without an FT reference (receipt link only): stored, never auto-matched.
 const rk = createHash('sha256').update(`v2-SMOKE${run}`).digest('hex');
-const unres = await signedPost('/device/events', { events: [{ ...credit(`smoke-${run}-u`, null, 330000), receiptKey: rk, timeSource: 'received', templateId: 'dev-cbe-credit-v1' }] });
+const unres = await signedPost('/device/events', { events: [{ ...credit(`smoke-${run}-u`, null, 315000), receiptKey: rk, timeSource: 'received', templateId: 'dev-cbe-credit-v1' }] });
 check('credit without reference accepted under placeholder', unres.res.json?.acks?.[0]?.status === 'accepted' && d1(`SELECT status FROM incoming_credits WHERE reference_norm = 'RCPTX${rk.slice(0, 27).toUpperCase()}'`)[0]?.status === 'available');
 
 // Telegram-first enrollment (WO-056): two-option question, registration and a typed payment claim, no website call.
@@ -155,7 +155,7 @@ check('questionnaire answer recorded (Bertemios = influencer2)', d1(`SELECT acqu
 await press(T, 'n:register');
 for (const t of ['/pay', 'telebirr', `TB${run}`.slice(0, 12), '4821']) await say(t);
 const tgClaim = d1(`SELECT e.price_minor, e.pricing_basis, c.amount_minor, c.provider, c.status FROM enrollments e JOIN participants p ON p.id = e.participant_id LEFT JOIN payment_claims c ON c.enrollment_id = e.id WHERE p.telegram_user_id = '${T}'`)[0];
-check('bot-only Bertemios registration and claim at 315000 (007C price)', tgClaim?.price_minor === 315000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 315000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
+check('bot-only Bertemios registration and claim at 300000 (final price)', tgClaim?.price_minor === 300000 && tgClaim?.pricing_basis === 'influencer2' && tgClaim?.amount_minor === 300000 && tgClaim?.provider === 'telebirr', JSON.stringify(tgClaim));
 
 // Receipt processor routes (WO-072): closed without the token; with it, a lease answers (204 when idle).
 if (vars.RECEIPT_PROCESSOR_TOKEN) {

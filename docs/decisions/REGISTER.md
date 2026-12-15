@@ -259,3 +259,12 @@ The 005B package supersedes D24's website role and file handling.
 | D-87 | The Grade 12 notice (clickable `@M_STrading_MASTERCLASS`) is in the first welcome in both languages; no automated discount or document workflow. English wording founder-supplied; Amharic wording founder-supplied | CONFIRMED (founder) |
 | D-88 | Founder emoji palette in message text only; buttons carry no Unicode emoji (existing labels and tests are unchanged) and get a custom icon only once a verified id exists. Custom emoji ids are imported from a real message with `scripts/custom-emoji-ids.mjs`, never invented; refused custom emoji fall back to Unicode | Palette CONFIRMED (founder); placement DEVELOPER |
 
+## Decisions (MC-HOTFIX-002, 2026-12-16)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-89 | Final pricing, superseding D-82: reference 3,300 ETB (never charged); Kmoney 3,000 (300 off, 500 ETB commission, company 2,500); Bertemios 3,000 (300 off, no commission); M_S Trading 3,150 (150 off). `campaigns.reference_price_minor` (migration 0010) holds the reference; `direct_price_minor` is now the M_S Trading fee. Existing enrollment prices are not changed | CONFIRMED (founder) |
+| D-90 | The acquisition question stays neutral (two plain buttons); the fee, original price and discount appear only after the source is known, for all three categories (D-86 retained) | CONFIRMED (founder) |
+| D-91 | Grade 12: only students who did not pass the National Examination and prove it qualify for an additional discount of an amount not yet specified; handled directly by `@M_STrading_MASTERCLASS`; the bot applies no discount, creates no category and collects no documents. Replaces D-87's wording and the About paragraph | CONFIRMED (founder) |
+| D-92 | `DEMO_RESET_ON_START` (staging only, default false, ignored in production) restarts onboarding for unregistered accounts so demonstrations can be repeated; it never touches financial or audit records. Passes the first-touch trigger only through its audited `admin_correction` path | CONFIRMED (founder); mechanism DEVELOPER |
+

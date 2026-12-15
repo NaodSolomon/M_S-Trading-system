@@ -12,7 +12,7 @@ import type { Env } from '../../apps/worker/src/core.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
-const I2 = 'Creator Two (SYNTHETIC)'; // influencer 2 (Bertemios): 3,150 ETB since 007C
+const I2 = 'Creator Two (SYNTHETIC)'; // influencer 2 (Bertemios): 3,000 ETB since MC-HOTFIX-002
 let env: Env;
 let db: ReturnType<typeof makeEnv>['db'];
 beforeEach(() => ({ env, db } = makeEnv({ INFLUENCER_2_NAME: I2, RECEIPT_PROCESSOR_TOKEN: TOKEN, RECEIVING_ACCOUNTS: 'cbe:1234,telebirr:5678' })));
@@ -38,7 +38,7 @@ describe('WO-141: receiving-event backend, direct checks (no QA adapter in betwe
   beforeEach(async () => void (d = await pairDevice(env)));
 
   it('1, 5: a valid signed event creates exactly one merchant credit; the same event again is a duplicate', async () => {
-    const ev = creditEvent({ reference: 'FT26REC0001A', amountMinor: 315000 });
+    const ev = creditEvent({ reference: 'FT26REC0001A', amountMinor: 300000 });
     expect((await signed(d, { events: [ev] })).json.acks).toEqual([{ eventId: ev.eventId, status: 'accepted' }]);
     expect((await signed(d, { events: [ev] })).json.acks).toEqual([{ eventId: ev.eventId, status: 'duplicate' }]);
     // A different event id carrying the same provider reference is never a second credit: identical facts corroborate
@@ -72,7 +72,7 @@ describe('WO-141: receiving-event backend, direct checks (no QA adapter in betwe
   });
 
   it('10: a credit to an account that is not the merchant\'s is recorded as evidence but never matched without review', async () => {
-    await signed(d, { events: [creditEvent({ reference: 'FT26REC0004E', accountRef: '4321', amountMinor: 315000 })] });
+    await signed(d, { events: [creditEvent({ reference: 'FT26REC0004E', accountRef: '4321', amountMinor: 300000 })] });
     expect(q(`SELECT account_ref, status FROM incoming_credits`)).toEqual({ account_ref: '4321', status: 'available' });
   });
 
@@ -115,7 +115,7 @@ const claimRow = () => q<Record<string, unknown>>(`SELECT amount_minor, entry_me
 function credit(reference: string, p: { amount?: number; account?: string } = {}) {
   const at = new Date(clock.now()).toISOString();
   db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, account_ref, payer_hint, template_id, synthetic, occurred_at, received_at) VALUES (?, 'device', 'cbe', ?, ?, 'ETB', ?, '4821', 'synthetic-cbe-v1', 1, ?, ?)`)
-    .run(`k-${reference}`, reference, p.amount ?? 315000, p.account ?? '1234', at, at);
+    .run(`k-${reference}`, reference, p.amount ?? 300000, p.account ?? '1234', at, at);
 }
 
 describe('WO-144 / final flow: a partial receipt read never asks for an amount; only a missing or unsure reference is asked for', () => {
@@ -124,12 +124,12 @@ describe('WO-144 / final flow: a partial receipt read never asks for an amount; 
   it('amount and status read, no reference: EN-20 asks for the reference only; the read values stay as evidence', async () => {
     await atReceiptStep(U);
     await sendFile(U);
-    await readerSays({ amountMinor: 315000, status: 'completed', payerSuffix: '4821' });
+    await readerSays({ amountMinor: 300000, status: 'completed', payerSuffix: '4821' });
     expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
     expect(labels(U)).toEqual(['Send Another Receipt', 'Cancel']);
     await say(U, 'FT26PART001A');
     expect(lastReply(U)).toBe(t('en', 'claim_received'));
-    expect(claimRow()).toEqual({ amount_minor: 315000, entry_method: 'receipt_partial', receipt_amount_minor: 315000, declared_amount_minor: null, receipt_reference: null, receipt_receiver_suffix: null, receipt_status: 'completed', edited_fields: null, status: 'pending' });
+    expect(claimRow()).toEqual({ amount_minor: 300000, entry_method: 'receipt_partial', receipt_amount_minor: 300000, declared_amount_minor: null, receipt_reference: null, receipt_receiver_suffix: null, receipt_status: 'completed', edited_fields: null, status: 'pending' });
   });
 
   it('reference read, no amount: claimed at once for the fee; no amount is asked for or filled in as evidence', async () => {
@@ -138,7 +138,7 @@ describe('WO-144 / final flow: a partial receipt read never asks for an amount; 
     await readerSays({ provider: 'cbe', reference: 'FT26PART002B' });
     expect(q('SELECT count(*) n FROM bot_flows')).toEqual({ n: 0 });
     expect(lastReply(U)).toBe(t('en', 'claim_received'));
-    expect(claimRow()).toMatchObject({ amount_minor: 315000, entry_method: 'receipt', receipt_amount_minor: null, declared_amount_minor: null, receipt_reference: 'FT26PART002B' });
+    expect(claimRow()).toMatchObject({ amount_minor: 300000, entry_method: 'receipt', receipt_amount_minor: null, declared_amount_minor: null, receipt_reference: 'FT26PART002B' });
   });
 
   it('conflicting readings ask for the reference only; the typed reference is the claim, the read values stay attached', async () => {
@@ -169,7 +169,7 @@ describe('WO-143: the claim keeps what the receipt said; the reviewer is warned 
     await readerSays({ provider: 'telebirr', reference: 'FT26EVID001A', amountMinor: 290000, payerSuffix: '4821', receiverSuffix: '9999', status: 'failed' });
     expect(lastReply(U)).toBe(t('en', 'claim_received')); // the customer is not asked to edit or explain the receipt
     expect(lastReply(U)).not.toMatch(/2,900/);
-    expect(claimRow()).toMatchObject({ amount_minor: 315000, entry_method: 'receipt', receipt_amount_minor: 290000, declared_amount_minor: null, receipt_receiver_suffix: '9999', receipt_status: 'failed', edited_fields: null });
+    expect(claimRow()).toMatchObject({ amount_minor: 300000, entry_method: 'receipt', receipt_amount_minor: 290000, declared_amount_minor: null, receipt_receiver_suffix: '9999', receipt_status: 'failed', edited_fields: null });
     expect(q('SELECT provider, receipt_provider, payer_hint, receipt_payer_suffix FROM payment_claims')).toEqual({ provider: 'cbe', receipt_provider: 'telebirr', payer_hint: null, receipt_payer_suffix: '4821' });
     const id = q<{ id: string }>('SELECT id FROM payment_claims').id;
     await command(env, ADMIN, `/claim ${id}`);
@@ -202,11 +202,11 @@ describe('AUD-02: statement approval records the amount the reviewer saw, never 
   it('no amount: usage; a different amount: refused, nothing changes; the right amount: credit records it', async () => {
     const id = await manualClaim();
     expect(await approveFromStatement(env, `admin:${ADMIN}`, id, 'statement', 'line checked')).toMatch(/^Usage/);
-    expect(await approveFromStatement(env, `admin:${ADMIN}`, id, '2900', 'statement entry 14 Dec checked')).toMatch(/^Not approved: the statement amount \(2900 ETB\) differs from the order price \(3150 ETB\)/);
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, id, '2900', 'statement entry 14 Dec checked')).toMatch(/^Not approved: the statement amount \(2900 ETB\) differs from the order price \(3000 ETB\)/);
     expect(n('incoming_credits') + n('allocations')).toBe(0);
-    expect(await approveFromStatement(env, `admin:${ADMIN}`, id, '3,150.00', 'statement entry 14 Dec checked')).toMatch(/^Approved/);
-    expect(q('SELECT source, amount_minor FROM incoming_credits')).toEqual({ source: 'manual_statement', amount_minor: 315000 });
-    expect(q<{ reason: string }>('SELECT reason FROM allocations').reason).toBe('statement 3150 ETB: statement entry 14 Dec checked');
+    expect(await approveFromStatement(env, `admin:${ADMIN}`, id, '3,000.00', 'statement entry 14 Dec checked')).toMatch(/^Approved/);
+    expect(q('SELECT source, amount_minor FROM incoming_credits')).toEqual({ source: 'manual_statement', amount_minor: 300000 });
+    expect(q<{ reason: string }>('SELECT reason FROM allocations').reason).toBe('statement 3000 ETB: statement entry 14 Dec checked');
   });
 });
 
@@ -235,7 +235,7 @@ describe('WO-142: claim, receipt evidence and receiving-side evidence stay separ
   it('F: evidence arriving later puts the claim in front of a reviewer; it is not granted automatically', async () => {
     const c = await manualClaim('FT26SMS0002B');
     const d = await pairDevice(env);
-    await signed(d, { events: [creditEvent({ reference: 'FT26SMS0002B', amountMinor: 315000, payerHint: '4821' })] });
+    await signed(d, { events: [creditEvent({ reference: 'FT26SMS0002B', amountMinor: 300000, payerHint: '4821' })] });
     // payer_hint is empty (a receipt is not ownership), so a reviewer must also bind the payer.
     expect(q('SELECT status, review_reason FROM payment_claims WHERE id = ?', c.id)).toEqual({ status: 'review', review_reason: 'payer_not_bound,auto_match_disabled' });
     expect(n('entitlements')).toBe(0);

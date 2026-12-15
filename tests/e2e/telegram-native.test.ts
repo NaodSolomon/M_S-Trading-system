@@ -114,7 +114,7 @@ describe('language selection and persistence (WO-065/066)', () => {
     await command(env, U, '/help');
     await tap(env, U, BUTTONS.language.am);
     await tap(env, U, 'English');
-    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' })}`);
+    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`);
   });
 
   it('invalid, expired, foreign and group language presses change nothing', async () => {
@@ -145,8 +145,8 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     const before = row();
     expect(before).toMatchObject({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link' });
     await tap(env, U, 'አማርኛ');
-    expect(lastReply(U)).toBe(t('am', 'affiliate_welcome', { fee: '3,000' }));
-    expect(lastReply(U)).not.toMatch(/3,300/);
+    expect(lastReply(U)).toBe(`${t('am', 'affiliate_welcome')}\n\n${t('am', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`);
+    expect(lastReply(U)).not.toMatch(/3,150/);
     await command(env, U, '/start ref_CREATOR'); // repeated link: still once
     await command(env, U, '/language');
     await tap(env, U, 'English');
@@ -164,13 +164,14 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     for (const [u, l] of [['7800000011', 'en'], ['7800000012', 'am']] as const) {
       await startIn(env, u, l);
       expect(labels(u)).toEqual([I2, 'M_S Trading']);
-      expect(lastReply(u)).not.toMatch(/ETB|ብር|3,[03]00|discount|ቅናሽ/i);
+      expect(lastReply(u)).not.toMatch(/ETB|ብር|\d,\d{3}/); // no price anywhere
+      expect(lastReply(u).split('\n\n').at(-1)).not.toMatch(/discount|ቅናሽ|🎁/i); // and the question itself hints at no discount
     }
     await tap(env, '7800000011', I2);
-    expect(lastReply('7800000011')).toBe(t('en', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' })); // 007C WO-210
+    expect(lastReply('7800000011')).toBe(t('en', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })); // 007C WO-210
     await tap(env, '7800000012', 'M_S Trading');
-    expect(lastReply('7800000012')).toBe(t('am', 'fee', { fee: '3,300' }));
-    expect(lastReply('7800000012')).not.toMatch(/3,000/);
+    expect(lastReply('7800000012')).toBe(t('am', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' }));
+    expect(lastReply('7800000012')).not.toMatch(/3,000 ብር/);
   });
 
   it('an invalid link gives the two-option question (no discount from the link itself)', async () => {
@@ -234,7 +235,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     // The claim is for the receiving account and the fee; what the receipt printed is kept beside it. The payer digits
     // on the receipt are evidence only: possession of a receipt is not ownership, so payer_hint stays empty.
     expect(claimRow()).toEqual({
-      provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 315000, payer_hint: null, status: 'pending', entry_method: 'receipt',
+      provider: 'cbe', reference: 'FT26SYN0001A', amount_minor: 300000, payer_hint: null, status: 'pending', entry_method: 'receipt',
       receipt_reference: 'FT26SYN0001A', receipt_amount_minor: 300000, receipt_payer_suffix: '1234', receipt_provider: 'cbe', receipt_flags: null,
       declared_amount_minor: null, edited_fields: null,
     });
@@ -251,7 +252,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(r).toMatchObject({ ok: true, fields: { provider: 'cbe', amountMinor: 300000 } });
     const ref = (r as { fields: { reference: string } }).fields.reference;
     expect(lastReply(U)).toBe(t('en', 'claim_received'));
-    expect(claimRow()).toMatchObject({ provider: 'telebirr', reference: ref, amount_minor: 330000, receipt_provider: 'cbe', receipt_amount_minor: 300000, payer_hint: null });
+    expect(claimRow()).toMatchObject({ provider: 'telebirr', reference: ref, amount_minor: 315000, receipt_provider: 'cbe', receipt_amount_minor: 300000, payer_hint: null });
     // Independent merchant evidence later shows 3,000 ETB received: the claim goes to review and the customer sees EN-28.
     const claimId = q<{ id: string }>('SELECT id FROM payment_claims').id;
     db.raw
@@ -268,7 +269,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await atReceiptStep(U, 'telebirr', 'am', 'M_S Trading');
     await sendFile(U, await receiptImage({ provider: 'telebirr', format: 'png' }), 'image');
     const job = (await processor.lease()).json as { id: string };
-    const fields = { provider: 'telebirr', reference: 'TBSYNO00042', amountMinor: 330000, status: 'completed', uncertain: true };
+    const fields = { provider: 'telebirr', reference: 'TBSYNO00042', amountMinor: 315000, status: 'completed', uncertain: true };
     expect((await processor.result(job.id, { ok: true, fields })).status).toBe(200);
     await processOutbox(env);
     expect(lastReply(U)).toBe(t('am', 'reference_unreadable'));
@@ -279,7 +280,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(lastReply(U)).toBe(t('am', 'claim_received'));
     expect(claimRow()).toMatchObject({
       reference: 'TBSYN00042', receipt_reference: 'TBSYNO00042', receipt_flags: 'uncertain', entry_method: 'receipt_partial',
-      amount_minor: 330000, receipt_amount_minor: 330000, declared_amount_minor: null, edited_fields: null,
+      amount_minor: 315000, receipt_amount_minor: 315000, declared_amount_minor: null, edited_fields: null,
     });
   }, 30_000);
 
@@ -293,7 +294,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(labels(U)).toEqual(['Cancel']);
     await say(U, 'tx 9k2m 4p7q'); // not an FT reference: other senders have other formats
     expect(lastReply(U)).toBe(t('en', 'claim_received'));
-    expect(claimRow()).toMatchObject({ reference: 'TX9K2M4P7Q', amount_minor: 315000, entry_method: 'manual', receipt_reference: null, payer_hint: null, declared_amount_minor: null });
+    expect(claimRow()).toMatchObject({ reference: 'TX9K2M4P7Q', amount_minor: 300000, entry_method: 'manual', receipt_reference: null, payer_hint: null, declared_amount_minor: null });
     const texts = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === U).map((c) => String(c.params.text));
     expect(texts.join('\n')).not.toMatch(/last four digits|amount shown|Is this correct|Edit Details|Confirm/i);
   }, 30_000);
@@ -310,7 +311,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await tap(env, U, 'Enter Reference Manually');
     expect(lastReply(U)).toBe(t('en', 'enter_reference'));
     await say(U, 'FT26MANUAL01');
-    expect(q('SELECT reference_norm AS reference, amount_minor, entry_method FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 315000, entry_method: 'manual' });
+    expect(q('SELECT reference_norm AS reference, amount_minor, entry_method FROM payment_claims')).toEqual({ reference: 'FT26MANUAL01', amount_minor: 300000, entry_method: 'manual' });
 
     // Typed straight after the EN-20 reply, the read values stay with the claim (flagged).
     const V = '7800000021';
@@ -446,7 +447,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await command(env, U, '/language');
     await tap(env, U, 'English');
     expect(q('SELECT id, reference_norm, amount_minor, status FROM payment_claims')).toEqual(claim);
-    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 315000 });
+    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 300000 });
     // Rejection notice is rendered at delivery, in the language saved at that moment.
     await command(env, ADMIN, `/reject ${claim.id} synthetic test`);
     await command(env, U, '/language');

@@ -3,7 +3,7 @@
 // Mock Telegram transport; synthetic accounts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, call, clock, command, enroll, lastButtons, lastReply, makeEnv, mockTelegram, press, tap, telegramLogin, webhook } from '../helpers/env.ts';
-import { createD1, migrationsDir } from '../helpers/d1.ts';
+import { createD1, migrationsDir, seedLegacy } from '../helpers/d1.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Env } from '../../apps/worker/src/core.ts';
@@ -35,7 +35,8 @@ describe('Flow B questionnaire', () => {
   it('direct entry shows exactly two answers: Influencer 2 and M_S Trading; never Influencer 1 or a catch-all', async () => {
     await begin(U);
     expect(lastReply(U)).toContain('How did you hear about our masterclass?');
-    expect(lastReply(U)).not.toMatch(/ETB|discount/);
+    expect(lastReply(U).split('\n\n').at(-1)).toBe('📍 How did you hear about our masterclass?'); // the question itself reveals no price or discount
+    expect(lastReply(U)).not.toMatch(/ETB/);
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     expect(lastButtons(U).map(([, d]) => d.split(':')[2])).toEqual(['i2', 'ad']);
     expect(JSON.stringify(lastButtons(U))).not.toMatch(/Creator One|Friend|Other|Not sure|Unknown/i);
@@ -45,21 +46,21 @@ describe('Flow B questionnaire', () => {
   });
 
   it.each([
-    ['Creator Two (SYNTHETIC)', 'influencer2', 315000],
-    ['M_S Trading', 'client_ads', 330000],
+    ['Creator Two (SYNTHETIC)', 'influencer2', 300000],
+    ['M_S Trading', 'client_ads', 315000],
   ])('%s -> %s, price %i decided server-side', async (label, source, price) => {
     await answer(U, label);
     expect(lastCallback()).toBe('✔️ Thank you!');
     // 007C WO-210: the Bertemios (Influencer 2) answer shows standard fee, discount and fee; M_S Trading only the fee.
     expect(lastReply(U)).toBe(
       source === 'influencer2'
-        ? '💰 Original enrollment fee: 3,300 ETB\n🎁 Your discount: 150 ETB\n🎟 Your enrollment fee: <b>3,150 ETB</b>'
-        : `🎟 Your enrollment fee is <b>${(price / 100).toLocaleString('en-US')} ETB</b>.`,
+        ? '💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 300 ETB\n\n✔️ Your enrollment fee: <b>3,000 ETB</b>'
+        : '💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 150 ETB\n\n✔️ Your enrollment fee: <b>3,150 ETB</b>',
     );
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);
-    expect(e.json).toMatchObject({ priceMinor: price, discounted: source === 'influencer2', pricingBasis: source });
+    expect(e.json).toMatchObject({ priceMinor: price, discounted: true, pricingBasis: source });
   });
 
   it('removed answers are refused everywhere: old button codes, website values and the database', async () => {
@@ -144,7 +145,7 @@ describe('Flow A and first touch', () => {
     const noQuestion = () => expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
     await begin(U, 'ref_CREATOR');
     noQuestion();
-    expect(lastReply(U)).toContain('Your enrollment fee is <b>3,000 ETB</b>.');
+    expect(lastReply(U)).toContain('✔️ Your enrollment fee: <b>3,000 ETB</b>');
     await begin(U);
     noQuestion();
     const e = await enroll(env, U, undefined, 'client_ads'); // a later self-report cannot override
@@ -171,9 +172,9 @@ describe('Flow A and first touch', () => {
   it('self-report first: a later valid link does not change source or price', async () => {
     await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toBe('🎟 Your enrollment fee is <b>3,300 ETB</b>.'); // nothing about the link: first touch is kept silently
+    expect(lastReply(U)).toBe('💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 150 ETB\n\n✔️ Your enrollment fee: <b>3,150 ETB</b>'); // nothing about the link: first touch is kept silently
     const e = await enroll(env, U, 'CREATOR');
-    expect(e.json).toMatchObject({ priceMinor: 330000, pricingBasis: 'client_ads' });
+    expect(e.json).toMatchObject({ priceMinor: 315000, pricingBasis: 'client_ads' });
   });
 
   it('web: without a link or recorded answer the page must ask first; the login is not consumed', async () => {
@@ -183,7 +184,7 @@ describe('Flow A and first touch', () => {
     expect(r.json).toMatchObject({ error: 'source_required', question: 'How did you hear about our Trading Masterclass?' });
     expect((r.json.choices as { label: string }[]).map((c) => c.label)).toContain('Creator Two (SYNTHETIC)');
     const ok = await call(env, 'POST', '/api/enroll', { telegram: login, source: 'influencer2' });
-    expect(ok.json).toMatchObject({ priceMinor: 315000, pricingBasis: 'influencer2' });
+    expect(ok.json).toMatchObject({ priceMinor: 300000, pricingBasis: 'influencer2' });
   });
 
   it('price cannot be chosen or tampered with', async () => {
@@ -193,7 +194,7 @@ describe('Flow A and first touch', () => {
     expect(bogus.status).toBe(400);
     const e = await enroll(env, V);
     const claim = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26PRICE001', amountMinor: 300000 }, e.cookie);
-    expect(claim.json).toMatchObject({ error: 'amount_must_equal_price', priceMinor: 330000 });
+    expect(claim.json).toMatchObject({ error: 'amount_must_equal_price', priceMinor: 315000 });
     expect(() => db.raw.exec(`UPDATE enrollments SET price_minor = 300000`)).toThrow(/immutable/);
     expect(() => db.raw.exec(`UPDATE enrollments SET pricing_basis = 'influencer2'`)).toThrow(/immutable/);
   });
@@ -222,9 +223,9 @@ describe('attribution correction', () => {
     }
     expect(() => db.raw.exec(`UPDATE participants SET acquisition_source = 'influencer1', attribution_method = 'admin_correction'`)).toThrow(/not active/);
     await command(env, ADMIN, `/correct_source ${U} influencer2 customer chose the wrong button, confirmed by phone`);
-    expect(lastReply(ADMIN)).toMatch(/The enrollment price stays 3300 ETB; the corrected source would price it at 3150 ETB/);
+    expect(lastReply(ADMIN)).toMatch(/The enrollment price stays 3150 ETB; the corrected source would price it at 3000 ETB/);
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: 'influencer2', attribution_method: 'admin_correction' });
-    expect(q(`SELECT price_minor FROM enrollments`)).toEqual({ price_minor: 330000 });
+    expect(q(`SELECT price_minor FROM enrollments`)).toEqual({ price_minor: 315000 });
     expect(q(`SELECT old_source, new_source, price_effect, actor FROM attribution_corrections`)).toEqual({ old_source: 'client_ads', new_source: 'influencer2', price_effect: 'price_kept_differs', actor: `admin:${ADMIN}` });
     expect(() => db.raw.exec(`DELETE FROM attribution_corrections`)).toThrow(/append-only/);
   });
@@ -235,7 +236,7 @@ describe('migration 0002 on an existing database', () => {
     const old = createD1();
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     old.raw.exec(readFileSync(join(migrationsDir, files[0]!), 'utf8'));
-    old.raw.exec(readFileSync(join(migrationsDir, '..', 'seed', 'local.sql'), 'utf8'));
+    seedLegacy(old);
     old.raw.exec(`INSERT INTO participants VALUES ('p1', '7000000001', 'Old A', '2026-12-11T00:00:00Z');
       INSERT INTO enrollments (id, campaign_id, participant_id, affiliate_id, price_minor, currency, web_key_hash, created_at) VALUES ('e1', 'mc1', 'p1', 'aff1', 300000, 'ETB', 'k1', '2026-12-11T00:00:00Z');`);
     for (const f of files.slice(1)) old.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
@@ -250,7 +251,7 @@ describe('migration 0003 on an existing database (WO-052)', () => {
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const upTo = files.indexOf('0003_active_sources_bot_claims.sql');
     for (const f of files.slice(0, upTo)) old.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
-    old.raw.exec(readFileSync(join(migrationsDir, '..', 'seed', 'local.sql'), 'utf8'));
+    seedLegacy(old);
     old.raw.exec(`INSERT INTO participants (id, telegram_user_id, created_at, acquisition_source, attribution_method) VALUES
         ('p1', '7000000001', '2026-12-11T00:00:00Z', 'organic', 'self_reported'),
         ('p2', '7000000002', '2026-12-11T00:00:00Z', 'other', 'self_reported'),

@@ -20,8 +20,11 @@ interface Entry {
 }
 
 // 007C WO-217: the canonical title replaces the generic "Trading Masterclass" (and its Amharic gloss) everywhere.
-const GRADE12_EN = '✏️ If you are a Grade 12 student, please use the following Telegram username to register: <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>';
-const GRADE12_AM = '✏️ የ12ኛ ክፍል ተማሪ የሆናችሁ ለመመዝገብ ይህንን የተጠቃሚ ስም (Username) ይጠቀሙ፦ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>';
+const G12_LINK = '<a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>';
+// Founder-approved wording (MC-HOTFIX-002). Only students who did not pass the Grade 12 National Examination and can prove it
+// qualify; the bot never asks for documents or changes a fee: the official support account handles it.
+const GRADE12_EN = `🎁 <b>Special Discount for Grade 12 Students</b>\n\nStudents who did not pass the Grade 12 National Examination are eligible for an additional enrollment discount upon providing valid proof of their examination results.\n\nTo claim this discount and complete your registration, please contact:\n\n➡️ ${G12_LINK}`;
+const GRADE12_AM = `🎁 <b>ለ12ኛ ክፍል ተማሪዎች የተዘጋጀ ልዩ ቅናሽ</b>\n\nየ12ኛ ክፍል ብሔራዊ ፈተናን ያላለፉ ተማሪዎች የፈተና ውጤታቸውን ትክክለኛ ማስረጃ ሲያቀርቡ ተጨማሪ የምዝገባ ቅናሽ ያገኛሉ።\n\nይህንን ቅናሽ ለማግኘት እና ምዝገባዎን ለማጠናቀቅ እባክዎ የሚከተለውን አድራሻ ያናግሩ፦\n\n➡️ ${G12_LINK}`;
 const HEADER_EN = `✨ Welcome to <b>M_S Trading</b>!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
 const HEADER_AM = `✨ እንኳን ወደ <b>M_S Trading</b> በደህና መጡ!\n\n<b>${CAMPAIGN_TITLE}</b>\n\n`;
 const ENTER_REF_AM = 'የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID)';
@@ -36,7 +39,7 @@ export const MESSAGES = {
   },
   language_choose: { ids: 'EN-02', approved: true, en: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።', am: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።' },
   language_updated: { ids: 'EN-03', approved: true, en: '✔️ Your language has been updated to English.', am: '✔️ ቋንቋዎ ወደ አማርኛ ተቀይሯል።' },
-  affiliate_welcome: { ids: 'EN-04', approved: true, en: `${HEADER_EN}${GRADE12_EN}\n\n🎟 Your enrollment fee is <b>{fee} ETB</b>.`, am: `${HEADER_AM}${GRADE12_AM}\n\n🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።` },
+  affiliate_welcome: { ids: 'EN-04', approved: true, en: `${HEADER_EN}${GRADE12_EN}`, am: `${HEADER_AM}${GRADE12_AM}` },
   direct_welcome: { ids: 'EN-05', approved: true, en: `${HEADER_EN}${GRADE12_EN}\n\n📍 How did you hear about our masterclass?`, am: `${HEADER_AM}${GRADE12_AM}\n\n📍 ስለ ማስተርክላሳችን ከየት ሰሙ?` },
   invalid_link: {
     ids: 'EN-06',
@@ -52,8 +55,8 @@ export const MESSAGES = {
   fee_discount: {
     ids: 'WO-210',
     approved: true,
-    en: '💰 Original enrollment fee: {standard_fee} ETB\n🎁 Your discount: {discount} ETB\n🎟 Your enrollment fee: <b>{fee} ETB</b>',
-    am: '💰 መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\n🎁 የተሰጥዎት ቅናሽ፦ {discount} ብር\n🎟 የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
+    en: '💰 Original enrollment fee: {standard_fee} ETB\n\n🎁 Your discount: {discount} ETB\n\n✔️ Your enrollment fee: <b>{fee} ETB</b>',
+    am: '💰 መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\n\n🎁 የተሰጥዎት ቅናሽ፦ {discount} ብር\n\n✔️ የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
   },
   registration_closed: { ids: 'EN-09', approved: true, en: '⌛ Registration is not open at the moment. Please check again later.', am: '⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
   no_campaign: { ids: 'EN-10', approved: true, en: '⌛ No masterclass is open for registration right now.', am: '⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },

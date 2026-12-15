@@ -31,10 +31,14 @@ export function categoryOf(source: string | null | undefined, method: string | n
 export const CAMPAIGN_TITLE = '2027 The Elite Circle Masterclass';
 
 export interface CampaignPrices {
-  direct_price_minor: number; // M_S Trading and every non-discount category: 330000
+  direct_price_minor: number; // M_S Trading (organic) and every non-discount category pay this: 315000 (final pricing, MC-HOTFIX-002)
   referral_price_minor: number; // Influencer 1 (Kmoney) validated affiliate link: 300000
-  influencer2_price_minor?: number | null; // Influencer 2 (Bertemios) questionnaire: 315000 (migration 0008); null = referral price (pre-0008 rule)
+  influencer2_price_minor?: number | null; // Influencer 2 (Bertemios) questionnaire: 300000; null = referral price
+  reference_price_minor?: number | null; // original list price 330000 that discounts are measured against, never charged (migration 0010); null = direct
 }
+
+/** The original price every discount is shown and counted against. Falls back to the direct price on a pre-0010 campaign. */
+export const referencePrice = (c: CampaignPrices) => c.reference_price_minor ?? c.direct_price_minor;
 
 /**
  * Three-tier pricing (WO-208): exactly one campaign price per category, so discounts cannot stack. The client never

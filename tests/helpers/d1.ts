@@ -73,3 +73,9 @@ export function migrate(db: D1Database & { raw: DatabaseSync }) {
 export function seed(db: D1Database & { raw: DatabaseSync }) {
   db.raw.exec(readFileSync(join(root, 'apps', 'worker', 'seed', 'local.sql'), 'utf8'));
 }
+
+/** The local seed on a pre-0008/0010 schema (tests that start from migration 0001 and migrate forward): without the later price columns. */
+export function seedLegacy(db: D1Database & { raw: DatabaseSync }) {
+  const sql = readFileSync(join(root, 'apps', 'worker', 'seed', 'local.sql'), 'utf8').replace(', influencer2_price_minor, reference_price_minor', '').replace("315000, 300000, 300000, 330000, 'active'", "315000, 300000, 'active'");
+  db.raw.exec(sql);
+}

@@ -202,7 +202,7 @@ describe('/status covers the payment steps without changing them (TG-WO-007)', (
       await command(env, U, '/register');
     }
     expect(n('enrollments')).toBe(1);
-    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 330000 });
+    expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 315000 });
   });
 });
 

@@ -2,19 +2,39 @@
 
 No genuine merchant detail or recipient email is stored in this repository. The founder holds the values (given in the hand-off message) and sets them in the untracked `apps/worker/wrangler.staging.jsonc` / `wrangler.production.jsonc` or as Cloudflare secrets.
 
-## Pricing (founder-confirmed, unchanged in code)
+## Pricing (founder-confirmed 2026-12-16, MC-HOTFIX-002; supersedes every earlier price)
 
-| Category | How attributed | Fee | Commission |
-|---|---|---|---|
-| Standard | Questionnaire: M_S Trading | 3,300 ETB | none |
-| Kmoney (Influencer 1) | Valid affiliate link only | 3,000 ETB (300 ETB discount) | 500 ETB per verified paid enrollment; company keeps 2,500 ETB |
-| Bertemios (Influencer 2) | Questionnaire only, no link | 3,150 ETB (150 ETB discount) | none, no report |
+Original reference price (never charged): **3,300 ETB**. Every ordinary customer gets a discount against it.
 
-Stored on the campaign (`direct_price_minor` 330000, `referral_price_minor` 300000, `influencer2_price_minor` 315000, migration 0008) and frozen on each enrollment. The staging database already has these; do not reseed.
+| Category | How attributed | Discount | Fee | Commission | Company share |
+|---|---|---|---|---|---|
+| Kmoney (Influencer 1) | Valid affiliate link only | 300 | **3,000 ETB** | 500 ETB per verified paid enrollment | 2,500 |
+| Bertemios (Influencer 2) | Questionnaire only, no link | 300 | **3,000 ETB** | none, no report | 3,000 |
+| M_S Trading (organic) | Questionnaire | 150 | **3,150 ETB** | none | 3,150 |
+
+Campaign columns (integer minor units): `reference_price_minor` 330000 (new, migration 0010), `direct_price_minor` 315000 (M_S Trading), `referral_price_minor` 300000 (Kmoney), `influencer2_price_minor` 300000 (Bertemios). Discounts are always `reference - fee`. Before migration 0010 the reference falls back to `direct_price_minor`, so an unmigrated database behaves as before. The price is frozen on each enrollment when it is created; existing enrollments are never repriced. Grade 12 students get no automatic price change.
+
+### Owner-operated D1 update (staging campaign; run only after migration 0010 and the new Worker are deployed)
+
+```powershell
+cd C:\Users\naods\Documents\Projects\Masterclass-enrollment-tg-final\apps\worker
+# 1. Read-only, before:
+npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT id, name, reference_price_minor, direct_price_minor, referral_price_minor, influencer2_price_minor FROM campaigns;"
+npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT pricing_basis, count(*) n, min(price_minor) lo, max(price_minor) hi FROM enrollments GROUP BY pricing_basis;"
+# 2. The update (one active campaign; replace <CAMPAIGN_ID> with the id printed in step 1):
+npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "UPDATE campaigns SET reference_price_minor = 330000, direct_price_minor = 315000, referral_price_minor = 300000, influencer2_price_minor = 300000 WHERE id = '<CAMPAIGN_ID>';"
+# 3. Read-only, after: expect 330000 / 315000 / 300000 / 300000, and the enrollment query unchanged from step 1.
+npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT id, reference_price_minor, direct_price_minor, referral_price_minor, influencer2_price_minor FROM campaigns;"
+npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT pricing_basis, count(*) n, min(price_minor) lo, max(price_minor) hi FROM enrollments GROUP BY pricing_basis;"
+```
+
+Rollback of the prices: the same UPDATE with the previous values printed in step 1 (before: reference NULL or 330000, direct 330000, referral 300000, influencer2 315000).
 
 ## Kmoney affiliate link
 
 Link shape: `https://t.me/mstrading1bot?start=ref_<ACTIVE_KMONEY_CODE>`. The code must be the one in the database, so read it from the bot, never type it from memory:
+
+The last verified staging code is `CREATOR`, so the link is `https://t.me/mstrading1bot?start=ref_CREATOR` if (and only if) `/affiliate_links` still lists it as active. Not verified from this repository against the live database.
 
 1. As an administrator, send `/affiliate_links` to @mstrading1bot. It prints each active affiliate with its ready link.
 2. If it shows `Kmoney`, share that link. If it shows only a synthetic code (for example `CREATOR`) or nothing, create the real one (owner-operated, staging database):
@@ -53,7 +73,9 @@ npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir ../../dis
 npx wrangler deploy --config wrangler.staging.jsonc                                                  # existing secrets are kept
 ```
 
-No migration is needed (0007 and 0008 are already applied in staging; do not reseed). The webhook stays registered. Then: `/start` from a non-admin account (no banner, public), `/help` and the support buttons (two links), Payment Information (must say payment is not open), admin `/affiliate_links`.
+**Migration 0010 is required** (additive: one nullable `campaigns.reference_price_minor` column, backfilled from `direct_price_minor`; the new Worker falls back safely if it is missing only until the first price read of a new customer, so apply it before or immediately after the deploy). Do not reseed.
+
+Sequence: (1) `npx wrangler d1 migrations list DB --remote --config wrangler.staging.jsonc` (expect only 0010 pending); (2) `npx wrangler d1 migrations apply DB --remote --config wrangler.staging.jsonc`; (3) deploy the Worker as below; (4) the D1 price update above; (5) smoke: `/start` for each journey. Rollback: redeploy the previous Worker version (the extra column is harmless to it) and restore the previous prices with the rollback UPDATE. The webhook stays registered. Then: `/start` from a non-admin account (no banner, public), `/help` and the support buttons (two links), Payment Information (must say payment is not open), admin `/affiliate_links`.
 
 Changing the private values later: `npx wrangler versions secret put <NAME> --config wrangler.staging.jsonc`, then `npx wrangler versions deploy --config wrangler.staging.jsonc`.
 
@@ -78,3 +100,10 @@ Nothing is invented: until ids are added the bot sends standard Unicode emoji.
 2. `node scripts/custom-emoji-ids.mjs <result.json>` (offline, no network) prints lines such as `'🎟': '5368324170671202286',`.
 3. Paste only the verified lines into `CUSTOM_EMOJI` in `apps/worker/src/telegram/emoji.ts` (the key must be one of the palette emoji), run `npm run verify`, deploy.
 4. Text: each mapped emoji is sent as `<tg-emoji emoji-id="…">🎟</tg-emoji>` with the Unicode emoji inside. Buttons: the keys in `BUTTON_EMOJI` get `icon_custom_emoji_id` (button text stays plain). If Telegram answers 400 to a custom emoji, the same message is sent once more as plain Unicode, so registration, payment replies and invitations are never blocked. Whether Telegram displays custom emoji for this bot depends on Telegram's own bot rules; the Unicode fallback is always valid.
+
+
+## Demonstration reset and Grade 12 notice (MC-HOTFIX-002)
+
+- `DEMO_RESET_ON_START` (default `"false"`, ignored in production). With `"true"`, every explicit `/start` from a customer **without an enrollment** clears their language, acquisition source, link attribution, open questionnaire, unfinished step and support compose state, writes one `demo_reset` audit row, then processes the new payload: the language picker appears again, an ordinary `/start` shows the Grade 12 notice and the two-button question, a Kmoney link skips the question and shows 3,300 / 300 / 3,000. `/help`, `/status`, `/language` never reset. Enrollments, claims, credits, allocations, commissions, invitations, entitlements and the audit log are never modified; a registered customer is never reset. Enable it only for demonstrations: set `"DEMO_RESET_ON_START": "true"` in the untracked `wrangler.staging.jsonc`, redeploy, and set it back to `"false"` afterwards.
+- Registered synthetic test accounts keep their enrollment. To test them again, an owner-operated cleanup is needed (not run, not scripted here): delete the test account's rows in dependency order (commission_earnings, allocations, payment_claims, invites/entitlements, enrollments) and then its participant row, in a copy of the staging data first. Nothing in this batch does it.
+- The Grade 12 notice (founder-approved EN/AM wording, bold heading, clickable `@M_STrading_MASTERCLASS`) is part of the welcome after the language is chosen, before the question, and for Kmoney links. The bot requests no documents and changes no fee; the support account handles eligibility. The About copy now carries the same approved paragraph in place of the old "extra discount by sending a document" paragraph (the only About change).

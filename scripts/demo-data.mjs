@@ -50,7 +50,7 @@ let seed = 0x4d535452; // fixed: the same anchor day always yields the same data
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pick = (weights) => { let r = rnd() * weights.reduce((a, [, w]) => a + w, 0); for (const [v, w] of weights) if ((r -= w) < 0) return v; return weights.at(-1)[0]; };
 
-const REG = 330000, DISC = 300000;
+const REG = 330000, DISC = 300000, ORG = 315000; // reference (never charged) / influencer price / M_S Trading price
 // Final rules (MC-INTEGRATION-005A, D21): Influencer 1 by link only; Influencer 2 and M_S Trading by the two-option
 // question; 'pending' = question not answered. Retired answers cannot be inserted any more (migration 0003), so the
 // demo shows legacy only as pre-attribution users; retired-answer handling is covered by the automated tests.
@@ -74,7 +74,7 @@ function person(cat, created, { lifecycle = true } = {}) {
   if (rnd() > 0.78) return p;
   p.regAt = cap(created + 5 * M);
   if (rnd() > 0.85) return p;
-  const price = discounted(cat) ? DISC : REG;
+  const price = discounted(cat) ? DISC : ORG;
   const e = { id: `edemo${n}`, pid: id, created: cap(created + 12 * M), price, status: 'pending_payment', refundedAt: null, basis: cat, affId: p.affId };
   E.push(e);
   if (rnd() > 0.87) return p;
@@ -188,7 +188,7 @@ function expected(s, e, { cats, provider } = {}) {
     'activity.verifiedPayments': v.length,
     'activity.verifiedRevenueMinor': rev,
     'activity.discountMinor': v.reduce((t, a) => t + (REG - eOf.get(a.eid).price), 0),
-    'activity.discountedEnrollments': v.filter((a) => eOf.get(a.eid).price === DISC).length,
+    'activity.discountedEnrollments': v.filter((a) => eOf.get(a.eid).price < REG).length,
     'activity.regularEnrollments': v.filter((a) => eOf.get(a.eid).price === REG).length,
     'activity.rejectedClaims': claims.filter((c) => c.status === 'rejected' && inR(c.decidedAt, s, e)).length,
     'activity.invitationsIssued': I.filter((x) => okE(eOf.get(T.find((t) => t.id === x.tid).eid)) && inR(x.created, s, e)).length,
