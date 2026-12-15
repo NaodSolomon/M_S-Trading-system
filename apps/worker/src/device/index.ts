@@ -7,6 +7,7 @@ import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolv
 import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
+import { NEVER_CAPTURE, extractSms } from './sms.ts';
 
 const MAX_BODY = 64 * 1024;
 const FRESHNESS_MS = 5 * 60_000;
@@ -94,6 +95,7 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
     ]);
     return ack('accepted');
   }
+  if (ev.type === 'sms_raw') return ingestRawSms(env, deviceId, ev);
   if (ev.synthetic && !config(env).allowSynthetic) return ack('rejected', 'synthetic_not_allowed');
   const unresolved = ev.type === 'credit' && ev.reference === null;
   // The contract guarantees receiptKey whenever reference is null.
@@ -154,6 +156,35 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
   return ack('accepted');
 }
 
+/**
+ * MC-SMS-FASTTRACK-002. An authorized merchant sender's payment-looking SMS with no recognised template. Re-checked here
+ * (sender allowlist, never-capture screen) and stored ONLY as a review candidate with deterministic extraction. It never
+ * becomes an incoming credit by itself: /sms_accept (an admin) is the only way, and the credit then needs the usual
+ * receiving-account, price and reference checks. Unknown or ambiguous text is parse_status 'review'.
+ */
+async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent, { type: 'sms_raw' }>): Promise<EventAck> {
+  const db = env.DB;
+  const cfg = config(env);
+  const senderKey = ev.sender.trim().toUpperCase();
+  if (!Object.hasOwn(cfg.merchantSenders, senderKey)) return { eventId: ev.eventId, status: 'rejected', reason: 'sender_not_authorized' };
+  if (NEVER_CAPTURE.test(ev.body)) return { eventId: ev.eventId, status: 'rejected', reason: 'not_payment_message' };
+  if (await db.prepare('SELECT 1 FROM sms_candidates WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) return { eventId: ev.eventId, status: 'duplicate' };
+  const x = extractSms(ev.body, cfg.merchantSenders[senderKey] ?? null);
+  const id = randomId('sc_');
+  const now = nowIso();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO sms_candidates (id, device_id, event_id, sender, body, occurred_at, received_at, provider, reference_norm, amount_minor, currency, account_ref, direction, status_word, parse_status, review_reason, purge_after)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, deviceId, ev.eventId, ev.sender.trim(), ev.body, ev.occurredAt, now, x.provider, x.reference, x.amountMinor, x.currency, x.accountRef, x.direction, x.statusWord, x.parseStatus, x.reviewReason, new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString()),
+    auditStmt(db, `device:${deviceId}`, 'sms_candidate_captured', id, { parse_status: x.parseStatus, provider: x.provider }), // no text in the audit log
+    ...alertAdmins(db, env, `smsc:${id}`, `SMS payment candidate ${id} (${x.parseStatus === 'extracted' ? 'extracted' : 'needs review: ' + x.reviewReason}). It is NOT a verified payment. /sms_candidates`),
+  ]);
+  return { eventId: ev.eventId, status: 'accepted' };
+}
+
 export function mountDevice(app: Hono<{ Bindings: Env }>) {
   app.post('/device/pair', async (c) => {
     const body = devicePairRequest.safeParse(await c.req.json().catch(() => null));
@@ -210,6 +241,21 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     const hb = deviceHeartbeat.safeParse(req.json);
     if (!hb.success) return c.json({ error: 'invalid_request' }, 400);
     await c.env.DB.prepare('UPDATE devices SET last_status = ? WHERE id = ?').bind(JSON.stringify({ ...hb.data, at: nowIso() }), req.deviceId).run();
-    return c.json({ ok: true });
+    // The receiver learns its authorized sender ids here (empty until the owner configures MERCHANT_SMS_SENDERS).
+    return c.json({ ok: true, config: { senders: Object.keys(config(c.env).merchantSenders) } });
+  });
+
+  // Verified payments for this device, as the backend knows them: a credit that an admin allocated to an enrollment.
+  // A captured, parsed or synced message is not listed until then. Original SMS text is returned only for those.
+  app.post('/device/payments', async (c) => {
+    const req = await signedJson(c);
+    if (req instanceof Response) return req;
+    const rows = await c.env.DB.prepare(
+      `SELECT c.id, c.provider, c.reference_norm, c.amount_minor, c.currency, c.occurred_at, a.created_at AS verified_at, s.sender, s.body
+       FROM incoming_credits c JOIN allocations a ON a.credit_id = c.id
+       LEFT JOIN sms_candidates s ON s.credit_id = c.id
+       WHERE c.device_id = ? AND c.status = 'allocated' ORDER BY a.created_at DESC LIMIT 100`,
+    ).bind(req.deviceId).all();
+    return c.json({ payments: rows.results.map((r) => ({ id: r.id, provider: r.provider, reference: r.reference_norm, amountMinor: r.amount_minor, currency: r.currency, occurredAt: r.occurred_at, verifiedAt: r.verified_at, status: 'verified', sender: r.sender ?? null, body: r.body ?? null })) });
   });
 }

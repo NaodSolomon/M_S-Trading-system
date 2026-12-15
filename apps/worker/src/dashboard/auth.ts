@@ -61,7 +61,7 @@ const page = (env: Env, st: AuthState) => {
   const synthetic = !config(env).production;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(st.title)} · M_S Trading analytics</title><link rel="icon" href="/favicon.png"><style>${AUTH_PAGE_CSS}</style></head>
 <body><main><img class="logo" src="/brand/logo.png" alt="M_S Trading logo"><p class="brand">M_S Trading</p><p class="sub">Masterclass analytics · private</p>
-${synthetic ? '<span class="chip">SYNTHETIC TEST ENVIRONMENT</span>' : ''}<section class="state ${st.tone}" role="${st.tone === 'info' ? 'status' : 'alert'}"><h1>${esc(st.title)}</h1><p>${st.text}</p></section>${st.action ?? ''}
+${synthetic ? `<span class="chip">Preview environment${config(env).paymentFlow ? '' : ' · Payment collection disabled'}</span>` : ''}<section class="state ${st.tone}" role="${st.tone === 'info' ? 'status' : 'alert'}"><h1>${esc(st.title)}</h1><p>${st.text}</p></section>${st.action ?? ''}
 <p class="foot">Sign-in links work once and expire after 10 minutes. Do not forward them.</p></main></body></html>`;
 };
 const STATES = {

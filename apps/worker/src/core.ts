@@ -16,6 +16,8 @@ export interface Env {
   PRESENTATION_MODE?: string; // qa (default) | demo: customer wording of the non-production live bot only (MC-TELEGRAM-FINAL-001)
   RECEIVING_ACCOUNTS?: string;
   ALLOWED_TEMPLATES?: string;
+  MERCHANT_SMS_SENDERS?: string; // verified CBE/telebirr sender ids the receiver may capture from (empty = capture off)
+  SMS_CANDIDATE_RETENTION_DAYS?: string; // unverified SMS candidates are deleted after this many days (default 7)
   ALLOW_SYNTHETIC_EVENTS?: string;
   PAYMENT_FLOW_ENABLED?: string;
   AUTO_MATCH_CBE_ENABLED?: string;
@@ -73,6 +75,9 @@ export function config(env: Env) {
     receivingAccounts: list(env.RECEIVING_ACCOUNTS),
     // Synthetic templates can never be allowlisted in production, whatever the config says.
     allowedTemplates: list(env.ALLOWED_TEMPLATES).filter((t) => devLike || !t.startsWith('synthetic-')),
+    // "ID" or "ID:cbe" / "ID:telebirr" (the provider the owner verified for that sender). Empty by default: capture off.
+    merchantSenders: Object.fromEntries(list(env.MERCHANT_SMS_SENDERS).map((e) => e.split(':').map((x) => x.trim())).filter(([id]) => /^[A-Za-z0-9+._ -]{2,20}$/.test(id ?? '')).map(([id, pv]) => [id!.toUpperCase(), pv === 'cbe' || pv === 'telebirr' ? pv : null])) as Record<string, 'cbe' | 'telebirr' | null>,
+    smsRetentionDays: Math.min(Math.max(Number(env.SMS_CANDIDATE_RETENTION_DAYS) || 7, 1), 30),
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
     viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),

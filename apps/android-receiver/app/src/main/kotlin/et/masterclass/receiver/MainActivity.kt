@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var settings: LinearLayout
     private lateinit var settingsToggle: TextView
     private lateinit var permissionButton: Button
+    private lateinit var captureText: TextView
+    private lateinit var captureButton: Button
     private lateinit var scroll: ScrollView
 
     /** Scrolls so [v] sits above the keyboard / navigation bar (the scroll view's bottom padding). */
@@ -117,6 +119,16 @@ class MainActivity : Activity() {
 
         details = card()
         root.addView(details)
+
+        // MC-SMS-FASTTRACK-002: informed consent for merchant-payment message capture, and the verified history.
+        val capture = card()
+        capture.addView(text("Payment message capture", 13f, MUTED, bold = true))
+        captureText = text(size = 15f, color = INK2).apply { setPadding(0, dp(6), 0, 0) }
+        capture.addView(captureText)
+        captureButton = button("", false) { toggleCapture() }
+        capture.addView(captureButton)
+        capture.addView(button("Payment history", false) { startActivity(android.content.Intent(this, HistoryActivity::class.java)) })
+        root.addView(capture)
 
         // Secondary: server address, pairing and permission. Open by default only while the phone is unpaired.
         val setup = card()
@@ -216,6 +228,15 @@ class MainActivity : Activity() {
         ui.postDelayed({ refresh() }, 3_000); ui.postDelayed({ refresh() }, 10_000)
     }
 
+    private fun toggleCapture() {
+        if (prefs.captureConsentAt > 0) { prefs.captureConsentAt = 0; return refresh() }
+        if (prefs.senders.isEmpty()) return toast("No authorized sender has been configured by the owner yet.")
+        AlertDialog.Builder(this).setTitle("Allow payment message capture?")
+            .setMessage("With your consent this phone will read NEW incoming text messages from these senders only: ${prefs.senders.joinToString(", ")}.\n\n" +
+                "Only a message that looks like an incoming payment is uploaded, in full, over HTTPS to the M_S Trading server for review. One-time codes, verification and account-security messages, and everyone else's messages are never uploaded. Old messages are never read. You can turn this off at any time.")
+            .setPositiveButton("I agree") { _, _ -> prefs.captureConsentAt = System.currentTimeMillis(); refresh() }.setNegativeButton("Not now", null).show()
+    }
+
     private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
 
     private fun refresh() {
@@ -263,11 +284,18 @@ class MainActivity : Activity() {
             val listening = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
             row("Notification access (test build)", if (listening) "On · ${prefs.stage("notifications")} recognized" else "Off", if (listening) INK else MUTED)
         }
+        if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (kept on this phone, not uploaded)")
         row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)
         if (prefs.dropped > 0) row("Dropped events", "${prefs.dropped} (queue was full). Tell the admin.", BAD)
 
+        captureText.text = when {
+            prefs.senders.isEmpty() -> "Off. The owner has not configured any authorized sender yet, so no message is captured."
+            prefs.captureConsentAt == 0L -> "Off. Authorized senders are configured; capture starts only after you give consent."
+            else -> "On for ${prefs.senders.joinToString(", ")}. Captured messages are payment candidates for review, not verified payments."
+        }
+        captureButton.text = if (prefs.captureConsentAt > 0) "Turn capture off" else "Review and allow capture"
         settingsToggle.text = (if (settings.visibility == View.VISIBLE) "▾  " else "▸  ") + "Settings and pairing"
         permissionButton.visibility = if (granted) View.GONE else View.VISIBLE
     }

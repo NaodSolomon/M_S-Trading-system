@@ -13,6 +13,8 @@ export async function runScheduled(env: Env, _cron: string) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM device_nonces WHERE created_at < ?').bind(dayAgo),
     env.DB.prepare('DELETE FROM auth_replays WHERE created_at < ?').bind(dayAgo),
+    // MC-SMS-FASTTRACK-002: unverified SMS candidates expire; only the text of an allocated (verified) payment is kept.
+    env.DB.prepare('DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations))').bind(new Date(clock.now()).toISOString()),
   ]);
   // Safety net: re-match pending claims whose credit exists (an earlier match attempt may have died midway).
   const stuck = await env.DB.prepare(

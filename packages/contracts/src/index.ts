@@ -49,8 +49,20 @@ export const deviceUnparsedEvent = z.strictObject({
   occurredAt: isoUtc,
 });
 
+// MC-SMS-FASTTRACK-002: an authorized merchant sender's payment-looking message whose template the phone does not
+// recognise. The phone already screened out OTPs and non-payment text; the backend re-checks and only ever records a
+// review candidate. occurredAt is the SMS receipt time; sender is as received, body is the complete eligible text.
+export const deviceSmsRawEvent = z.strictObject({
+  eventId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  type: z.literal('sms_raw'),
+  sender: z.string().min(1).max(40),
+  body: z.string().min(1).max(1000),
+  parts: z.number().int().min(1).max(20).optional(),
+  occurredAt: isoUtc,
+});
+
 export const deviceEventsRequest = z.strictObject({
-  events: z.array(z.discriminatedUnion('type', [deviceCreditEvent, deviceReversalEvent, deviceUnparsedEvent])).min(1).max(50),
+  events: z.array(z.discriminatedUnion('type', [deviceCreditEvent, deviceReversalEvent, deviceUnparsedEvent, deviceSmsRawEvent])).min(1).max(50),
 });
 export type DeviceEvent = z.infer<typeof deviceEventsRequest>['events'][number];
 

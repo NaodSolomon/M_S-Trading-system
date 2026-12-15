@@ -117,11 +117,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val granted = applicationContext.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
         val last = prefs.lastSmsAt.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() }
         val base = mapOf("smsPermission" to granted, "queueDepth" to (queue.size() + prefs.dropped), "appVersion" to BuildConfig.VERSION_NAME, "lastSmsAt" to last)
-        try {
+        val res = try {
             ServerApi.post(prefs, "/device/heartbeat", Json.obj(base + ("stages" to prefs.stages())))
         } catch (e: HttpStatusException) {
             if (e.code != 400) throw e
             ServerApi.post(prefs, "/device/heartbeat", Json.obj(base)) // an older (007A) Worker does not accept "stages" yet
+        }
+        // The owner-configured authorized senders arrive on the signed heartbeat reply (absent from an older Worker = none).
+        prefs.senders = runCatching { org.json.JSONObject(res).getJSONObject("config").getJSONArray("senders").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrDefault(emptySet())
+        // Verified history comes only from the backend; an older Worker without the route (404) just leaves it as it was.
+        try {
+            HistoryStore(applicationContext).save(ServerApi.post(prefs, "/device/payments", "{}"))
+        } catch (e: HttpStatusException) {
+            if (e.code != 404) throw e
         }
     }
 

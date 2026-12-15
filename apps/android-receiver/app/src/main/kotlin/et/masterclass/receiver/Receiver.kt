@@ -7,6 +7,7 @@ import android.provider.Telephony
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import et.masterclass.receiver.parser.MerchantCapture
 import et.masterclass.receiver.parser.ParseResult
 import et.masterclass.receiver.parser.SmsParser
 import et.masterclass.receiver.parser.eventId
@@ -29,25 +30,41 @@ class SmsReceiver : BroadcastReceiver() {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // The framework delivers all parts of a concatenated SMS in one broadcast; join per sender.
         for ((sender, msgs) in parts.groupBy { it.originatingAddress.orEmpty() }) {
-            Intake.handle(context, sender, msgs.first().timestampMillis, msgs.joinToString("") { it.messageBody.orEmpty() }, "sms")
+            Intake.handle(context, sender, msgs.first().timestampMillis, msgs.joinToString("") { it.messageBody.orEmpty() }, "sms", msgs.size)
         }
     }
 }
 
 /**
  * The one path for every channel: parse, count, queue what parsed, wake the sync. Counters are numbers only
- * (WO-160 stage diagnostics); message text is never stored or sent. A notification only forwards a recognised
+ * (WO-160 stage diagnostics); message text is queued (encrypted) only for a screened raw capture and never logged. A notification only forwards a recognised
  * credit or reversal: an unrecognised bank message is already reported once by the SMS channel.
  */
 object Intake {
-    fun handle(context: Context, sender: String, ts: Long, body: String, channel: String) {
+    fun handle(context: Context, sender: String, ts: Long, body: String, channel: String, parts: Int = 1) {
         val prefs = Prefs(context)
         val result = SmsParser.parse(sender, body, ACTIVE_TEMPLATES)
         val recognised = result is ParseResult.Credit || result is ParseResult.Reversal
+        // MC-SMS-FASTTRACK-002: an unrecognised template from an owner-authorized merchant sender, after the owner's consent,
+        // is screened on the phone; only a positive incoming-payment match is queued as raw text for the backend.
+        val decision = if (channel == "sms" && !recognised && prefs.captureOn) MerchantCapture.screen(sender, body, prefs.senders) else null
         if (channel == "sms") {
             prefs.count("received")
-            prefs.count(when (result) { ParseResult.Ignored -> "ignored"; is ParseResult.Unparsed -> "unparsed"; else -> "parsed" })
+            prefs.count(when {
+                recognised -> "parsed"
+                decision == MerchantCapture.Decision.CAPTURE -> "captured"
+                decision == MerchantCapture.Decision.AMBIGUOUS -> "ambiguous" // kept off the network; counted only
+                result is ParseResult.Unparsed -> "unparsed"
+                else -> "ignored"
+            })
         } else if (recognised) prefs.count("notifications")
+        if (decision == MerchantCapture.Decision.CAPTURE) {
+            val rawId = eventId(sender, ts, body)
+            if (!EventQueue(context).add(rawId, MerchantCapture.toRawEventJson(rawId, sender, body, ts, parts))) prefs.dropped = prefs.dropped + 1
+            prefs.lastSmsAt = ts
+            SyncWorker.enqueue(context)
+            return
+        }
         if (channel != "sms" && !recognised) return
         val id = eventId(sender, ts, body).let { if (channel == "sms") it else "ntf-" + it.removePrefix("sms-") }
         val json = toEventJson(result, id, ts, BuildConfig.SYNTHETIC, channel) ?: return
@@ -66,6 +83,10 @@ class Prefs(context: Context) {
     var lastError: String? get() = sp.getString("lastError", null); set(v) = sp.edit().putString("lastError", v).apply()
     var dropped: Int get() = sp.getInt("dropped", 0); set(v) = sp.edit().putInt("dropped", v).apply()
     var syncFailures: Int get() = sp.getInt("syncFailures", 0); set(v) = sp.edit().putInt("syncFailures", v).apply()
+    /** Informed consent of the merchant-device owner (epoch ms; 0 = capture off) and the owner-configured authorized senders. */
+    var captureConsentAt: Long get() = sp.getLong("consentAt", 0); set(v) = sp.edit().putLong("consentAt", v).apply()
+    val captureOn: Boolean get() = captureConsentAt > 0 && senders.isNotEmpty()
+    var senders: Set<String> get() = sp.getStringSet("senders", emptySet()).orEmpty().toSet(); set(v) = sp.edit().putStringSet("senders", v.map { it.trim().uppercase() }.toSet()).apply()
     fun stage(name: String): Int = sp.getInt("stage_$name", 0)
     fun count(name: String) = sp.edit().putInt("stage_$name", stage(name) + 1).apply()
     fun stages(): Map<String, Int> = listOf("received", "ignored", "unparsed", "parsed", "notifications").associateWith(::stage)
@@ -98,19 +119,10 @@ object DeviceKey {
 
 /**
  * Bounded private queue: one AES-GCM (Keystore key) encrypted file per event in no-backup storage.
- * Same event id overwrites (duplicate broadcast = one entry). Only parsed fields are stored, never SMS text.
+ * Same event id overwrites (duplicate broadcast = one entry). Holds parsed fields, or the complete text of a screened raw capture.
  */
 class EventQueue(context: Context) {
     private val dir = File(context.noBackupFilesDir, "queue").apply { mkdirs() }
-
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-        }.generateKey()
-    }
 
     fun size(): Int = dir.list()?.size ?: 0
 
@@ -138,5 +150,32 @@ class EventQueue(context: Context) {
     companion object {
         const val MAX = 2000
         private const val ALIAS = "mc_queue_aes"
+
+        internal fun key(): SecretKey {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            }.generateKey()
+        }
     }
+}
+
+/**
+ * Verified payment history exactly as the authenticated backend last reported it (/device/payments), AES-GCM encrypted
+ * with the queue's Keystore key in no-backup storage. It is replaced wholesale on each successful fetch, so one payment
+ * can never appear twice, and it survives restarts. Nothing is written here from local parsing.
+ */
+class HistoryStore(context: Context) {
+    private val file = File(context.noBackupFilesDir, "verified_history.enc")
+    fun save(json: String) {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, EventQueue.key()) }
+        file.writeBytes(c.iv + c.doFinal(json.toByteArray()))
+    }
+    fun load(): String? = runCatching {
+        val b = file.readBytes()
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, EventQueue.key(), GCMParameterSpec(128, b, 0, 12)) }
+        String(c.doFinal(b, 12, b.size - 12))
+    }.getOrNull()
 }

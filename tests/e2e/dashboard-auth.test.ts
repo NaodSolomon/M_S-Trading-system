@@ -82,7 +82,7 @@ describe('sign-in states', () => {
   });
 
   it('marks non-production pages as synthetic and production pages not', async () => {
-    expect(await (await app.request('/dashboard', {}, env)).text()).toContain('SYNTHETIC TEST ENVIRONMENT');
+    expect(await (await app.request('/dashboard', {}, env)).text()).toContain('Preview environment · Payment collection disabled');
     const prod = makeEnv({ ENVIRONMENT: 'production' }).env;
     const html = await (await app.request('/dashboard', {}, prod)).text();
     expect(html).toContain('Sign in required');
