@@ -483,7 +483,8 @@ describe('processor routes, privacy and website retirement (WO-070/072/077)', ()
     await atReceiptStep('7800000030', 'CBE');
     await sendFile('7800000030', await receiptImage({ provider: 'cbe' }));
     const id = ((await processor.lease()).json as { id: string }).id;
-    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', payerName: 'Someone' } })).status).toBe(400);
+    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', payerName: '<b>Someone</b>' } })).status).toBe(400); // 007 privacy rule superseded for the name only (MC-FINAL-SMS-006): a well-formed name is evidence, markup or digits are not
+    expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', payerName: 'A'.repeat(200) } })).status).toBe(400);
     expect((await processor.result(id, { ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000.5 } })).status).toBe(400);
     expect((await processor.result(id, { ok: false, error: 'something-else' })).status).toBe(400);
   }, 30_000);
@@ -494,7 +495,7 @@ describe('processor routes, privacy and website retirement (WO-070/072/077)', ()
     await sendFile(U, await receiptImage({ provider: 'cbe' }));
     await processNext();
     const stored = JSON.parse(q<{ result: string }>('SELECT result FROM receipt_jobs').result);
-    expect(Object.keys(stored).every((k) => ['provider', 'reference', 'amountMinor', 'payerSuffix', 'receiverSuffix', 'status', 'occurredAt', 'qrReference', 'conflict', 'uncertain', 'feeMinor', 'totalMinor', 'direction', 'reasons'].includes(k))).toBe(true);
+    expect(Object.keys(stored).every((k) => ['provider', 'reference', 'amountMinor', 'payerSuffix', 'payerName', 'receiverSuffix', 'status', 'occurredAt', 'qrReference', 'conflict', 'uncertain', 'feeMinor', 'totalMinor', 'direction', 'reasons'].includes(k))).toBe(true);
     const cols = db.raw.prepare(`SELECT name, type FROM pragma_table_info('receipt_jobs')`).all() as { name: string; type: string }[];
     expect(cols.some((c) => /BLOB/i.test(c.type))).toBe(false);
     clock.now = () => T0 + 8 * 86400_000;

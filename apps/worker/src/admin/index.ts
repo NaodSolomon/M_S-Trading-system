@@ -6,6 +6,7 @@ import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
 import type { VideoObject } from '../telegram/webhook.ts';
+import { describeMatch, matchClaim } from '../payments/sms-match.ts';
 import { onCreditRecorded, approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -257,6 +258,7 @@ export const commands: Record<string, Command> = {
       `Claim ${c.id} [${c.status}] ${c.review_reason ?? ''}`,
       `Provider ${c.provider}, reference ${c.reference_norm}, order price ${birr(c.price_minor)}, payer hint ${c.payer_hint ?? '-'}`,
       ...claimEvidenceLines(env, c),
+      ...[describeMatch(await matchClaim(env, c.id))].filter((l): l is string => !!l),
       `Enrollment ${c.enrollment_id} created ${when(c.enrollment_created_at)}`,
       credit
         ? `Credit ${credit.id} [${credit.status}] source ${credit.source}, ${birr(Number(credit.amount_minor))} ${credit.currency}, account …${credit.account_ref ?? '?'}, payer ${credit.payer_hint ?? '-'}, template ${credit.template_id ?? '-'}${credit.synthetic ? ' SYNTHETIC' : ''}, at ${when(String(credit.occurred_at))}`

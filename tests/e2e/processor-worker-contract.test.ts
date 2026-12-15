@@ -51,18 +51,20 @@ describe('serialized result contract', () => {
   it('the Worker result schema and the fallback reasons are identical to the Phase A Worker (9471aa1)', () => {
     const at = (path: string) => execFileSync('git', ['show', `9471aa1:${path}`], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
     const now = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
-    expect(now('apps/worker/src/receipts/index.ts')).toBe(at('apps/worker/src/receipts/index.ts'));
+    // MC-FINAL-SMS-006 added ONE optional field (payerName) to the result schema: the file equals Phase A without those lines.
+    const additive = (s: string) => s.split('\n').filter((l) => !/MC-FINAL-SMS-006, additive|^\s*payerName: z\.string/.test(l)).join('\n');
+    expect(additive(now('apps/worker/src/receipts/index.ts'))).toBe(at('apps/worker/src/receipts/index.ts'));
     const reasonsAt = /FALLBACK_REASONS = \[([\s\S]*?)\] as const/.exec(at('packages/domain/src/receipt.ts'))![1]!.match(/'[a-z_]+'/g)!.map((s) => s.slice(1, -1));
     expect([...FALLBACK_REASONS]).toEqual(reasonsAt);
     // MC-RELEASE-FASTTRACK-001: pinned to the processor-facing Worker surface only; the release branch carries later
     // Telegram/config Worker commits (D-81, MC-FINAL-CONFIG-001) that do not touch the receipt job/result routes.
     const diff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'apps/worker/src/receipts'], { encoding: 'utf8' });
-    expect(diff.trim()).toBe(''); // no processor-contract change since Phase A
+    expect(diff.trim().split('\n').at(-1)).toMatch(/^1 file changed, 2 insertions\(\+\)$/); // only the two additive lines above; nothing removed or reworded
     // 007F: source equality is not compiled identity: packages/domain (bundled into the Worker) changed in 007D. The
     // compiled bundles were compared separately (docs/evidence/mc-integration-007f/worker-bundle-identity.md); this
     // pins the only shared file that changed, so any further change to it fails here and needs a new bundle check.
     const domainDiff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'packages'], { encoding: 'utf8' });
-    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/attribution.ts', 'packages/domain/src/receipt.ts', '3']); // those files, "3 files changed"
+    expect(domainDiff.trim().split('\n').map((l) => l.trim().split(' ')[0])).toEqual(['packages/contracts/src/index.ts', 'packages/domain/src/attribution.ts', 'packages/domain/src/index.ts', 'packages/domain/src/merchant-sms.ts', 'packages/domain/src/receipt.ts', '5']); // those files, "5 files changed"
     // MC-HOTFIX-002 added the pricing helper referencePrice to packages/domain/src/attribution.ts: price arithmetic only, no receipt or
     // processor-facing type (receipt.ts is still pinned by blob below).
     // MC-SMS-FASTTRACK-002 added one device event type to packages/contracts/src/index.ts. The receipt-result schema lives

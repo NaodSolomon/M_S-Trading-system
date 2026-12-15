@@ -6,6 +6,7 @@ import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEve
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolvedReference } from '@mc/domain';
 import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
+import { matchOpenClaims } from '../payments/sms-match.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { NEVER_CAPTURE, extractSms } from './sms.ts';
 
@@ -182,6 +183,7 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
     auditStmt(db, `device:${deviceId}`, 'sms_candidate_captured', id, { parse_status: x.parseStatus, provider: x.provider }), // no text in the audit log
     ...alertAdmins(db, env, `smsc:${id}`, `SMS payment candidate ${id} (${x.parseStatus === 'extracted' ? 'extracted' : 'needs review: ' + x.reviewReason}). It is NOT a verified payment. /sms_candidates`),
   ]);
+  if (x.provider) await matchOpenClaims(env, x.provider); // a new candidate may complete the three-field match of a waiting claim (advisory only)
   return { eventId: ev.eventId, status: 'accepted' };
 }
 

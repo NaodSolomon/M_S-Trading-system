@@ -4,6 +4,7 @@ import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Pro
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
 import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
 import { tryMatchClaim } from '../payments/index.ts';
+import { matchAndRecord } from '../payments/sms-match.ts';
 
 const MAX_CLAIMS_PER_ENROLLMENT = 5;
 
@@ -92,5 +93,6 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   } catch {
     return { error: 'claim_already_open' };
   }
+  await matchAndRecord(env, claimId); // advisory three-field SMS match (amount, date, payer name): audit and administrator alert only
   return { claimId, outcome: await tryMatchClaim(env, claimId) };
 }

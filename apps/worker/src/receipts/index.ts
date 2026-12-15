@@ -104,6 +104,8 @@ export const receiptResult = z.discriminatedUnion('ok', [
         reference: z.string().regex(/^[A-Z0-9]{6,32}$/).optional(),
         amountMinor: z.number().int().positive().max(100_000_000).optional(),
         payerSuffix: z.string().regex(/^\d{4}$/).optional(),
+        // MC-FINAL-SMS-006, additive: the payer's name as printed, evidence for the amount/date/name SMS match only (never a profile name).
+        payerName: z.string().regex(/^[\p{L}\p{M}][\p{L}\p{M} .'’-]{1,79}$/u).optional(),
         receiverSuffix: z.string().regex(/^\d{4}$/).optional(),
         status: z.string().regex(/^[a-z]{3,12}$/).optional(),
         occurredAt: z.string().regex(/^[\w ,:/.-]{6,40}$/).optional(),

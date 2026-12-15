@@ -153,6 +153,7 @@ export function formatAddis(t: number): string {
 }
 
 export * from './receipt.ts';
+export * from './merchant-sms.ts';
 
 /** CSV cell safe against formula injection (=,+,-,@,tab,CR prefixes) and quoting issues. */
 export function csvCell(v: unknown): string {
