@@ -20,8 +20,9 @@ const MAX_ATTEMPTS = 2;
 // failed ('timeout'), the customer is told to retry or type the reference, and a late result is refused.
 const deadlineCutoff = () => new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
 // MC-FINAL-RELEASE-012 (WO-06/07): a lease ends at the job's deadline, never later, so a job leased late gets only what is
-// left (the processor derives its whole reading budget from leaseMs). A job with less than this left is not handed out.
-const MIN_LEASE_MS = 8_000;
+// left (the processor derives its whole reading budget from leaseMs). A job with less than this left is not handed out:
+// the processor keeps 7 s of a lease for its margins, so 15 s leaves at least 8 s to read.
+const MIN_LEASE_MS = 15_000;
 export const PROCESSOR_STALE_MS = 2 * 60_000; // no lease poll for this long: treat the processor as down
 const RETENTION_MS = 7 * 86400_000;
 const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'];

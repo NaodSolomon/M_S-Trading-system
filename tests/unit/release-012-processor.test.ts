@@ -15,45 +15,12 @@ import { createIsolatedReader } from '../../services/receipt-processor/isolated.
 // @ts-expect-error untyped .mjs
 import { workerResult } from '../../services/receipt-processor/fields.mjs';
 import { receiptPdf } from '../../services/receipt-processor/fixtures.mjs';
+import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
 
 const KEY = 'test-mistral-key-NOT-REAL-0123456789';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0, 0, 0, 6, 0]);
 const PDF = new TextEncoder().encode('%PDF-1.7\n% fictional\n');
 
-/** A fictional CBE receipt as Mistral's OCR markdown: FT reference, receipt number, invoice id, charges, total, balance, link. */
-export const CBE_MD = [
-  '## Commercial Bank of Ethiopia',
-  '| Payer | KEBEDE BEKELE |',
-  '| Account | 1****4321 |',
-  '| Receiver | SAMPLE MERCHANT TRADING |',
-  '| Account | 1****2065 |',
-  '| Payment Date & Time | 11/12/2026, 11:58:12 AM |',
-  '| Reference No. (VAT Invoice No) | FT26SYN0001A |',
-  '| Receipt No | RC26SYN00042 |',
-  '| Invoice ID | INV26SYN0099 |',
-  '| Transfer Status | Completed |',
-  '| Transferred Amount | 3,000.00 ETB |',
-  '| Commission or Service Charge | 5.00 ETB |',
-  '| 15% VAT on Commission | 0.75 ETB |',
-  '| Total amount debited from customers account | 3,005.75 ETB |',
-  '| Current Balance | 12,345.67 ETB |',
-  'https://mbreciept.cbe.com.et/v2-SYNTHETICTOKEN0001',
-].join('\n');
-type Ann = Record<string, unknown>;
-export const cbeAnn = (over: Ann = {}): Ann => ({
-  schema_version: 'receipt-v1', provider: 'cbe', provider_evidence: 'Commercial Bank of Ethiopia', document_type: 'transfer_receipt', stated_status: 'Completed', source_page_count: 1,
-  reference: 'FT26SYN0001A', reference_label: 'Reference No. (VAT Invoice No)', reference_visible_text: 'FT26SYN0001A', transaction_date: '11/12/2026', transaction_time: '11:58:12 AM', date_label: 'Payment Date & Time', currency: 'ETB',
-  principal_amount: '3,000.00 ETB', principal_label: 'Transferred Amount', service_fee: '5.00 ETB', vat: '0.75 ETB', levy: null, total_debit: '3,005.75 ETB', other_charges: [],
-  payer_name: 'KEBEDE BEKELE', payer_account_suffix: '4321', receiver_name: 'SAMPLE MERCHANT TRADING', receiver_account_suffix: '2065', source_page: 0,
-  supporting_text: [], missing_fields: [], contradictory_fields: [], ambiguous_characters: [], warnings: [], embedded_instructions_detected: false, ...over,
-});
-/** A fictional telebirr transaction screen. */
-export const TB_MD = ['telebirr', 'Transaction information', 'Transaction Number: QAS7K2M9PL', 'Transaction Time: 15/12/2026 19:58:21', 'Paid to: SAMPLE MERCHANT (2519****8269)', 'Payer: QA Sample Payer', 'Amount: 3,000.00 Birr', 'Service Fee: 1.20 Birr', 'Total Paid Amount: 3,001.20 Birr', 'Transaction Status: Completed'].join('\n');
-export const tbAnn = (over: Ann = {}): Ann => ({
-  ...cbeAnn(), provider: 'telebirr', provider_evidence: 'telebirr', document_type: 'transaction_screen', reference: 'QAS7K2M9PL', reference_label: 'Transaction Number', reference_visible_text: 'Transaction Number: QAS7K2M9PL',
-  transaction_date: '15/12/2026', transaction_time: '19:58:21', date_label: 'Transaction Time', currency: 'Birr', principal_amount: '3,000.00 Birr', principal_label: 'Amount', service_fee: '1.20 Birr', vat: null, total_debit: '3,001.20 Birr',
-  payer_name: null, payer_account_suffix: null, receiver_name: 'SAMPLE MERCHANT', receiver_account_suffix: '8269', ...over,
-});
 const reply = (ann: Ann, md: string) => new Response(JSON.stringify({ model: 'mistral-ocr-4-1', pages: [{ index: 0, markdown: md }], usage_info: { pages_processed: 1, doc_size_bytes: 100 }, document_annotation: JSON.stringify(ann) }), { status: 200, headers: { 'content-type': 'application/json' } });
 const mistral = (res: () => Response | Promise<Response>, opts: Record<string, unknown> = {}) => createMistralOcr({ apiKey: KEY, fetchImpl: vi.fn(async () => res()), sleep: async () => {}, ...opts });
 const ff = (ann: Ann, md: string, opts = {}) => annotationToFields(ann, markdownText([{ markdown: md }]), opts);
@@ -177,6 +144,14 @@ describe('WO-06: one absolute deadline (Mistral, router, poller, isolated child)
     await createRoutedReader({ local, managed, now }).read(PNG, { deadline: 10 * 60_000 }); // a generous deadline is capped
     expect(managed.read.mock.calls[1]![2]).toMatchObject({ deadline: TOTAL_BUDGET_MS - LOCAL_MIN_MS });
     expect(TOTAL_BUDGET_MS).toBeLessThanOrEqual(50_000);
+  });
+  it('router: with too little time for both, Mistral (the primary route) gets all of it and no fallback is attempted', async () => {
+    let t = 0;
+    const managed = { read: vi.fn(async (_b: Uint8Array, _t: string, o: { deadline: number }) => ((t = o.deadline), { ok: false, error: 'timeout' })), health: () => ({}), cacheTag: 't' };
+    const local = { read: vi.fn(async () => ({ ok: true, fields: {} })), close: async () => {} };
+    await createRoutedReader({ local, managed, now: () => t }).read(PNG, { deadline: 12_000 }); // Mistral used its whole window
+    expect(managed.read.mock.calls[0]![2]).toMatchObject({ deadline: 12_000 });
+    expect(local.read).not.toHaveBeenCalled();
   });
   it('router: no fallback is started without LOCAL_MIN_MS left, and a job already past its deadline reads nothing', async () => {
     let t = 0;

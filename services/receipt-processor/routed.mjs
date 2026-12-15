@@ -32,6 +32,8 @@ import { createHash } from 'node:crypto';
 export const TOTAL_BUDGET_MS = 50_000;
 /** A local read (text layer or OCR) is started only with at least this much time left; it is cut off at the deadline. */
 export const LOCAL_MIN_MS = 10_000;
+/** Below LOCAL_MIN_MS + this, Mistral gets all the remaining time instead of sharing it with a fallback. */
+export const MANAGED_MIN_MS = 5_000;
 
 const confusable = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1');
 /** Complete enough to need no other engine: an unflagged reference, an amount, a provider and a date. */
@@ -226,9 +228,11 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       const type = bytes.length <= LIMITS.maxBytes ? sniff(bytes) : null;
       if (!type) return local.read(bytes, { ...p, deadline: end }); // too large or unknown: never sent; the local reader returns the proper error
       const d = { managed: { attempted: false, cached: false, responded: false, validated: false, error: null, fields: [], values: {} }, recovery: { attempted: false, source: null, filled: [], skipped: null }, fallback: { attempted: false, source: null, skipped: null } };
-      // Mistral keeps LOCAL_MIN_MS for a fallback unless there is none; a job with no time left at all is not read (the customer is told).
+      // Mistral (the primary route) keeps LOCAL_MIN_MS for a fallback only when there is room for both; with less, it gets all
+      // that is left and there is no fallback. A job with no time left at all is not read (the customer is told).
       if (end - now() <= 0) return done('manual_review', { ok: false, error: 'timeout' }, started, d);
-      const m = await managedRead(bytes, type, { ...p, deadline: fallback === 'none' ? end : end - LOCAL_MIN_MS });
+      const roomForBoth = fallback !== 'none' && end - now() >= LOCAL_MIN_MS + MANAGED_MIN_MS;
+      const m = await managedRead(bytes, type, { ...p, deadline: roomForBoth ? end - LOCAL_MIN_MS : end });
       d.managed.cached = !!m.cached;
       d.managed.attempted = (m.attempts ?? 0) > 0;
       d.managed.responded = !!(m.ok && !m.cached) || !!m.responded;

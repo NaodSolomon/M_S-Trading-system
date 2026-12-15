@@ -57,7 +57,7 @@ async function drain(simMs: number) {
     const r = await lease();
     if (r.status === 204) {
       await processOutbox(env);
-      // A real processor keeps polling every 2 s; jobs with less than 8 s left are not leased but expire on a later poll.
+      // A real processor keeps polling every 2 s; jobs with less than 15 s left are not leased but expire on a later poll.
       if (!pending() && !Number(rows(`SELECT count(*) n FROM receipt_jobs WHERE status IN ('queued', 'processing')`)[0]!.n)) break;
       idlePolls++;
       sim += 2000;
@@ -91,9 +91,9 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         const byStatus = Object.fromEntries(rows(`SELECT status || coalesce(':' || error, '') s, count(*) n FROM receipt_jobs GROUP BY s`).map((r) => [r.s, r.n]));
         const done = Number(byStatus.done ?? 0);
         const timedOut = Number(byStatus['failed:timeout'] ?? 0);
-        // Job k is leased at (k-1)*simMs, only while at least 8 s of its 60 s are left (MC-FINAL-RELEASE-012), and its result
+        // Job k is leased at (k-1)*simMs, only while at least 15 s of its 60 s are left (MC-FINAL-RELEASE-012), and its result
         // lands at k*simMs, accepted only by 60 s. A job leased in time whose result lands after its deadline is refused (409).
-        const leasedUpTo = Math.min(n - 1, Math.floor(52_000 / simMs) + 1);
+        const leasedUpTo = Math.min(n - 1, Math.floor(45_000 / simMs) + 1);
         const keptUpTo = Math.min(leasedUpTo, Math.floor(60_000 / simMs));
         const tenMinuteRuleWouldKeep = Math.min(n - 1, Math.floor(600_000 / simMs) + 1);
         // One job (customer #2) was cancelled while waiting.
