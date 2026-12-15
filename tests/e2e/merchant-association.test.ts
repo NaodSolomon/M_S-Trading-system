@@ -6,6 +6,7 @@ import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
 import { matchClaim } from '../../apps/worker/src/payments/sms-match.ts';
 import { tryMatchClaim } from '../../apps/worker/src/payments/index.ts';
+import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { ADMIN, command, lastReply, makeEnv, startIn, tap } from '../helpers/env.ts';
 import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
 // @ts-expect-error plain .mjs script without types
@@ -113,6 +114,17 @@ describe('with an ACTIVE owner-verified association', () => {
     const { env: other } = makeEnv({ RECEIVING_ACCOUNTS: 'telebirr:1111' });
     expect((await matchClaim({ ...env, RECEIVING_ACCOUNTS: other.RECEIVING_ACCOUNTS }, claimId))?.accountVerified ?? false).toBe(false);
     expect(safe()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+});
+
+describe('retention', () => {
+  it('the scheduled purge still deletes the evidence SMS when it expires; the association and its audit stay', async () => {
+    const cand = await smsCandidate();
+    const id = associate(cand);
+    clock.now = () => Date.parse('2026-12-23T17:00:00.000Z');
+    await runScheduled(env, '*/5 * * * *');
+    expect(n(`sms_candidates WHERE id = '${cand}'`)).toBe(0);
+    expect(q(`SELECT status, evidence_candidate_id FROM merchant_account_associations WHERE id = ?`, id)).toEqual({ status: 'active', evidence_candidate_id: cand });
   });
 });
 

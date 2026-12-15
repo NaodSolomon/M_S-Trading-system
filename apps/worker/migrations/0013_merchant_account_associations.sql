@@ -13,7 +13,7 @@ CREATE TABLE merchant_account_associations (
   status TEXT NOT NULL DEFAULT 'unverified' CHECK (status IN ('unverified', 'verified', 'active', 'revoked')),
   requested_by TEXT NOT NULL,
   evidence_ref TEXT,
-  evidence_candidate_id TEXT REFERENCES sms_candidates(id),
+  evidence_candidate_id TEXT, -- sms_candidates.id, checked when verified. Not a foreign key: the SMS expires (retention purge), the record does not
   verified_by TEXT,
   verified_at TEXT,
   activated_by TEXT,

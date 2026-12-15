@@ -1,0 +1,43 @@
+// MC-FINAL-PAYMENT-010 (WO-24): migrations 0012 (merchant_transactions) and 0013 (merchant_account_associations) are
+// additive on a database that already holds financial history: every existing row is unchanged afterwards. FICTIONAL rows.
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createD1, migrationsDir, seed } from '../helpers/d1.ts';
+
+const TABLES = ['devices', 'participants', 'enrollments', 'payment_claims', 'incoming_credits', 'allocations', 'entitlements', 'commission_earnings', 'sms_candidates', 'audit_log'];
+
+describe('0012 and 0013 on an existing database', () => {
+  it('apply cleanly after 0011 and leave every existing row unchanged', () => {
+    const d = createD1();
+    const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    const at = files.findIndex((f) => f.startsWith('0012_'));
+    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013']); // no other later migration, no duplicate number
+    expect(new Set(files.map((f) => f.slice(0, 4))).size).toBe(files.length);
+    for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
+    seed(d);
+    const T = '2026-12-12T06:00:00.000Z';
+    const x = (sql: string, ...a: (string | number)[]) => d.raw.prepare(sql).run(...a);
+    x(`INSERT INTO devices (id, label, public_key_spki, created_at) VALUES ('d_mig000001', 'merchant phone', 'spki-fictional', ?)`, T);
+    x(`INSERT INTO participants (id, telegram_user_id, created_at) VALUES ('p_mig1', '8300001', ?)`, T);
+    x(`INSERT INTO enrollments (id, campaign_id, participant_id, price_minor, currency, status, web_key_hash, created_at, pricing_basis) VALUES ('e_mig1', 'mc1', 'p_mig1', 315000, 'ETB', 'pending_payment', 'h1', ?, 'client_ads')`, T);
+    x(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, status, created_at) VALUES ('c_mig1', 'e_mig1', 'cbe', 'FT26MIG00001', 315000, 'pending', ?)`, T);
+    x(`INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, synthetic, occurred_at, received_at) VALUES ('k_mig1', 'device', 'd_mig000001', 'ev1', 'cbe', 'FT26MIG00001', 315000, 'ETB', '2065', 1, ?, ?)`, T, T);
+    x(`INSERT INTO allocations (id, credit_id, claim_id, enrollment_id, method, actor, reason, created_at) VALUES ('a_mig1', 'k_mig1', 'c_mig1', 'e_mig1', 'manual', 'admin:test', 'fictional', ?)`, T);
+    x(`UPDATE incoming_credits SET status = 'allocated' WHERE id = 'k_mig1'`);
+    x(`UPDATE payment_claims SET status = 'approved' WHERE id = 'c_mig1'`);
+    x(`UPDATE enrollments SET status = 'paid' WHERE id = 'e_mig1'`);
+    x(`INSERT INTO sms_candidates (id, device_id, event_id, sender, body, occurred_at, received_at, provider, parse_status, purge_after) VALUES ('sc_mig1', 'd_mig000001', 'ev2', '127', 'fictional body', ?, ?, 'telebirr', 'review', '2026-12-19T06:00:00.000Z')`, T, T);
+    x(`INSERT INTO audit_log (at, actor, action, subject) VALUES (?, 'admin:test', 'fictional', 'c_mig1')`, T);
+    const snapshot = () => Object.fromEntries(TABLES.map((t) => [t, d.raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]));
+    const before = snapshot();
+    for (const f of files.slice(at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
+    expect(snapshot()).toEqual(before);
+    expect(d.raw.prepare(`SELECT count(*) n FROM merchant_transactions`).get()).toEqual({ n: 0 });
+    expect(d.raw.prepare(`SELECT count(*) n FROM merchant_account_associations`).get()).toEqual({ n: 0 });
+    // The new tables work against the old rows.
+    x(`INSERT INTO merchant_account_associations (id, device_id, provider, account_suffix, requested_by, created_at) VALUES ('ma_mig00001', 'd_mig000001', 'telebirr', '8269', 'owner', ?)`, T);
+    x(`UPDATE merchant_account_associations SET status = 'verified', evidence_ref = 'merchant app, fictional', evidence_candidate_id = 'sc_mig1', verified_by = 'owner', verified_at = ? WHERE id = 'ma_mig00001'`, T);
+    expect(d.raw.prepare(`SELECT status FROM merchant_account_associations`).get()).toEqual({ status: 'verified' });
+  });
+});

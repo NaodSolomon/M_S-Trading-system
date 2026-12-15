@@ -1,8 +1,9 @@
 # CBE receipt enrichment (MC-CBE-ENRICHMENT-008)
 
 Enriches genuine CBE merchant SMS with the official digital receipt each SMS links to, and keeps the result as a
-searchable **merchant transaction**. It is evidence only. It never creates a credit, changes a claim, allocates, records
-revenue or commission, or grants access. `incoming_credits` + `allocations` remain the only financial source of truth.
+searchable **merchant transaction**. Since MC-FINAL-PAYMENT-010 a **corroborated** transaction records one available
+credit and runs the existing claim matching. It never allocates, approves a claim, records revenue or commission, or
+grants access by itself. `incoming_credits` + `allocations` remain the only financial source of truth.
 
 **Status: built and tested with mocked HTTP and fictional fixtures only. Genuine CBE retrieval has NOT been verified.**
 Processor retrieval is **off** until the owner sets `CBE_RECEIPT_ENRICHMENT=on`.
@@ -46,8 +47,10 @@ lookupMerchantTransaction(env, provider, reference)  ->  eligible merchant trans
   Mistral first when `MANAGED_OCR=mistral`).
 * `image/png|jpeg|webp` whose magic bytes match the declared type: the existing reader.
 * Anything else, a mismatch between declared type and bytes, or a compressed `content-encoding`: `unsupported`.
-* Known limitation: when a PDF or image prints an FT reference **and** a separate receipt number, the unchanged shared
-  reader flags a reference conflict. The transaction then stays in review. Only the HTML path keeps the two apart.
+* PDF and image receipts are read with the `cbe-receipt` profile (MC-FINAL-PAYMENT-010 WO-05): the reference is taken
+  only when exactly one FT number is printed, a separate receipt number is kept as `receiptId`, and two different FT
+  numbers are a conflict, as on the HTML path. Under managed OCR (Mistral, off by default) the generic schema plus the
+  FT-only filter still applies.
 
 ## Security controls (WO-04)
 
@@ -122,25 +125,22 @@ if (m?.eligible) { /* m.amountMinor, m.transactionAt, m.payerName, m.allocation 
 finds payments recorded days earlier. With no merchant evidence it returns `null`. Nothing is ever built from customer
 evidence.
 
-When a corroborated transaction is recorded and an open claim already has the same reference, the Worker writes an
-audit row (`merchant_transaction_claim_reference`) and sends an admin alert. The claim is not touched.
+When a corroborated transaction is recorded, it becomes a credit and the existing matching runs (Integration below).
 
-## Integration requirements (for the integration agent)
+## Integration (MC-FINAL-PAYMENT-010, implemented)
 
-1. Matching (Telebirr branch `payments/sms-match.ts` / `payments/index.ts`): for CBE claims, call
-   `lookupMerchantTransaction(env, 'cbe', claim.reference_norm)`. Use the result only when `eligible`, and still check
-   the amount against the frozen price.
-2. To turn an eligible transaction into a credit, insert an `incoming_credits` row (`source='device'`,
-   `device_id`/`event_id` from the SMS candidate, `reference_norm = m.reference`, `amount_minor`, `account_ref =
-   m.receiverSuffix`) and set `sms_candidates.credit_id`, in one batch. The `UNIQUE (provider, reference_norm)` and
-   `allocations_guard` safeguards still apply. Auto-allocation stays behind `AUTO_MATCH_CBE_ENABLED` (off).
-3. Call `matchOpenClaims`, or the integrated equivalent, after a transaction becomes corroborated
-   (`recordResult` in `apps/worker/src/merchant/index.ts`) if automatic matching is wanted. Today it only alerts.
-4. Optional Payment History: in `/device/payments`, for an allocated CBE credit, `paymentHistoryEntry()` gives the
-   existing shape with `reference` (FT) and `occurredAt` (receipt time), plus the additive keys `payerName`,
-   `receiptId`, `timeSource` and `provenance`. The current Android app reads only the existing keys (`optString`) and
-   ignores the rest, so **no Android update is needed** to show the FT reference and the transaction time. Showing
-   payer name or receipt number would need a later app update that reads those keys.
+See `docs/runbooks/payment-verification.md` for the complete flow. In short:
+
+1. A **corroborated, enriched** transaction records one available `incoming_credits` row in the same batch as the
+   result: `source='device'`, the SMS candidate's device and event id, the FT reference, the amount, `account_ref` = the
+   corroborated receiving suffix, `payer_hint` = the payer suffix, `template_id='cbe-receipt-v1'`, `channel='sms'`. The
+   candidate becomes `accepted` with that `credit_id`. `INSERT OR IGNORE` and the unique constraints make a repeat or a
+   concurrent result a no-op. A credit already recorded for the reference (for example a statement entry) is kept.
+2. Then the existing matching runs once: `onCreditRecorded` (pending claims -> `tryMatchClaim`, review while
+   `AUTO_MATCH_CBE_ENABLED` is off) and the advisory matcher (`P1` alert for an open claim with this reference).
+3. The advisory matcher looks up the merchant transaction for every CBE claim (historical, both arrival orders).
+4. `/device/payments` adds `payerName`, `receiptId`, `timeSource` and `provenance` for allocated receipt credits.
+5. PDF/image receipts: read with the `cbe-receipt` profile, so the FT reference and the receipt number stay apart.
 
 ## Deployment (owner)
 
@@ -175,6 +175,6 @@ service unless `MANAGED_OCR=mistral` is on, so keep it off for this test.
 * The rule that a missing receipt status is "incomplete" may block every genuine receipt if CBE prints no status.
   Decide after acceptance.
 * The FT reference rule (D02) is provisional.
-* Integration with matching and allocation (above), and the founder's decision on any automatic approval
-  (`AUTO_MATCH_CBE_ENABLED` stays off).
-* Migration 0012 has not been applied remotely.
+* The founder's decision on any automatic approval (`AUTO_MATCH_CBE_ENABLED` stays off; claims carry no payer
+  binding, so `payer_not_bound` keeps every genuine claim in review even if it were on).
+* Migrations 0012 and 0013 have not been applied remotely.
