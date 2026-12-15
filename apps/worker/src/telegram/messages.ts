@@ -213,8 +213,6 @@ export const MESSAGES = {
     am: 'ወደ ፊት የተላለፉ (Forwarded) መልዕክቶች አይስተናገዱም። ሲጠየቁ እባክዎ የግብይት ማጣቀሻ ቁጥርዎን ይጻፉ ወይም አዝራሮቹን ይጠቀሙ።',
   },
   not_understood: { ids: 'EN-54', approved: true, en: 'Sorry, I did not understand that. Please use the buttons below.', am: 'ይቅርታ፣ ያንን መረዳት አልቻልኩም። እባክዎ ከታች ያሉትን አዝራሮች ይጠቀሙ።' },
-  // Isolated test bot only (TELEGRAM_MODE=live outside production), once at /start; never in production.
-  test_notice: { ids: 'EN-55', approved: true, en: 'TEST BOT: synthetic testing only. Do not send real money.', am: 'የሙከራ ቦት (TEST BOT)፦ ለሙከራ ብቻ የተዘጋጀ። እውነተኛ ገንዘብ አይላኩ።' },
 
   // ---- 007C WO-221 customer support conversation (only with SUPPORT_TICKETS_ENABLED=true). Developer-proposed. ----
   support_prompt: {
@@ -252,13 +250,6 @@ export const MESSAGES = {
     approved: false,
     en: 'Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to enter your transaction reference.',
     am: 'ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference) ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
-  },
-  // PRESENTATION_MODE=demo on the non-production live bot: replaces EN-55 at /start (once, both languages). Never in production.
-  demo_notice: {
-    ids: 'P-TG-04',
-    approved: false,
-    en: 'RESTRICTED DEMONSTRATION: real enrollment and payments are not available in this bot. Do not send any money.',
-    am: 'የተወሰነ ማሳያ (Demonstration)፦ በዚህ ቦት እውነተኛ ምዝገባና ክፍያ አይካሄድም። ምንም ገንዘብ አይላኩ።',
   },
 } as const satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;

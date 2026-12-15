@@ -4,7 +4,7 @@
 // both prices). Receipts are read by the separate processor only to find the transaction reference; nothing read is
 // shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
-import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
+import { clock, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
@@ -89,19 +89,7 @@ async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
     } else badLink = !p.acquisition_source;
   }
   const reply = !isLang(p.language) ? languagePicker(env, badLink ? 'b' : 's') : await home(await ctxOf(env, who, p), { badLink });
-  return withTestNotice(env, reply);
-}
-
-/**
- * EN-55: the real bot outside production says what it is once, at /start, in both languages; never on other messages,
- * never in production. PRESENTATION_MODE=demo only swaps the internal QA wording for the restricted-demonstration
- * disclosure: it changes no gate, flag or permission (core.ts config).
- */
-function withTestNotice(env: Env, r: BotReply): BotReply {
-  const cfg = config(env);
-  if (!cfg.liveTest || typeof r === 'string') return r;
-  const key = cfg.presentation === 'demo' ? 'demo_notice' : 'test_notice';
-  return { ...r, text: `${t('en', key)}\n${t('am', key)}\n\n${r.text}` };
+  return reply;
 }
 
 /** Where the customer is now: question, fee, or enrollment status. Shared by /start, language change and Continue. */

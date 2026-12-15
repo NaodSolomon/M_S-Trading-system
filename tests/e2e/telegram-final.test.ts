@@ -289,23 +289,14 @@ describe('presentation mode is wording only (TG-WO-010, TG-WO-011)', () => {
     });
   });
 
-  it('demo: the restricted-demonstration disclosure once at /start instead of the QA notice; nowhere else', async () => {
-    ({ env, db } = live({ PRESENTATION_MODE: 'demo' }));
-    await command(env, U, '/start');
-    expect(sent[0]).toMatch(/^RESTRICTED DEMONSTRATION: real enrollment and payments are not available/);
-    expect(sent[0]).toContain(t('am', 'demo_notice'));
-    expect(sent[0]).not.toMatch(/TEST BOT|synthetic/i);
-    await command(env, U, '/help');
-    expect(sent[1]).not.toMatch(/DEMONSTRATION|TEST BOT/);
-  });
-
-  it('qa (default and any unknown value): the internal QA notice stays as it was', async () => {
-    for (const PRESENTATION_MODE of [undefined, 'qa', 'Demo', 'production']) {
+  it('no mode ever puts a test or demonstration banner in the customer conversation; /start is the plain welcome', async () => {
+    for (const PRESENTATION_MODE of [undefined, 'qa', 'demo', 'Demo', 'production']) {
       sent = [];
       ({ env, db } = live({ PRESENTATION_MODE }));
       await command(env, U, '/start');
-      expect(sent[0]).toMatch(/^TEST BOT: synthetic testing only/);
-      expect(config(env).presentation).toBe('qa');
+      await command(env, U, '/help');
+      expect(sent[0]).toBe(t('en', 'welcome_language'));
+      for (const text of sent) expect(text).not.toMatch(/TEST BOT|synthetic|DEMONSTRATION|የሙከራ ቦት|ማሳያ/i);
     }
     expect(missingConfig(env)).toContain('PRESENTATION_MODE=production is not supported (qa or demo): internal QA wording is used');
   });
