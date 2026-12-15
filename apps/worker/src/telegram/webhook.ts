@@ -1,6 +1,6 @@
 // Telegram webhook: secret-authenticated, update_id-deduplicated. The bot never solicits payment.
 import type { Hono } from 'hono';
-import { audit, isTelegramUserId, telegramGate, timingSafeEqual, type Env } from '../core.ts';
+import { audit, isTelegramUserId, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
@@ -125,16 +125,12 @@ export function mountWebhook(app: Hono<{ Bindings: Env }>) {
     if (!secret || !timingSafeEqual(c.req.header('x-telegram-bot-api-secret-token') ?? '', secret)) return c.text('forbidden', 403);
     const u = await c.req.json<Update>().catch(() => null);
     if (!u || !Number.isSafeInteger(u.update_id)) return c.text('bad request', 400);
-    // 007D WO-007D-03: outside production only listed test users get past this line. It runs before dedupe and every
-    // database read or write, so a refused update leaves no trace (no participant, no update row, no personal data).
-    // 200 so Telegram does not retry; no reply, so the bot does not disclose itself to strangers.
-    const gate = telegramGate(c.env);
-    if (gate) {
-      const actor = actorOf(u);
-      if (!actor || !gate.users.has(actor)) {
-        console.log(`telegram update refused: ${gate.problem ? 'allowlist invalid' : actor ? 'not a test user' : 'no acting user'}`);
-        return c.json({ ok: true, refused: true });
-      }
+    // Any legitimate Telegram user may reach the bot (founder decision, 2026-12-15: no tester allowlist). An update with
+    // no acting user, a bot sender, a malformed id or more than one payload is still refused before dedupe and every
+    // database read or write. 200 so Telegram does not retry; no reply.
+    if (!actorOf(u)) {
+      console.log('telegram update refused: no valid acting user');
+      return c.json({ ok: true, refused: true });
     }
     const db = c.env.DB;
     if (await db.prepare('SELECT 1 FROM telegram_updates WHERE update_id = ?').bind(u.update_id).first()) return c.json({ ok: true, duplicate: true });

@@ -5,9 +5,9 @@
 //   fill the REPLACE_ values below, then:
 //   npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir ../../dist/worker-staging   (build check)
 //
-// A real Telegram bot on synthetic data: ENVIRONMENT "test" keeps the bilingual TEST BOT notice on /start, and the
-// Worker answers only the Telegram user ids in the TELEGRAM_TEST_USER_IDS secret. Without that secret (or with a
-// malformed one) nobody, admins included, gets through: the gate fails closed. Payments, automatic matching,
+// A real Telegram bot on synthetic data: ENVIRONMENT "test" keeps the bilingual TEST BOT notice on /start. Every
+// Telegram user may use the customer commands (D-81, no tester allowlist); staff commands still need ADMIN_TELEGRAM_IDS,
+// DASHBOARD_VIEWER_IDS or DASHBOARD_ROLES. Payments, automatic matching,
 // synthetic device events, group invitations, reports, support tickets and real email are all off. No cron triggers.
 {
   "name": "ms-trading-enrollment-staging",
@@ -53,7 +53,6 @@
   }
   // Secrets, never vars (a var and a secret with the same name conflict on deploy). Upload them with the first deploy:
   //   npx wrangler deploy --config wrangler.staging.jsonc --secrets-file <untracked JSON outside the repository>
-  // Required: TELEGRAM_BOT_TOKEN (the staging bot only), TELEGRAM_WEBHOOK_SECRET (32+ random characters),
-  //           TELEGRAM_TEST_USER_IDS (the admin and customer test ids, comma-separated), ADMIN_TELEGRAM_IDS.
+  // Required: TELEGRAM_BOT_TOKEN (the staging bot only), TELEGRAM_WEBHOOK_SECRET (32+ random characters), ADMIN_TELEGRAM_IDS.
   // Optional: DASHBOARD_VIEWER_IDS, DASHBOARD_ROLES, RECEIPT_PROCESSOR_TOKEN (32+, staging value, not production's).
 }

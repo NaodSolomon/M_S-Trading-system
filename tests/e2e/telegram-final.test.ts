@@ -279,8 +279,7 @@ describe('support keeps the customer in place (TG-WO-014)', () => {
 });
 
 describe('presentation mode is wording only (TG-WO-010, TG-WO-011)', () => {
-  const LIST = `${U},${ADMIN}`;
-  const live = (o: Partial<Env>) => makeEnv({ ENVIRONMENT: 'test', TELEGRAM_MODE: 'live', TELEGRAM_TEST_USER_IDS: LIST, PAYMENT_FLOW_ENABLED: 'false', ALLOW_SYNTHETIC_EVENTS: 'false', ...o });
+  const live = (o: Partial<Env>) => makeEnv({ ENVIRONMENT: 'test', TELEGRAM_MODE: 'live', PAYMENT_FLOW_ENABLED: 'false', ALLOW_SYNTHETIC_EVENTS: 'false', ...o });
   let sent: string[];
   beforeEach(() => {
     sent = [];
@@ -321,18 +320,17 @@ describe('presentation mode is wording only (TG-WO-010, TG-WO-011)', () => {
     expect(demoRest.allowSynthetic).toBe(false);
   });
 
-  it('demo does not open the gate: strangers and a missing or malformed list are still refused', async () => {
+  it('demo grants no staff access: a customer still gets the ordinary answer to /health and /dashboard', async () => {
     ({ env, db } = live({ PRESENTATION_MODE: 'demo' }));
-    expect((await command(env, '7999999999', '/start')).json).toEqual({ ok: true, refused: true });
-    for (const TELEGRAM_TEST_USER_IDS of [undefined, '', 'abc']) {
-      ({ env, db } = live({ PRESENTATION_MODE: 'demo', TELEGRAM_TEST_USER_IDS }));
-      expect((await command(env, U, '/start')).json).toEqual({ ok: true, refused: true });
-    }
-    expect(sent).toEqual([]);
+    await command(env, '7999999999', '/start');
+    await command(env, '7999999999', '/health');
+    await command(env, '7999999999', '/dashboard');
+    expect(sent.slice(1).every((x) => !/Dashboard sign-in link|Customer commands:/.test(x))).toBe(true);
+    expect(sent[1]).toBe(sent[2]);
   });
 
   it('production never shows a notice, whatever PRESENTATION_MODE says (and reports it as ignored)', async () => {
-    ({ env, db } = makeEnv({ ENVIRONMENT: 'production', TELEGRAM_MODE: 'live', PRESENTATION_MODE: 'demo', TELEGRAM_TEST_USER_IDS: undefined, ALLOW_SYNTHETIC_EVENTS: 'false' }));
+    ({ env, db } = makeEnv({ ENVIRONMENT: 'production', TELEGRAM_MODE: 'live', PRESENTATION_MODE: 'demo', ALLOW_SYNTHETIC_EVENTS: 'false' }));
     await command(env, U, '/start');
     expect(sent[0]).toBe(t('en', 'welcome_language'));
     expect(config(env).presentation).toBe('production');

@@ -7,7 +7,7 @@ TELEGRAM_BOT_USERNAME=mstrading01bot
 MASTERCLASS_CHAT_ID=
 # Owner/test admin Telegram user id(s), comma-separated.
 ADMIN_TELEGRAM_IDS=
-# Every Telegram account allowed to take part (admins + test participants). The bridge drops all others.
+# Local polling bridge only (scripts/telegram-bridge.mjs): the accounts it forwards. The Worker itself admits every user (D-81).
 TELEGRAM_TEST_USER_IDS=
 # Payment collection stays off; synthetic events only.
 PAYMENT_FLOW_ENABLED=false

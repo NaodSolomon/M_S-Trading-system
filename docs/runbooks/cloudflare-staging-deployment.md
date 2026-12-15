@@ -51,7 +51,7 @@ The merge does not touch your untracked `apps/worker/wrangler.staging.jsonc`: Ph
     "PUBLIC_BASE_URL": "https://ms-trading-enrollment-staging.<your-workers-subdomain>.workers.dev",
 ```
 
-`PUBLIC_BASE_URL` already exists as `""` in your file, so replace that line instead of adding a second one. Leave out `TELEGRAM_TEST_USER_IDS` and `ADMIN_TELEGRAM_IDS`: they are secrets (step 6), and a var with the same name makes the deploy fail. Compare the result with the template:
+`PUBLIC_BASE_URL` already exists as `""` in your file, so replace that line instead of adding a second one. Leave out `ADMIN_TELEGRAM_IDS`: it is a secret (step 6), and a var with the same name makes the deploy fail. Compare the result with the template:
 
 ```powershell
 Get-Content "$Stg\apps\worker\wrangler.staging.example.jsonc"   # READ-ONLY
@@ -85,13 +85,12 @@ notepad "$env:USERPROFILE\ms-staging-secrets.json"
 {
   "TELEGRAM_BOT_TOKEN": "<the @mstrading1bot token>",
   "TELEGRAM_WEBHOOK_SECRET": "<your regenerated webhook secret, 32+ characters>",
-  "TELEGRAM_TEST_USER_IDS": "<admin test id>,<customer test id>",
   "ADMIN_TELEGRAM_IDS": "<admin test id>"
 }
 ```
 
-- Ids must be digits only, separated by commas. One wrong entry (a letter, a minus sign, `;`, a trailing comma) refuses **everyone**, and `/health` says so.
-- The admin id must also be in `TELEGRAM_TEST_USER_IDS`: admin status does not bypass the list.
+- Ids must be digits only, separated by commas.
+- There is no tester allowlist (D-81, 2026-12-15): every Telegram user can use the customer commands. Staff commands still need `ADMIN_TELEGRAM_IDS`, `DASHBOARD_VIEWER_IDS` or `DASHBOARD_ROLES`. A `TELEGRAM_TEST_USER_IDS` secret left on the Worker is ignored; remove it with `npx wrangler secret delete TELEGRAM_TEST_USER_IDS --config wrangler.staging.jsonc` when convenient (CLOUD).
 - Optional: `DASHBOARD_VIEWER_IDS`, and `RECEIPT_PROCESSOR_TOKEN` (a staging value, never the production one).
 
 If the Worker already exists, compare against the names it already has (READ-ONLY, names only): `npx wrangler secret list --config wrangler.staging.jsonc`.
@@ -112,14 +111,14 @@ npx wrangler deploy --config wrangler.staging.jsonc --secrets-file "$env:USERPRO
 Remove-Item "$env:USERPROFILE\ms-staging-secrets.json"
 ```
 
-`--secrets-file` uploads the secrets with this version, so the first live version already has the allowlist. Secrets left out of the file are kept, not deleted.
+`--secrets-file` uploads the secrets with this version, so the first live version already has its admin ids. Secrets left out of the file are kept, not deleted.
 
 ## 9. Changing a secret later (CLOUD)
 
 | Command | Effect |
 |---|---|
-| `npx wrangler secret put TELEGRAM_TEST_USER_IDS --config wrangler.staging.jsonc` | Prompts for the value, **creates and deploys a new version immediately** |
-| `npx wrangler versions secret put TELEGRAM_TEST_USER_IDS --config wrangler.staging.jsonc` | Creates a version **without deploying**; then `npx wrangler versions deploy --config wrangler.staging.jsonc` |
+| `npx wrangler secret put ADMIN_TELEGRAM_IDS --config wrangler.staging.jsonc` | Prompts for the value, **creates and deploys a new version immediately** |
+| `npx wrangler versions secret put ADMIN_TELEGRAM_IDS --config wrangler.staging.jsonc` | Creates a version **without deploying**; then `npx wrangler versions deploy --config wrangler.staging.jsonc` |
 
 Both prompt for the value without echoing it. Each creates a new version, which shows in `npx wrangler deployments list`.
 
@@ -150,7 +149,7 @@ Remove-Variable tok, sec, body
 | Who | Send | Expect |
 |---|---|---|
 | Admin test account | `/start` | Bilingual TEST BOT notice, then the language buttons |
-| Admin test account | `/health` | Missing-configuration list. It must **not** mention `TELEGRAM_TEST_USER_IDS` or "admin id(s) are not in" |
+| Admin test account | `/health` | Missing-configuration list. It must **not** mention `TELEGRAM_TEST_USER_IDS` or an allowlist |
 | Customer test account | `/start` → English → Bertemios | TEST BOT notice, welcome and fee; Register Now answers that registration is not open (payments off) |
 
 ## 13. Unauthorized users
@@ -183,4 +182,4 @@ Admin test account sends `/dashboard`, opens the link (it starts with `$Origin/d
 | 3. Roll back the Worker | `npx wrangler rollback <version-id> --config wrangler.staging.jsonc` | CLOUD |
 | 4. Undo the git integration | `git -C $Stg reset --keep 75b7c32` (keeps your untracked staging file) | LOCAL |
 
-Any version before Phase A has **no Worker-level allowlist**. Never point the webhook at such a version: delete the webhook first (step 1). Phase A adds no migration, so D1 needs no rollback.
+Since D-81 no version uses a Worker-level allowlist. Rolling back to a version between Phase A and `413aeed` brings the allowlist back and refuses everyone unless `TELEGRAM_TEST_USER_IDS` is set. No migration is involved, so D1 needs no rollback.

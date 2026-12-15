@@ -240,3 +240,9 @@ The 005B package supersedes D24's website role and file handling.
 | D-75 | No production template, signing key or Kmoney code is invented: production templates stay empty, the APK stays unsigned and the seed keeps `REPLACE_…` placeholders until the founder supplies genuine evidence, a key authorization and the real values | DEVELOPER (package rules) |
 | D-79 | Non-production bots answer only `TELEGRAM_TEST_USER_IDS`, enforced in the Worker as well as the bridge. Only exact `ENVIRONMENT=production` is open; only the local/test mock transport may run without a list; a missing, empty or malformed list admits nobody, admins included. (D-76..D-78 are used by the separate founder-preview branch `work/mc-integration-007c`.) | DEVELOPER (007D WO-007D-02, owner requirement) |
 | D-80 | Refused Telegram updates are dropped before dedupe and every database access, answered 200 with no bot reply, and logged without the user id; unauthorized join requests are left pending, not declined | DEVELOPER (007D WO-007D-03) |
+
+## Decisions (urgent founder change, 2026-12-15)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-81 | The Telegram bot is public to every legitimate Telegram user, in cloud staging too. The Worker no longer reads `TELEGRAM_TEST_USER_IDS` and `/health` no longer reports it. Supersedes D-79 and the user part of D-80 (updates with no valid acting user are still refused before dedupe and any database access). No other access flag was added; admin, dashboard, financial and environment gates are unchanged. The local polling bridge keeps its own list | CONFIRMED (founder) |

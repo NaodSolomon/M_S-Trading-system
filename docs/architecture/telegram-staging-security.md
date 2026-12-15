@@ -1,5 +1,7 @@
 # Telegram access gate for non-production bots (MC-INTEGRATION-007D Phase A)
 
+> **Superseded 2026-12-15 (D-81, founder decision).** The Worker-level tester allowlist was removed: every legitimate Telegram user reaches the bot, in staging too. What remains: webhook secret, actor validation (exactly one payload, a human sender, a positive safe-integer id), update dedupe, private-chat-only replies, callbacks only in the presser's own chat, identity-bound group admission, and every admin and dashboard check. The local polling bridge still filters by `TELEGRAM_TEST_USER_IDS`. The text below is the historical Phase A record.
+
 ## 1. Finding (WO-007D-01)
 
 Verified against `75b7c32`:

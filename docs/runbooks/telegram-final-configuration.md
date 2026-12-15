@@ -9,7 +9,7 @@ This covers the command menus, the presentation mode, the About content and the 
 | `PRESENTATION_MODE` (new) | unset / `qa` / `demo` | Wording only, on the non-production **live** bot. `demo` shows the restricted-demonstration disclosure at `/start` instead of the TEST BOT notice. Any other value means `qa`. Ignored in production, and `/health` lists it there as ignored. | unset (`qa`) |
 | `ENVIRONMENT` | `test` / `production` / `local` | `production` removes every test notice and the tester gate. **Never set it to production just to hide the notice.** | `test` |
 | `TELEGRAM_MODE` | `live` / `mock` / `disabled` | Notices appear only with `live` outside production | `live` |
-| `TELEGRAM_TEST_USER_IDS` | comma-separated user ids | Phase A gate. Missing, empty or malformed means everyone is refused (fail closed). Presentation mode does not change it. | the two test accounts |
+| `TELEGRAM_TEST_USER_IDS` | comma-separated user ids | Read only by the local polling bridge (`npm run dev:live`). The Worker ignores it: every Telegram user may use the customer commands (D-81). | not set on the cloud Worker |
 | `ADMIN_TELEGRAM_IDS` | user ids | `/health` and the admin commands; admin command menu | admin test account |
 | `DASHBOARD_VIEWER_IDS`, `DASHBOARD_ROLES` | user ids / `id:role` | `/dashboard` | as configured |
 | `SUPPORT_CONTACT` | text | Contact shown by `/support` (EN-41). Unset: EN-42 official-channel fallback. **Not** the Grade 12 username from the About copy. | unset |

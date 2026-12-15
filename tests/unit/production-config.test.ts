@@ -1,7 +1,7 @@
 // WO-092: the production Worker template must start with every release gate closed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { config, liveEmailProblems, missingConfig, telegramGate, type Env } from '../../apps/worker/src/core.ts';
+import { config, liveEmailProblems, missingConfig, type Env } from '../../apps/worker/src/core.ts';
 
 const text = readFileSync('apps/worker/wrangler.production.example.jsonc', 'utf8');
 // The template uses whole-line comments only (strings contain "https://").
@@ -38,15 +38,14 @@ describe('cloud staging template (007D WO-007D-04)', () => {
     expect(st.triggers.crons).toEqual([]);
     expect(st.name).toBe('ms-trading-enrollment-staging');
   });
-  it('is a gated test bot: notice on, payments/synthetic/email off, nobody admitted until the allowlist secret exists', () => {
+  it('is a public test bot: notice on, payments/synthetic/email off, no tester allowlist', () => {
     const cfg = config(env);
     expect(cfg.production).toBe(false);
     expect(cfg.liveTest).toBe(true);
     expect(cfg.paymentFlow).toBe(false);
     expect(cfg.allowSynthetic).toBe(false);
     expect(cfg.emailMode).toBe('mock');
-    expect(telegramGate(env)).toEqual({ users: new Set(), problem: expect.stringMatching(/missing or empty/) });
-    expect(telegramGate({ ...env, TELEGRAM_TEST_USER_IDS: '9000001,7000000002' })?.users).toEqual(new Set(['9000001', '7000000002']));
+    expect(missingConfig(env).join('\n')).not.toMatch(/TELEGRAM_TEST_USER_IDS|allowlist/);
   });
   it('holds no secret, no allowlist, no account-specific id and no real merchant detail', () => {
     for (const k of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_TEST_USER_IDS', 'ADMIN_TELEGRAM_IDS', 'RECEIPT_PROCESSOR_TOKEN', 'RESEND_API_KEY', 'DASHBOARD_ROLES', 'DASHBOARD_VIEWER_IDS']) expect(st.vars).not.toHaveProperty(k);
