@@ -1,7 +1,8 @@
 // Telegram webhook: secret-authenticated, update_id-deduplicated. The bot never solicits payment.
 import type { Hono } from 'hono';
 import { audit, isTelegramUserId, timingSafeEqual, type Env } from '../core.ts';
-import { commands, isAdmin } from '../admin/index.ts';
+import { commands, isAdmin, videoIdentifier } from '../admin/index.ts';
+import { syncAdminMenu } from '../admin/menu.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
 import { endCompose } from '../support/index.ts';
@@ -9,6 +10,8 @@ import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarde
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
+
+export interface VideoObject { file_id: string; file_unique_id: string; file_size?: number; duration?: number; mime_type?: string; file_name?: string }
 
 export interface Update {
   update_id: number;
@@ -20,12 +23,14 @@ export interface Update {
     forward_date?: number;
     photo?: { file_id: string; file_unique_id: string; width: number; height: number; file_size?: number }[];
     document?: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
+    reply_to_message?: { video?: VideoObject; animation?: VideoObject; document?: VideoObject & { mime_type?: string } };
   };
   callback_query?: { id: string; from: { id: number; is_bot?: boolean; first_name?: string; last_name?: string }; data?: string; message?: { chat: { id: number; type: string }; date?: number } };
   chat_join_request?: JoinRequest;
 }
 
 async function reply(env: Env, chatId: string, r: BotReply) {
+  if (r === '') return; // a handler that already sent its own message (the video)
   try {
     await sendReply(env, chatId, r);
   } catch {
@@ -41,6 +46,8 @@ export async function handleUpdate(env: Env, u: Update) {
   if (!m || m.chat.type !== 'private' || !m.from || m.from.is_bot) return;
   const from = String(m.from.id);
   const who = { id: from, name: nameOf(m.from) };
+  // Administrator menu: registered in the administrator's own chat once per menu version; best effort, never blocks the message.
+  if (isAdmin(env, from)) await syncAdminMenu(env, from);
   // A forwarded command (or receipt) was written by someone else: never act on it, even for an admin.
   if (m.forward_origin !== undefined || m.forward_date !== undefined) return reply(env, from, await forwarded(env, who));
   // Support compose (007C WO-221) holds only for the next plain text; a file or another command ends it.
@@ -53,8 +60,15 @@ export async function handleUpdate(env: Env, u: Update) {
   const admin = isAdmin(env, from);
 
   // Admin messages stay English (M24-M29 and the admin command set).
-  if (cmd === 'help' && admin) return reply(env, from, `${await commands.help!(env, `admin:${from}`, [])}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
+  if (cmd === 'help' && admin) return reply(env, from, `${(await commands.help!(env, `admin:${from}`, [])) as string}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
   if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from));
+  if (cmd === 'videoid') {
+    if (!admin) {
+      await audit(env.DB, `tg:${from}`, 'admin_denied', cmd);
+      return reply(env, from, await unknownCommand(env, who));
+    }
+    return reply(env, from, videoIdentifier(m.reply_to_message));
+  }
   const customer = Object.hasOwn(customerCommands, cmd) ? customerCommands[cmd] : undefined;
   if (customer) return reply(env, from, await customer(env, who, args));
 

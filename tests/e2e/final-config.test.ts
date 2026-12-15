@@ -96,8 +96,8 @@ describe('questionnaire, Grade 12 notice and final prices (MC-HOTFIX-002)', () =
     am: ['🎁 <b>ለ12ኛ ክፍል ተማሪዎች የተዘጋጀ ልዩ ቅናሽ</b>', 'የ12ኛ ክፍል ብሔራዊ ፈተናን ያላለፉ ተማሪዎች የፈተና ውጤታቸውን ትክክለኛ ማስረጃ ሲያቀርቡ ተጨማሪ የምዝገባ ቅናሽ ያገኛሉ።', 'ይህንን ቅናሽ ለማግኘት እና ምዝገባዎን ለማጠናቀቅ እባክዎ የሚከተለውን አድራሻ ያናግሩ፦', '➡️ <a href="https://t.me/M_STrading_MASTERCLASS">@M_STrading_MASTERCLASS</a>'],
   };
   const FEE = {
-    en: (o: string, d: string, f: string) => `💰 Original enrollment fee: ${o} ETB\n\n🎁 Your discount: ${d} ETB\n\n✔️ Your enrollment fee: <b>${f} ETB</b>`,
-    am: (o: string, d: string, f: string) => `💰 መደበኛ የምዝገባ ክፍያ፦ ${o} ብር\n\n🎁 የተሰጥዎት ቅናሽ፦ ${d} ብር\n\n✔️ የሚከፍሉት የምዝገባ ክፍያ፦ <b>${f} ብር</b>`,
+    en: (o: string, _d: string, f: string) => `<b><s>${o} birr</s> ➔ ${f} birr</b>`,
+    am: (o: string, _d: string, f: string) => `<b><s>${o} ብር</s> ➔ ${f} ብር</b>`,
   };
 
   for (const l of ['en', 'am'] as const) {

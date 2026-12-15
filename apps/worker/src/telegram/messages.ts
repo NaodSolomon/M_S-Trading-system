@@ -51,12 +51,12 @@ export const MESSAGES = {
   // ---- 02 Acquisition and registration ----
   source_thanks: { ids: 'EN-07', approved: true, en: '✔️ Thank you!', am: '✔️ እናመሰግናለን!' },
   fee: { ids: 'EN-08', approved: true, en: '🎟 Your enrollment fee is <b>{fee} ETB</b>.', am: '🎟 የምዝገባ ክፍያዎ <b>{fee} ብር (ETB)</b> ነው።' },
-  // 007C WO-210, founder-supplied wording: only after the Bertemios answer, in place of EN-08 (no extra step).
+  // Compact price (MC-HOTFIX-003): the original price struck through, then the customer's fee. Shown only after the source is known.
   fee_discount: {
     ids: 'WO-210',
     approved: true,
-    en: '💰 Original enrollment fee: {standard_fee} ETB\n\n🎁 Your discount: {discount} ETB\n\n✔️ Your enrollment fee: <b>{fee} ETB</b>',
-    am: '💰 መደበኛ የምዝገባ ክፍያ፦ {standard_fee} ብር\n\n🎁 የተሰጥዎት ቅናሽ፦ {discount} ብር\n\n✔️ የሚከፍሉት የምዝገባ ክፍያ፦ <b>{fee} ብር</b>',
+    en: '<b><s>{standard_fee} birr</s> ➔ {fee} birr</b>',
+    am: '<b><s>{standard_fee} ብር</s> ➔ {fee} ብር</b>',
   },
   registration_closed: { ids: 'EN-09', approved: true, en: '⌛ Registration is not open at the moment. Please check again later.', am: '⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
   no_campaign: { ids: 'EN-10', approved: true, en: '⌛ No masterclass is open for registration right now.', am: '⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
@@ -190,6 +190,8 @@ export const MESSAGES = {
     en: '⌛ Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open.',
     am: '⌛ ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን።',
   },
+  // The masterclass video (sendVideo with the configured file id). Wording developer-proposed.
+  video_unavailable: { ids: 'P-VID-01', approved: false, en: '⌛ The video is not available yet.', am: '⌛ ቪዲዮው እስካሁን አልተዘጋጀም።' },
   support_fallback: {
     ids: 'EN-42',
     approved: true,
@@ -279,6 +281,7 @@ export const BUTTONS = {
   register: { ids: 'EN-04', approved: true, en: 'Register Now', am: 'አሁን ይመዝገቡ' },
   about: { ids: 'EN-04', approved: true, en: 'About the Masterclass', am: 'ስለ ማስተርክላሱ' },
   support: { ids: 'EN-04', approved: true, en: 'Contact Support', am: 'ድጋፍ ያግኙ' },
+  video: { ids: 'P-VID-02', approved: false, en: 'Watch Video', am: 'ቪዲዮውን ይመልከቱ' },
   support_masterclass: { ids: 'P-FC-03', approved: false, en: 'Contact Masterclass Support', am: 'የማስተርክላስ ድጋፍ ያግኙ' },
   support_ms: { ids: 'P-FC-03', approved: false, en: 'Contact M_S Trading', am: 'M_S Tradingን ያግኙ' },
   payinfo: { ids: 'EN-12', approved: true, en: 'Payment Information', am: 'የክፍያ መረጃ' },

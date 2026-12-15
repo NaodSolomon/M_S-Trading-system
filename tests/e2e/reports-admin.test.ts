@@ -67,8 +67,9 @@ describe('admin report preview and export', () => {
 
   it('/stats summarises state and flags', async () => {
     await command(env, ADMIN, '/stats');
-    expect(lastReply(ADMIN)).toMatch(/Payment flow: ON/);
-    expect(lastReply(ADMIN)).toMatch(/auto-match CBE OFF, Telebirr OFF/);
+    expect(lastReply(ADMIN)).toMatch(/^📊 <b>Enrollment Statistics<\/b>/);
+    expect(lastReply(ADMIN)).toContain('Campaign status: Active');
+    expect(lastReply(ADMIN)).not.toMatch(/Payment flow|auto-match|Outbox|policy gate|SYNTHETIC/i); // operational diagnostics belong to /health
   });
 });
 

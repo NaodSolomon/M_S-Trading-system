@@ -9,6 +9,8 @@ export interface Env {
   TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   MASTERCLASS_CHAT_ID?: string;
+  MASTERCLASS_VIDEO_FILE_ID?: string; // Telegram file_id of the uploaded masterclass video (admin: reply to it with /videoid)
+  MASTERCLASS_VIDEO_PUBLIC?: string; // 'true' only when public distribution is approved; otherwise paid customers with active access only
   ADMIN_TELEGRAM_IDS?: string;
   // Who may talk to a non-production bot (007D WO-007D-02): comma-separated Telegram user ids. Prefer a Worker secret.
   PRESENTATION_MODE?: string; // qa (default) | demo: customer wording of the non-production live bot only (MC-TELEGRAM-FINAL-001)

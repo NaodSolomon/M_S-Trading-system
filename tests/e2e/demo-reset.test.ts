@@ -28,7 +28,7 @@ describe('disabled (default): first touch is final', () => {
     const before = row();
     await command(env, U, '/start ref_CREATOR');
     expect(row()).toEqual(before);
-    expect(lastReply(U)).toContain('Your enrollment fee: <b>3,150 ETB</b>');
+    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,150 birr</b>');
   });
 });
 
@@ -43,7 +43,7 @@ describe('enabled: repeatable demonstrations for an unregistered account', () =>
     expect(lastReply(U)).toBe(t('en', 'welcome_language')); // language asked again
     expect(row()).toMatchObject({ s: 'influencer1', m: 'affiliate_link', language: null }); // the new link is recorded, the old source is gone
     await tap(env, U, 'English');
-    expect(lastReply(U)).toContain('Your enrollment fee: <b>3,000 ETB</b>');
+    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,000 birr</b>');
     expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
     await command(env, U, '/start');
     expect(lastReply(U)).toBe(t('en', 'welcome_language'));

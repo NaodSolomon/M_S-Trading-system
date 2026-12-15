@@ -268,3 +268,13 @@ The 005B package supersedes D24's website role and file handling.
 | D-91 | Grade 12: only students who did not pass the National Examination and prove it qualify for an additional discount of an amount not yet specified; handled directly by `@M_STrading_MASTERCLASS`; the bot applies no discount, creates no category and collects no documents. Replaces D-87's wording and the About paragraph | CONFIRMED (founder) |
 | D-92 | `DEMO_RESET_ON_START` (staging only, default false, ignored in production) restarts onboarding for unregistered accounts so demonstrations can be repeated; it never touches financial or audit records. Passes the first-touch trigger only through its audited `admin_correction` path | CONFIRMED (founder); mechanism DEVELOPER |
 
+## Decisions (MC-HOTFIX-003, 2026-12-16)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-93 | Administrators get a menu of every implemented administrator command in their own private chat (setMyCommands, BotCommandScopeChat), synced automatically once per menu version at their first message; customers keep the global three. The menu is only a list: authorization stays the numeric id in `ADMIN_TELEGRAM_IDS` and is checked on every command | CONFIRMED (founder); mechanism DEVELOPER |
+| D-94 | `/stats`, `/health` and `/affiliate_links` are concise administrator summaries; operational diagnostics only in `/health`; a service is called connected or enabled only on evidence | CONFIRMED (founder) |
+| D-95 | Compact price `<s>3,300 birr</s> ➔ fee` replaces the three-line presentation, English "birr" and Amharic "ብር" | CONFIRMED (founder) |
+| D-96 | The masterclass video is a Telegram file id (`MASTERCLASS_VIDEO_FILE_ID`, found with `/videoid`); hidden until configured; visible to everyone only with `MASTERCLASS_VIDEO_PUBLIC=true`, otherwise to paid customers with active access | Founder request; public approval PENDING |
+| D-97 | Display names (campaign, affiliate) come from the database and are corrected there with owner-operated updates; no migration; the affiliate code `CREATOR` is unchanged | CONFIRMED (founder) |
+

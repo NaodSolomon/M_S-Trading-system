@@ -24,7 +24,7 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
     expect(lastReply(user)).not.toMatch(/ETB/); // no price before the source is known
     await tap(env, user, how.answer);
   }
-  expect(lastReply(user)).toMatch(/✔️ Your enrollment fee: <b>3,(000|150) ETB<\/b>/);
+  expect(lastReply(user)).toMatch(/<b><s>3,300 birr<\/s> ➔ 3,(000|150) birr<\/b>/);
   await tap(env, user, 'Register Now');
   expect(lastReply(user)).toMatch(/^🎉 Your registration has been completed\.[\s\S]*Enrollment fee: <b>3,[0-3][05]0 ETB<\/b>/);
   await tap(env, user, 'Submit Receipt');

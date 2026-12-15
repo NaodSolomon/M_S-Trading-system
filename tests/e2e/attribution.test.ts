@@ -54,8 +54,8 @@ describe('Flow B questionnaire', () => {
     // 007C WO-210: the Bertemios (Influencer 2) answer shows standard fee, discount and fee; M_S Trading only the fee.
     expect(lastReply(U)).toBe(
       source === 'influencer2'
-        ? '💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 300 ETB\n\n✔️ Your enrollment fee: <b>3,000 ETB</b>'
-        : '💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 150 ETB\n\n✔️ Your enrollment fee: <b>3,150 ETB</b>',
+        ? '<b><s>3,300 birr</s> ➔ 3,000 birr</b>'
+        : '<b><s>3,300 birr</s> ➔ 3,150 birr</b>',
     );
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
@@ -145,7 +145,7 @@ describe('Flow A and first touch', () => {
     const noQuestion = () => expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
     await begin(U, 'ref_CREATOR');
     noQuestion();
-    expect(lastReply(U)).toContain('✔️ Your enrollment fee: <b>3,000 ETB</b>');
+    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,000 birr</b>');
     await begin(U);
     noQuestion();
     const e = await enroll(env, U, undefined, 'client_ads'); // a later self-report cannot override
@@ -172,7 +172,7 @@ describe('Flow A and first touch', () => {
   it('self-report first: a later valid link does not change source or price', async () => {
     await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toBe('💰 Original enrollment fee: 3,300 ETB\n\n🎁 Your discount: 150 ETB\n\n✔️ Your enrollment fee: <b>3,150 ETB</b>'); // nothing about the link: first touch is kept silently
+    expect(lastReply(U)).toBe('<b><s>3,300 birr</s> ➔ 3,150 birr</b>'); // nothing about the link: first touch is kept silently
     const e = await enroll(env, U, 'CREATOR');
     expect(e.json).toMatchObject({ priceMinor: 315000, pricingBasis: 'client_ads' });
   });

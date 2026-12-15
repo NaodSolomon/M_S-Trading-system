@@ -17,7 +17,8 @@ Campaign columns (integer minor units): `reference_price_minor` 330000 (new, mig
 ### Owner-operated D1 update (staging campaign; run only after migration 0010 and the new Worker are deployed)
 
 ```powershell
-cd C:\Users\naods\Documents\Projects\Masterclass-enrollment-tg-final\apps\worker
+Set-Location "C:\Users\naods\Documents\Projects\Masterclass-enrollment-cloud-staging\apps\worker"   # the STAGING worktree, not the development one
+if (-not (Test-Path ".\wrangler.staging.jsonc")) { throw "Staging configuration file not found" }
 # 1. Read-only, before:
 npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT id, name, reference_price_minor, direct_price_minor, referral_price_minor, influencer2_price_minor FROM campaigns;"
 npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT pricing_basis, count(*) n, min(price_minor) lo, max(price_minor) hi FROM enrollments GROUP BY pricing_basis;"
@@ -39,7 +40,8 @@ The last verified staging code is `CREATOR`, so the link is `https://t.me/mstrad
 1. As an administrator, send `/affiliate_links` to @mstrading1bot. It prints each active affiliate with its ready link.
 2. If it shows `Kmoney`, share that link. If it shows only a synthetic code (for example `CREATOR`) or nothing, create the real one (owner-operated, staging database):
 ```powershell
-cd C:\Users\naods\Documents\Projects\Masterclass-enrollment-tg-final\apps\worker
+Set-Location "C:\Users\naods\Documents\Projects\Masterclass-enrollment-cloud-staging\apps\worker"   # the STAGING worktree, not the development one
+if (-not (Test-Path ".\wrangler.staging.jsonc")) { throw "Staging configuration file not found" }
 npx wrangler d1 execute <staging-db-name> --remote --config wrangler.staging.jsonc --command "SELECT id, campaign_id, code, display_name, active FROM affiliates;"
 npx wrangler d1 execute <staging-db-name> --remote --config wrangler.staging.jsonc --command "INSERT INTO affiliates (id, campaign_id, code, display_name, report_chat_id, active) SELECT 'kmoney', id, '<CODE 2-32 chars A-Z a-z 0-9 _ ->', 'Kmoney', NULL, 1 FROM campaigns WHERE status = 'active';"
 ```
@@ -107,3 +109,42 @@ Nothing is invented: until ids are added the bot sends standard Unicode emoji.
 - `DEMO_RESET_ON_START` (default `"false"`, ignored in production). With `"true"`, every explicit `/start` from a customer **without an enrollment** clears their language, acquisition source, link attribution, open questionnaire, unfinished step and support compose state, writes one `demo_reset` audit row, then processes the new payload: the language picker appears again, an ordinary `/start` shows the Grade 12 notice and the two-button question, a Kmoney link skips the question and shows 3,300 / 300 / 3,000. `/help`, `/status`, `/language` never reset. Enrollments, claims, credits, allocations, commissions, invitations, entitlements and the audit log are never modified; a registered customer is never reset. Enable it only for demonstrations: set `"DEMO_RESET_ON_START": "true"` in the untracked `wrangler.staging.jsonc`, redeploy, and set it back to `"false"` afterwards.
 - Registered synthetic test accounts keep their enrollment. To test them again, an owner-operated cleanup is needed (not run, not scripted here): delete the test account's rows in dependency order (commission_earnings, allocations, payment_claims, invites/entitlements, enrollments) and then its participant row, in a copy of the staging data first. Nothing in this batch does it.
 - The Grade 12 notice (founder-approved EN/AM wording, bold heading, clickable `@M_STrading_MASTERCLASS`) is part of the welcome after the language is chosen, before the question, and for Kmoney links. The bot requests no documents and changes no fee; the support account handles eligibility. The About copy now carries the same approved paragraph in place of the old "extra discount by sending a document" paragraph (the only About change).
+
+## Administrator command menu, video and display names (MC-HOTFIX-003)
+
+Run every command from the staging Worker folder (block at the top of `cloudflare-staging-deployment.md`: `Set-Location`, the `Test-Path` check, `--config ".\wrangler.staging.jsonc"`, never `--env staging`).
+
+### Administrator menu (automatic and manual)
+- **Automatic:** the first message an authorized administrator (numeric id in `ADMIN_TELEGRAM_IDS`) sends after a deploy registers the full menu in that administrator's private chat (`setMyCommands`, `BotCommandScopeChat`) and removes any `en`/`am` language-specific list in the same chat scope. It is remembered per administrator and menu version (`settings` table), so it is not sent on every message; a Telegram failure never blocks the command and is retried after 10 minutes. A newly authorized administrator is registered at their first message. Ordinary customers keep the global `/start /status /help` menu; the Worker never touches the global scope.
+- **Immediately, from your PC** (reads `apps/worker/.dev.vars` for the bot token; prints no token; dry run first):
+```powershell
+Set-Location "C:\Users\naods\Documents\Projects\Masterclass-enrollment-tg-final"
+node scripts/telegram-commands.mjs --admins <ADMIN_ID>             # dry run
+node scripts/telegram-commands.mjs --admins <ADMIN_ID> --apply     # set the administrator menu (+ remove en/am chat-scope lists)
+node scripts/telegram-commands.mjs --admins <ADMIN_ID> --apply --with-video   # also adds /video to the customer menu, only once the video is approved for the public
+```
+- **Revoking an administrator:** remove the id from `ADMIN_TELEGRAM_IDS` (`npx wrangler versions secret put ADMIN_TELEGRAM_IDS --config ".\wrangler.staging.jsonc"`, then `npx wrangler versions deploy --config ".\wrangler.staging.jsonc"`): every administrator command is refused from the next message. Then remove their menu: `node scripts/telegram-commands.mjs --remove <ID>` (dry run), add `--apply` (`deleteMyCommands` for the chat scope and its `en`/`am` variants). A menu is only a list; the Worker authorizes every command.
+
+### Video
+1. In the bot chat, reply to the video you uploaded with `/videoid` (administrator only). The bot returns the file identifier; nothing is downloaded and no webhook change is needed.
+2. Set it as a Worker variable `MASTERCLASS_VIDEO_FILE_ID` (not a secret; in `wrangler.staging.jsonc`, then deploy).
+3. Visibility: with only the file id, the video is offered (Watch Video button, `/video`) to **paid customers with active access**, sent protected. Add `"MASTERCLASS_VIDEO_PUBLIC": "true"` only after you approve public distribution: then everyone sees it. Nothing is shown while the id is empty.
+
+### Campaign and affiliate display names (no migration)
+Names live in the database (`campaigns.name`, `affiliates.display_name`); IDs, codes, prices, enrollments, claims, commissions, audit and attribution are untouched. The affiliate code stays `CREATOR` (the link keeps working); rename it only by a separate, deliberate decision.
+```powershell
+# Read-only first: note the campaign id and affiliate id.
+npx wrangler d1 execute DB --remote --config ".\wrangler.staging.jsonc" --command "SELECT id, name, status FROM campaigns;"
+npx wrangler d1 execute DB --remote --config ".\wrangler.staging.jsonc" --command "SELECT id, campaign_id, code, display_name, active FROM affiliates;"
+# Update (replace both ids with what was printed; each touches one row, and only if it still has the old label):
+npx wrangler d1 execute DB --remote --config ".\wrangler.staging.jsonc" --command "UPDATE campaigns SET name = '2027 The Elite Circle Masterclass' WHERE id = '<CAMPAIGN_ID>' AND name LIKE '%(SYNTHETIC)%';"
+npx wrangler d1 execute DB --remote --config ".\wrangler.staging.jsonc" --command "UPDATE affiliates SET display_name = 'Kmoney' WHERE id = '<AFFILIATE_ID>' AND code = 'CREATOR';"
+# Read-only after: names changed; counts and code unchanged.
+npx wrangler d1 execute DB --remote --config ".\wrangler.staging.jsonc" --command "SELECT c.id, c.name, a.id AS affiliate_id, a.code, a.display_name, (SELECT count(*) FROM enrollments) enrollments, (SELECT count(*) FROM commission_earnings) commissions FROM campaigns c LEFT JOIN affiliates a ON a.campaign_id = c.id;"
+```
+Rollback: the same UPDATEs with the old names (`'2027 The Elite Circle Masterclass (SYNTHETIC)'`, `'Creator (SYNTHETIC)'`). New local databases are seeded with the final names (`seed/local.sql`).
+
+### Deployment order with the pricing batch (b6cd9af)
+1. Migration `0010_reference_price.sql` (additive; see the pricing section) then the Worker deploy, then the price UPDATE, then the name UPDATEs above. This batch adds **no migration**. The only other 0010 in the repository is `0010_founder_demo.sql` on `work/mc-integration-007c` (the founder preview, deliberately excluded from this lineage): never merge that branch here.
+2. Set `MASTERCLASS_VIDEO_FILE_ID` after `/videoid`; send any message as the administrator to register the menu.
+3. Rollback: redeploy the previous Worker version; the menu list and settings rows are harmless to it.

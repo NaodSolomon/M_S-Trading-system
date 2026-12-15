@@ -6,7 +6,21 @@ Owner-operated. Nothing here was run by the developer. Each step is marked:
 - **LOCAL**: changes files or git on this PC only.
 - **CLOUD**: changes Cloudflare or Telegram.
 
-Every Wrangler command passes `--config wrangler.staging.jsonc`. Without it, Wrangler reads `wrangler.jsonc` (the local config), and production uses its own file. Do not drop the flag.
+Every Wrangler command passes `--config .\wrangler.staging.jsonc` and runs from the staging Worker folder. Wrangler looks for the file relative to the current folder: from any other folder (for example `C:\Users\naods`) it fails with `ENOENT`. Without `--config` it reads `wrangler.jsonc` (the local config). Do not drop either.
+
+**Start every PowerShell window with this block** (it stops if the file is not there; it needs no new environment, credentials or Worker):
+
+```powershell
+Set-Location "C:\Users\naods\Documents\Projects\Masterclass-enrollment-cloud-staging\apps\worker"
+
+if (-not (Test-Path ".\wrangler.staging.jsonc")) {
+    throw "Staging configuration file not found"
+}
+
+npx wrangler tail --config ".\wrangler.staging.jsonc" --format pretty   # example: live log, READ-ONLY
+```
+
+This is a standalone staging configuration: **never add `--env staging`** (that flag belongs to the production file in `production-deployment.md`). An `ENOENT` is a working-directory problem, not a reason to create another environment, regenerate credentials or deploy another Worker. Every `npx wrangler` line below is meant to be run after this block, with `--config wrangler.staging.jsonc` (same file) in the same window.
 
 Set these once per PowerShell window:
 
@@ -158,7 +172,7 @@ Count the rows before the test:
 
 ```powershell
 npx wrangler d1 execute DB --remote --config wrangler.staging.jsonc --command "SELECT (SELECT count(*) FROM participants) p, (SELECT count(*) FROM telegram_updates) u"   # READ-ONLY
-npx wrangler tail --config wrangler.staging.jsonc --format pretty      # READ-ONLY; leave running in a second window
+npx wrangler tail --config ".\wrangler.staging.jsonc" --format pretty      # READ-ONLY; leave running in a second window (after the Set-Location block at the top)
 ```
 
 From a third Telegram account **not** in the list, send `/start`, a text, a photo and a button press if you have one.

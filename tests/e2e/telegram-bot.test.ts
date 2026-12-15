@@ -141,7 +141,7 @@ describe('admin security', () => {
     expect(q(`SELECT attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
     db.raw.prepare(`UPDATE affiliates SET active = 0`).run();
     await command(env, ADMIN, '/affiliate_links');
-    expect(lastReply(ADMIN)).toBe('No active affiliate in an active campaign.'); // an inactive code is never offered
+    expect(lastReply(ADMIN)).toBe('No active affiliate link.'); // an inactive code is never offered
   });
 
   it('non-admins cannot use the new admin commands and leak nothing', async () => {
@@ -170,7 +170,7 @@ describe('admin security', () => {
     await command(env, ADMIN, '/enrollment zzzz');
     expect(lastReply(ADMIN)).toMatch(/^No enrollment found/);
     await command(env, ADMIN, '/health');
-    expect(lastReply(ADMIN)).toMatch(/^Database: OK\nTelegram mode: mock/);
+    expect(lastReply(ADMIN)).toMatch(/^⚙️ <b>System Status<\/b>\n\nDatabase: Connected\nTelegram: Simulated\n/);
     await command(env, ADMIN, '/help');
     expect(lastReply(ADMIN)).toMatch(/\/revoke_access[\s\S]*Customer commands/);
 

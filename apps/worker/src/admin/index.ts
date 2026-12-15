@@ -5,6 +5,7 @@ import { correctAttribution } from '../attribution/index.ts';
 import { resendReport } from '../reports/daily.ts';
 import { reportPreview } from '../reports/index.ts';
 import { telegram } from '../telegram/client.ts';
+import type { VideoObject } from '../telegram/webhook.ts';
 import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -14,7 +15,48 @@ export function isAdmin(env: Env, telegramUserId: string): boolean {
 const birr = (minor: number) => `${(minor / 100).toLocaleString('en-US')} ETB`;
 const when = (iso: string | null) => (iso ? formatAddis(Date.parse(iso)) : 'never');
 
-type Command = (env: Env, actor: string, args: string[]) => Promise<string>;
+type Command = (env: Env, actor: string, args: string[]) => Promise<string | { text: string; parse_mode: 'HTML' }>;
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const html = (text: string) => ({ text, parse_mode: 'HTML' as const });
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** Addis Ababa local time (UTC+3, no daylight saving), e.g. "15 December 2026, 4:20 PM". */
+export function addisLong(iso: string): string {
+  const d = new Date(Date.parse(iso) + 3 * 3600_000);
+  const h = d.getUTCHours();
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+
+/** Missing configuration in plain words, only what is genuinely required (names and values stay in the runbooks). */
+export function configurationRequired(env: Env): string[] {
+  const labels: [RegExp, string | null][] = [
+    [/^ADMIN_TELEGRAM_IDS/, 'Administrator access'],
+    [/^MASTERCLASS_CHAT_ID/, 'Masterclass private group'],
+    [/^SUPPORT_CONTACT/, 'Customer support contact'],
+    [/^PUBLIC_BASE_URL/, 'Dashboard address'],
+    [/^PAYMENT_INSTRUCTIONS/, 'Payment instructions'],
+    [/^RECEIPT_PROCESSOR_TOKEN/, 'Receipt processing access'],
+    [/^INFLUENCER_1_EMAIL/, 'Influencer email reporting'],
+    [/^DASHBOARD_VIEWER_IDS/, null], // optional: an authorized administrator already reaches the dashboard
+    [/^ENVIRONMENT/, 'Environment setting'],
+    [/^TELEGRAM_WEBHOOK_SECRET/, 'Webhook security'],
+    [/^email:|^EMAIL_MODE/, 'Email delivery settings'],
+  ];
+  const out = new Set<string>();
+  for (const m of missingConfig(env)) {
+    const hit = labels.find(([re]) => re.test(m));
+    if (hit?.[1]) out.add(hit[1]);
+  }
+  return [...out];
+}
+
+/** A video attached to the replied-to message (reply to the uploaded video with /videoid). Nothing is downloaded. */
+export function videoIdentifier(replied: { video?: VideoObject; animation?: VideoObject; document?: VideoObject & { mime_type?: string } } | undefined) {
+  const v = replied?.video ?? replied?.animation ?? (replied?.document?.mime_type?.startsWith('video/') ? replied.document : undefined);
+  if (!v) return 'Reply to an uploaded video with /videoid.';
+  const size = v.file_size ? ` · ${(v.file_size / 1048576).toFixed(0)} MB` : '';
+  const length = v.duration ? ` · ${Math.floor(v.duration / 60)}:${String(v.duration % 60).padStart(2, '0')}` : '';
+  return html(`<b>Video identifier</b>\n\n<code>${esc(v.file_id)}</code>\n\nUnique ID: <code>${esc(v.file_unique_id)}</code>${size}${length}`);
+}
 
 /** What the receipt said and what the customer stated (migration 0006), with warnings. Absent values say so. */
 function claimEvidenceLines(env: Env, c: NonNullable<Awaited<ReturnType<typeof loadClaim>>>): string[] {
@@ -40,21 +82,13 @@ function claimEvidenceLines(env: Env, c: NonNullable<Awaited<ReturnType<typeof l
 export const commands: Record<string, Command> = {
   async help() {
     return [
-      '/stats  /pending  /claim <id>',
-      '/approve <claimId> <reason>: allocate the recorded SMS credit (you verified payer + merchant evidence)',
-      '/approve_statement <claimId> <amount ETB> <reason>: no SMS; you verified the amount and payer in the merchant statement',
-      '/credits: credits without a transaction reference (CBE receipt-link SMS)',
-      '/link_credit <claimId> <creditId> <reason>: link such a credit after checking the statement',
-      '/reject <claimId> <reason>   /refund <enrollmentId> <reason>',
-      '/pause  /resume  /automatch on|off',
-      '/devices  /paircode  /revoke_device <id>',
-      '/participant <telegramUserId|participantId>  /enrollment <enrollmentId or the last 4+ characters the customer sees>',
-      '/revoke_access <enrollmentId> <reason>: revoke course access without a refund',
-      '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>: influencer2 = Bertemios, client_ads = M_S Trading; Kmoney needs their link',
-      '/resend_report <reportId> <reason>: re-queue a daily Kmoney report email',
-      '/dashboard: client dashboard sign-in link',
-      '/affiliate_links: the Kmoney link to share, built from the active affiliate code',
-      '/health  /report  /retry <outboxId>  /export',
+      'Payments: /pending  /claim <id>  /credits  /approve <claimId> <reason>  /approve_statement <claimId> <amount ETB> <reason>',
+      '/link_credit <claimId> <creditId> <reason>  /reject <claimId> <reason>  /refund <enrollmentId> <reason>',
+      'Enrollment: /participant <telegramUserId|participantId>  /enrollment <id or last 4+ characters>  /revoke_access <enrollmentId> <reason>',
+      '/correct_source <telegramUserId|participantId> <influencer2|client_ads> <reason>  /pause  /resume  /automatch on|off',
+      'Reports: /stats  /health  /dashboard  /affiliate_links  /report  /resend_report <reportId> <reason>  /export',
+      'Devices: /devices  /paircode  /revoke_device <id>',
+      'Other: /retry <outboxId>  /videoid (reply to a video)  /video',
     ].join('\n');
   },
 
@@ -63,18 +97,37 @@ export const commands: Record<string, Command> = {
     const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
     const max = async (sql: string) => (await db.prepare(sql).first<{ v: string | null }>())?.v ?? null;
     const cfg = config(env);
-    const staleBefore = new Date(clock.now() - 30 * 60_000).toISOString();
-    return [
-      'Database: OK',
-      `Telegram mode: ${env.TELEGRAM_MODE ?? 'disabled'}; last update received ${when(await max('SELECT max(received_at) v FROM telegram_updates'))}`,
-      `Presentation: ${cfg.presentation}${cfg.liveTest ? (cfg.presentation === 'demo' ? ' (demonstration disclosure at /start)' : ' (test notice at /start)') : ''}`,
-      `Payment flow: ${cfg.paymentFlow ? 'ON' : 'OFF'}; synthetic events ${cfg.allowSynthetic ? 'ALLOWED (test only)' : 'refused'}`,
-      `Outbox: pending ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}, failed ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}, ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
-      `Devices: active ${await one(`SELECT count(*) n FROM devices WHERE status = 'active'`)}, no contact for 30+ min ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(staleBefore).first<{ n: number }>())?.n ?? 0}`,
-      `Last credit recorded ${when(await max('SELECT max(received_at) v FROM incoming_credits'))}`,
-      `Email reports: ${config(env).emailMode === 'mock' ? 'MOCK (simulated, nothing is sent)' : config(env).emailMode === 'resend' ? (liveEmailProblems(env).length ? 'LIVE configured but OFF (see missing configuration)' : 'LIVE via Resend') : 'delivery disabled'}`,
-      `Missing configuration: ${missingConfig(env).join(', ') || 'none'}`,
-    ].join('\n');
+    const recent = new Date(clock.now() - 30 * 60_000).toISOString();
+    const lastUpdate = await max('SELECT max(received_at) v FROM telegram_updates');
+    const lastCredit = await max('SELECT max(received_at) v FROM incoming_credits');
+    const runtimeAuto = (await getSetting(db, 'auto_match')) !== 'off';
+    const mode = env.TELEGRAM_MODE ?? 'disabled';
+    // Connected only on evidence: an update was actually received. Configuration alone never says "connected".
+    const telegramStatus = mode === 'live' ? (lastUpdate ? 'Connected' : 'Not yet verified') : mode === 'mock' ? 'Simulated' : 'Disabled';
+    const email = cfg.emailMode === 'mock' ? 'Disabled (simulation only)' : cfg.emailMode === 'resend' ? (liveEmailProblems(env).length ? 'Disabled (setup incomplete)' : 'Enabled') : 'Disabled';
+    const required = configurationRequired(env);
+    return html(
+      [
+        '⚙️ <b>System Status</b>',
+        '',
+        'Database: Connected',
+        `Telegram: ${telegramStatus}`,
+        `Last activity: ${lastUpdate ? addisLong(lastUpdate) : 'None'}`,
+        '',
+        `Payment collection: ${cfg.paymentFlow ? 'Enabled' : 'Disabled'}`,
+        `Automatic CBE verification: ${cfg.autoMatchEnv.cbe && runtimeAuto ? 'Enabled' : 'Disabled'}`,
+        `Automatic Telebirr verification: ${cfg.autoMatchEnv.telebirr && runtimeAuto ? 'Enabled' : 'Disabled'}`,
+        `Connected devices: ${(await db.prepare(`SELECT count(*) n FROM devices WHERE status = 'active' AND last_seen_at >= ?`).bind(recent).first<{ n: number }>())?.n ?? 0}`,
+        `Last payment received: ${lastCredit ? addisLong(lastCredit) : 'None'}`,
+        '',
+        `Pending messages: ${await one(`SELECT count(*) n FROM outbox WHERE status = 'pending'`)}`,
+        `Failed messages: ${await one(`SELECT count(*) n FROM outbox WHERE status = 'failed'`)}`,
+        `Messages requiring review: ${await one(`SELECT count(*) n FROM outbox WHERE status = 'ambiguous'`)}`,
+        `Email delivery: ${email}`,
+        `Configuration: ${required.length ? 'Incomplete' : 'Complete'}`,
+        ...(required.length ? ['', 'Configuration required:', ...required.map((r) => `- ${r}`)] : []),
+      ].join('\n'),
+    );
   },
 
   async participant(env, _actor, [key]) {
@@ -146,29 +199,40 @@ export const commands: Record<string, Command> = {
     const db = env.DB;
     const c = await getCampaign(db);
     const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
-    const cfg = config(env);
-    return [
-      `Campaign: ${c?.name ?? 'none'} [${c?.status ?? '-'}]`,
-      `Enrollments: ${await one(`SELECT count(*) n FROM enrollments`)} (paid ${await one(`SELECT count(*) n FROM enrollments WHERE status = 'paid'`)}, referral ${await one(`SELECT count(*) n FROM enrollments WHERE affiliate_id IS NOT NULL`)})`,
-      `Claims pending ${await one(`SELECT count(*) n FROM payment_claims WHERE status = 'pending'`)}, review ${await one(`SELECT count(*) n FROM payment_claims WHERE status = 'review'`)}`,
-      `Credits unallocated ${await one(`SELECT count(*) n FROM incoming_credits WHERE status = 'available'`)}`,
-      `Invited ${await one(`SELECT count(DISTINCT entitlement_id) n FROM invites WHERE invite_link IS NOT NULL`)}, joined ${await one(`SELECT count(*) n FROM joins`)}`,
-      `Outbox failed/ambiguous ${await one(`SELECT count(*) n FROM outbox WHERE status IN ('failed', 'ambiguous')`)}`,
-      `Payment flow: ${cfg.paymentFlow ? 'ON' : 'OFF (policy gate D01)'}; auto-match CBE ${cfg.autoMatchEnv.cbe ? 'env-on' : 'OFF'}, Telebirr ${cfg.autoMatchEnv.telebirr ? 'env-on' : 'OFF'}, runtime ${(await getSetting(db, 'auto_match')) ?? 'on'}`,
-    ].join('\n');
+    const status = c ? c.status.charAt(0).toUpperCase() + c.status.slice(1) : 'None';
+    return html(
+      [
+        '📊 <b>Enrollment Statistics</b>',
+        '',
+        esc(c?.name ?? 'No campaign'),
+        `Campaign status: ${status}`,
+        '',
+        `Enrollments: ${await one(`SELECT count(*) n FROM enrollments`)}`,
+        `Paid enrollments: ${await one(`SELECT count(*) n FROM enrollments WHERE status = 'paid'`)}`,
+        `Affiliate enrollments: ${await one(`SELECT count(*) n FROM enrollments WHERE affiliate_id IS NOT NULL`)}`,
+        `Pending payment claims: ${await one(`SELECT count(*) n FROM payment_claims WHERE status = 'pending'`)}`,
+        `Payments requiring review: ${await one(`SELECT count(*) n FROM payment_claims WHERE status = 'review'`)}`,
+        `Unallocated payments: ${await one(`SELECT count(*) n FROM incoming_credits WHERE status = 'available'`)}`,
+        `Invitations issued: ${await one(`SELECT count(DISTINCT entitlement_id) n FROM invites WHERE invite_link IS NOT NULL`)}`,
+        `Members joined: ${await one(`SELECT count(*) n FROM joins`)}`,
+      ].join('\n'),
+    );
   },
 
-  // WO-167: links come from the database code and the configured bot, so a shared link can never carry a stale code.
+  // Links come from the database code and the configured bot, so a shared link can never carry a stale code.
   async affiliate_links(env) {
     const bot = env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '');
-    const rows = await env.DB.prepare(
-      `SELECT a.code, a.display_name, c.name campaign FROM affiliates a JOIN campaigns c ON c.id = a.campaign_id WHERE a.active = 1 AND c.status = 'active' ORDER BY a.code`,
-    ).all<{ code: string; display_name: string; campaign: string }>();
-    if (!rows.results.length) return 'No active affiliate in an active campaign.';
-    return [
-      ...rows.results.map((a) => `${a.display_name} (${a.campaign}): ${bot ? `https://t.me/${bot}?start=ref_${a.code}` : `TELEGRAM_BOT_USERNAME not set; start payload ref_${a.code}`}`),
-      'Customers who open this link are attributed to the affiliate and see the influencer fee; nobody else does.',
-    ].join('\n');
+    if (!bot) return 'The bot username is not configured.';
+    const rows = await env.DB.prepare(`SELECT a.code, a.display_name FROM affiliates a JOIN campaigns c ON c.id = a.campaign_id WHERE a.active = 1 AND c.status = 'active' ORDER BY a.code`).all<{ code: string; display_name: string }>();
+    if (!rows.results.length) return 'No active affiliate link.';
+    return html(
+      rows.results
+        .map((a) => {
+          const link = `https://t.me/${bot}?start=ref_${a.code}`;
+          return `<b>${esc(a.display_name)} Affiliate Link</b>\n\n<a href="${esc(link)}">${esc(link)}</a>`;
+        })
+        .join('\n\n'),
+    );
   },
 
   async pending(env) {
@@ -232,7 +296,7 @@ export const commands: Record<string, Command> = {
       .bind(await sha256Hex(code), actor, new Date(clock.now() + 15 * 60_000).toISOString())
       .run();
     await audit(env.DB, actor, 'pairing_code_created', null);
-    return `Pairing code (single use, 15 min): ${code}\nEnter it in the receiver app on the merchant phone only.`;
+    return `Device pairing code: ${code}\nValid for 15 minutes, single use. Enter it only in the receiver app on the merchant phone.`;
   },
 
   async devices(env) {

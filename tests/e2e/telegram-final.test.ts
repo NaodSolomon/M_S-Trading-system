@@ -29,7 +29,7 @@ async function registered(l: 'en' | 'am' = 'en', u = U) {
 
 describe('command inventory (TG-WO-012)', () => {
   it('keeps every existing customer command and adds /about; /start, /status and /help are the public three', () => {
-    expect(Object.keys(customerCommands).sort()).toEqual(['about', 'access', 'cancel', 'help', 'language', 'link', 'masterclass', 'pay', 'payment', 'register', 'start', 'status', 'support'].sort());
+    expect(Object.keys(customerCommands).sort()).toEqual(['about', 'access', 'cancel', 'help', 'language', 'link', 'masterclass', 'pay', 'payment', 'register', 'start', 'status', 'support', 'video'].sort());
   });
 
   it('/health and /dashboard are for authorized accounts only; a customer gets the ordinary not-understood answer', async () => {
@@ -39,8 +39,8 @@ describe('command inventory (TG-WO-012)', () => {
     await command(env, U, '/dashboard');
     expect(lastReply(U)).toBe(t('en', 'not_understood'));
     await command(env, ADMIN, '/health');
-    expect(lastReply(ADMIN)).toMatch(/^Database: OK/);
-    expect(lastReply(ADMIN)).toContain('Presentation: qa');
+    expect(lastReply(ADMIN)).toMatch(/^⚙️ <b>System Status<\/b>/);
+    expect(lastReply(ADMIN)).not.toMatch(/Presentation|test notice|policy gate|SYNTHETIC/i);
     await command(env, ADMIN, '/help');
     expect(lastReply(ADMIN)).toContain('/about (or /masterclass): about the masterclass');
   });

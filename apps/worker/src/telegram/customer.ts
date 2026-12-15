@@ -6,7 +6,7 @@
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
 import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
-import { referencePrice } from '@mc/domain';
+import { CAMPAIGN_TITLE, referencePrice } from '@mc/domain';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
@@ -143,7 +143,7 @@ function feeView(ctx: Ctx, camp: Campaign, p: ParticipantRow): BotReply {
   const reference = referencePrice(camp);
   const parts = [
     ...(affiliate ? [msg(ctx, 'affiliate_welcome')] : []),
-    price < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), discount: birr(reference - price), fee }) : msg(ctx, 'fee', { fee }),
+    price < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), fee }) : msg(ctx, 'fee', { fee }),
   ];
   if (!enrollmentOpen(ctx.env, camp)) parts.push(msg(ctx, 'registration_closed'));
   const rows = [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')]];
@@ -177,6 +177,7 @@ async function menuRows(ctx: Ctx): Promise<Button[][]> {
   const entitled =
     e?.status === 'paid' && !!(await ctx.env.DB.prepare(`SELECT 1 FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(e.id).first());
   const about = nav(L, 'about', 'about'); // About never touches bot_flows, so it is safe beside an open payment step
+  const video = (await videoVisible(ctx.env, e ? { status: e.status, id: e.id } : null)) ? [nav(L, 'video', 'video')] : null;
   const rows: Button[][] = !e
     ? [[nav(L, 'register', 'register'), about]]
     : step
@@ -186,10 +187,36 @@ async function menuRows(ctx: Ctx): Promise<Button[][]> {
         : entitled
           ? [[nav(L, 'status', 'status'), nav(L, 'community', 'access')], [about]]
           : [[nav(L, 'status', 'status'), about]];
+  if (video) rows.push(video);
   rows.push([nav(L, 'support', 'support'), nav(L, 'language', 'language')]);
   return rows;
 }
 const menu = async (ctx: Ctx) => view(ctx, msg(ctx, 'help'), await menuRows(ctx));
+
+/**
+ * The masterclass video (MASTERCLASS_VIDEO_FILE_ID, a Telegram file id; nothing is downloaded or hosted elsewhere). Public
+ * distribution needs MASTERCLASS_VIDEO_PUBLIC=true; otherwise it is training material for a paid customer with active access.
+ * Hidden (no button, no video) until configured and permitted.
+ */
+async function videoVisible(env: Env, e: { status: string; id: string } | null): Promise<boolean> {
+  if (!env.MASTERCLASS_VIDEO_FILE_ID?.trim()) return false;
+  if (env.MASTERCLASS_VIDEO_PUBLIC === 'true') return true;
+  return e?.status === 'paid' && !!(await env.DB.prepare(`SELECT 1 FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(e.id).first());
+}
+
+async function video(ctx: Ctx): Promise<BotReply> {
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  const id = ctx.env.MASTERCLASS_VIDEO_FILE_ID?.trim();
+  if (id && (await videoVisible(ctx.env, e))) {
+    try {
+      await telegram(ctx.env)('sendVideo', { chat_id: ctx.who.id, video: id, supports_streaming: true, protect_content: ctx.env.MASTERCLASS_VIDEO_PUBLIC !== 'true', caption: CAMPAIGN_TITLE });
+      return ''; // the video is the answer
+    } catch {
+      // an invalid or revoked file id must never break the conversation
+    }
+  }
+  return view(ctx, msg(ctx, 'video_unavailable'), await menuRows(ctx));
+}
 
 /**
  * The About text in the customer's saved language, verbatim from docs/content/masterclass/about.{en,am}.txt (first line =
@@ -671,6 +698,7 @@ export async function unknownCommand(env: Env, who: Who): Promise<BotReply> {
 type Handler = (ctx: Ctx) => Promise<BotReply> | BotReply;
 const NAV: Record<string, Handler> = {
   register,
+  video,
   about,
   support,
   payinfo: paymentInfo,
@@ -734,5 +762,6 @@ export const customerCommands: Record<string, CustomerCommand> = {
   cancel: viaCtx(cancel),
   support: viaCtx(support),
   help: viaCtx(menu),
+  video: viaCtx(video),
   language: async (env) => languagePicker(env, 'm'),
 };

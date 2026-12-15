@@ -1,12 +1,142 @@
 {
-  "_about": "Telegram command menus (MC-TELEGRAM-FINAL-001 TG-WO-012). Edit here, then run node scripts/telegram-commands.mjs (dry run). Menu visibility is not authorization: every command is authorized by the Worker. Amharic descriptions are registered only when every one is marked approved by the founder. Admin descriptions stay English.",
+  "_about": "Telegram command menus. The administrator list mirrors apps/worker/src/admin/menu.ts (tests/unit/admin-menu.test.ts fails on drift); the Worker also syncs each administrator's menu automatically. Menu visibility is not authorization: every command is authorized by the Worker. Amharic descriptions are registered only when every one is marked approved by the founder.",
   "customer": [
-    { "command": "start", "en": "Start or continue your enrollment", "am": "ምዝገባዎን ይጀምሩ ወይም ይቀጥሉ", "am_approved": false },
-    { "command": "status", "en": "Check your enrollment and payment status", "am": "የምዝገባና የክፍያ ሁኔታዎን ያረጋግጡ", "am_approved": false },
-    { "command": "help", "en": "Access the main menu and assistance", "am": "ዋና ማውጫና እገዛ", "am_approved": false }
+    {
+      "command": "start",
+      "en": "Start or continue your enrollment",
+      "am": "ምዝገባዎን ይጀምሩ ወይም ይቀጥሉ",
+      "am_approved": false
+    },
+    {
+      "command": "status",
+      "en": "Check your enrollment and payment status",
+      "am": "የምዝገባና የክፍያ ሁኔታዎን ያረጋግጡ",
+      "am_approved": false
+    },
+    {
+      "command": "help",
+      "en": "Access the main menu and assistance",
+      "am": "ዋና ማውጫና እገዛ",
+      "am_approved": false
+    }
   ],
   "admin": [
-    { "command": "dashboard", "en": "Access the administration dashboard" },
-    { "command": "health", "en": "Check system health and configuration" }
-  ]
+    {
+      "command": "dashboard",
+      "en": "Open administration dashboard"
+    },
+    {
+      "command": "stats",
+      "en": "View enrollment statistics"
+    },
+    {
+      "command": "health",
+      "en": "View system status"
+    },
+    {
+      "command": "affiliate_links",
+      "en": "View affiliate links"
+    },
+    {
+      "command": "pending",
+      "en": "View open payment claims"
+    },
+    {
+      "command": "claim",
+      "en": "View a payment claim"
+    },
+    {
+      "command": "credits",
+      "en": "View credits without a reference"
+    },
+    {
+      "command": "approve",
+      "en": "Approve a payment with its recorded credit"
+    },
+    {
+      "command": "approve_statement",
+      "en": "Approve a payment from the statement"
+    },
+    {
+      "command": "link_credit",
+      "en": "Link a credit to a payment claim"
+    },
+    {
+      "command": "reject",
+      "en": "Reject a payment claim"
+    },
+    {
+      "command": "refund",
+      "en": "Record an enrollment refund"
+    },
+    {
+      "command": "revoke_access",
+      "en": "Revoke masterclass access"
+    },
+    {
+      "command": "participant",
+      "en": "Look up a participant"
+    },
+    {
+      "command": "enrollment",
+      "en": "Look up an enrollment"
+    },
+    {
+      "command": "correct_source",
+      "en": "Correct an acquisition source"
+    },
+    {
+      "command": "pause",
+      "en": "Pause enrollment"
+    },
+    {
+      "command": "resume",
+      "en": "Resume enrollment"
+    },
+    {
+      "command": "automatch",
+      "en": "Turn automatic matching on or off"
+    },
+    {
+      "command": "paircode",
+      "en": "Generate device pairing code"
+    },
+    {
+      "command": "devices",
+      "en": "View connected devices"
+    },
+    {
+      "command": "revoke_device",
+      "en": "Disconnect a device"
+    },
+    {
+      "command": "report",
+      "en": "Preview the daily report"
+    },
+    {
+      "command": "resend_report",
+      "en": "Resend a daily report"
+    },
+    {
+      "command": "retry",
+      "en": "Retry a failed message"
+    },
+    {
+      "command": "export",
+      "en": "Export enrollment data"
+    },
+    {
+      "command": "videoid",
+      "en": "Retrieve a video identifier"
+    },
+    {
+      "command": "video",
+      "en": "Send the masterclass video"
+    }
+  ],
+  "customer_video": {
+    "command": "video",
+    "en": "Watch the masterclass video",
+    "note": "Add with --with-video only when the video is configured and its public distribution is approved"
+  }
 }

@@ -46,6 +46,10 @@
     // Demonstration only: "true" lets an explicit /start by an unregistered customer restart onboarding (language, source, link
     // attribution). Never changes financial records; ignored in production. Keep "false" outside client demonstrations.
     "DEMO_RESET_ON_START": "false",
+    // The masterclass video: reply to the uploaded video with /videoid, paste its file id here. Visible only to paid customers
+    // with active access unless public distribution is approved ("true").
+    "MASTERCLASS_VIDEO_FILE_ID": "",
+    "MASTERCLASS_VIDEO_PUBLIC": "false",
     "SUPPORT_TICKETS_ENABLED": "false",
     "PAYMENT_INSTRUCTIONS": "",
     "PAYMENT_INSTRUCTIONS_AM": "",
