@@ -157,7 +157,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Influencer reports</a>
 <a href="#support" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Customer Support</a>
 </nav>
-<div class="side-foot"><span class="meta">Analytics are read-only. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>SYNTHETIC DATA</span>
+<div class="side-foot"><span class="meta">Analytics are read-only. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>Includes test data</span>
 <form method="post" action="/dashboard/logout"><button class="btn" type="submit">Sign out</button></form></div>
 </aside>
 <div>
@@ -264,7 +264,7 @@ const scope = (a) => a.range.startDate + ' to ' + a.range.endDateInclusive + ' (
 function renderOverview(a) {
   const x = a.activity, c = a.current, s = $('overview'); s.replaceChildren();
   s.append(el('p', { class: 'lede' }, a.campaign.name + ' · ' + scope(a) + '. Counts are events in the period unless marked "now".'));
-  if (c.syntheticVerifiedPayments > 0) s.append(el('div', { class: 'banner', role: 'note' }, 'Demonstration data: this database contains ' + c.syntheticVerifiedPayments + ' SYNTHETIC test payments. These figures are not real revenue.'));
+  if (c.syntheticVerifiedPayments > 0) s.append(el('div', { class: 'banner', role: 'note' }, 'Test data: ' + c.syntheticVerifiedPayments + ' of the verified payments are test payments. These figures are not real revenue.'));
   s.append(el('div', { class: 'kpis' },
     kpi('Verified enrollment revenue', money(x.verifiedRevenueMinor), x.verifiedPayments + ' verified payments', 'hero'),
     kpi('Pending payments (now)', c.pendingClaims, etb(c.pendingValueMinor) + ' awaiting verification, not revenue'),
@@ -352,7 +352,7 @@ function renderOperations(o) {
     kpi('Last simulated delivery', when(e.lastSimulatedDelivery), null, 'text'), kpi('Last real delivery', when(e.lastRealDelivery), null, 'text'), kpi('Reports needing attention', e.needsAttention), kpi('Queued reports', e.queued)));
   s.append(sec('Safety flags'), el('div', { class: 'panel status' },
     row('Payment flow', 'Customers can register and submit payment claims', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
-    row('Synthetic payment events', 'Test SMS from synthetic senders', pill(o.flags.syntheticEventsAllowed ? 'Allowed (test)' : 'Refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok')),
+    row('Test payment events', 'Messages from test senders', pill(o.flags.syntheticEventsAllowed ? 'Allowed (test)' : 'Refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok')),
     row('Automatic matching', 'CBE ' + (o.flags.autoMatch.cbe ? 'on' : 'off') + ' · Telebirr ' + (o.flags.autoMatch.telebirr ? 'on' : 'off'), pill(o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'On' : 'Off', o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'warn' : 'ok')),
     row('Telegram mode', 'How the bot talks to Telegram', pill(o.flags.telegramMode, 'neutral'))));
   if (o.missingConfig.length) s.append(el('div', { class: 'banner', role: 'note', style: 'margin-top:1rem' }, 'Missing configuration: ' + o.missingConfig.join(', ')));
@@ -503,7 +503,7 @@ async function load() {
     labels = a.labels;
     if ($('source').options.length === 1) for (const [k, v] of Object.entries(labels)) $('source').append(el('option', { value: k }, v));
     renderOverview(a); renderMarketing(a); renderFunnel(a); renderFinancial(a); renderOperations(o); renderReports(r);
-    $('env').hidden = !(a.current.syntheticVerifiedPayments > 0 || o.flags.syntheticEventsAllowed);
+    $('env').hidden = !(a.current.syntheticVerifiedPayments > 0); // only when recorded payments really are test payments; the setting itself is shown under Operations
     $('loading').textContent = 'Updated ' + when(a.generatedAt);
   } catch (e) {
     $('loading').textContent = '';

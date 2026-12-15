@@ -1,9 +1,10 @@
 // Read-only bot identity check: getMe + getWebhookInfo. Prints no token and no webhook URL.
 // Usage: node scripts/telegram-check.mjs            (network: getMe + getWebhookInfo)
 //        node scripts/telegram-check.mjs --config   (offline: validates mock + live-test config, sends nothing)
+//        node scripts/telegram-check.mjs --group -100123456789   (read-only: group type, the bot's own rights, webhook subscription; changes nothing)
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { botApi, botToken, DEV_VARS, loadVars, redact } from './telegram-lib.mjs';
+import { botApi, botToken, DEV_VARS, groupFindings, loadVars, redact } from './telegram-lib.mjs';
 
 if (process.argv.includes('--config')) {
   // Prints only check names and counts: never a token, secret or id.
@@ -47,6 +48,19 @@ try {
   console.log(`Webhook set: ${wh.url ? 'YES (URL hidden)' : 'no'}`);
   console.log(`Pending updates: ${wh.pending_update_count}`);
   if (wh.last_error_date) console.log(`Webhook last error at: ${new Date(wh.last_error_date * 1000).toISOString()}`);
+  const gi = process.argv.indexOf('--group');
+  if (gi > 0) {
+    const groupId = process.argv[gi + 1] ?? '';
+    console.log(`\nGroup check (${groupId.replace(/\d(?=\d{4})/g, '*')}):`);
+    let chat, member;
+    try {
+      chat = await botApi(token, 'getChat', { chat_id: groupId });
+      member = await botApi(token, 'getChatMember', { chat_id: groupId, user_id: me.id });
+    } catch (e) {
+      console.log(`  FAIL  Telegram would not show the group to the bot (${redact(e.message, [token])}): is the bot a member, and is the id right?`);
+    }
+    for (const [ok, text] of groupFindings(groupId, chat, member, wh)) console.log(`  ${ok ? 'OK  ' : 'FAIL'}  ${text}`);
+  }
   if (process.argv.includes('--recent') && !wh.url) {
     // Setup aid: who has messaged the bot / which groups it was added to. No offset is sent, so nothing is
     // confirmed or consumed; message text is never printed. Fails with 409 while the bridge runs.

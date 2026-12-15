@@ -81,14 +81,12 @@ describe('sign-in states', () => {
     expect(await limited.text()).toContain('Too many attempts');
   });
 
-  it('marks non-production pages as synthetic and production pages not', async () => {
-    expect(await (await app.request('/dashboard', {}, env)).text()).toContain('Preview environment');
-    const off = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }).env;
-    expect(await (await app.request('/dashboard', {}, off)).text()).toContain('Preview environment · Payment collection disabled');
-    const prod = makeEnv({ ENVIRONMENT: 'production' }).env;
-    const html = await (await app.request('/dashboard', {}, prod)).text();
-    expect(html).toContain('Sign in required');
-    expect(html).not.toContain('SYNTHETIC');
+  it('the sign-in page is clean in every environment: no preview, test or payment-status chip', async () => {
+    for (const e of [env, makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }).env, makeEnv({ ENVIRONMENT: 'production' }).env]) {
+      const html = await (await app.request('/dashboard', {}, e)).text();
+      expect(html).toContain('Sign in required');
+      expect(html).not.toMatch(/Preview environment|Payment collection|SYNTHETIC|class="chip"/i);
+    }
   });
 
   it('WO-104: one dashboard, two themes: Classic is the default, Midnight is a saved choice; the theme script is public and tiny', async () => {

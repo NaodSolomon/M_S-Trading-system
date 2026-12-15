@@ -201,6 +201,10 @@ export function missingConfig(env: Env): string[] {
   if (env.ALLOW_SYNTHETIC_EVENTS === 'true' && !cfg.allowSynthetic) out.push(`ALLOW_SYNTHETIC_EVENTS is ignored outside local/test`);
   // SEC-10: the webhook secret is the only thing between the internet and the bot's update route.
   if (env.TELEGRAM_MODE === 'live' && (env.TELEGRAM_WEBHOOK_SECRET ?? '').length < 32) out.push('TELEGRAM_WEBHOOK_SECRET (32+ random characters)');
+  // Commercial operation: leftovers from staging are named, never silently honoured (they are ignored in production).
+  if (cfg.production && env.EMAIL_TEST_RECIPIENT) out.push('EMAIL_TEST_RECIPIENT must be removed (the test-recipient override is ignored in production)');
+  if (cfg.production && env.DEMO_RESET_ON_START === 'true') out.push('DEMO_RESET_ON_START must be false (ignored in production)');
+  if (cfg.production && env.ALLOW_SYNTHETIC_EVENTS === 'true') out.push('ALLOW_SYNTHETIC_EVENTS must be false (ignored in production)');
   if (cfg.production && env.PRESENTATION_MODE !== undefined) out.push('PRESENTATION_MODE is ignored in production');
   else if (env.PRESENTATION_MODE !== undefined && !['qa', 'demo'].includes(env.PRESENTATION_MODE)) out.push(`PRESENTATION_MODE=${env.PRESENTATION_MODE} is not supported (qa or demo): internal QA wording is used`);
   if (env.EMAIL_MODE && !['mock', 'disabled', 'resend'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock or resend)`);

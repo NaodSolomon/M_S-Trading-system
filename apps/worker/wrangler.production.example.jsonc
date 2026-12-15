@@ -38,6 +38,12 @@
     // Owner/client-supplied (Decision register). Leave empty until supplied: the bot shows neutral wording.
     "PUBLIC_BASE_URL": "https://REPLACE_WORKER_NAME.REPLACE_ACCOUNT.workers.dev",
     "MASTERCLASS_CHAT_ID": "",
+    // Commercial runtime: staging-only behavior stays off. Do not add EMAIL_TEST_RECIPIENT here (it is a staging-only override).
+    "DEMO_RESET_ON_START": "false",
+    "ALLOW_SYNTHETIC_EVENTS": "false",
+    "MASTERCLASS_VIDEO_FILE_ID": "",
+    "MASTERCLASS_VIDEO_PUBLIC": "false",
+    "MERCHANT_SMS_SENDERS": "",
     "INFLUENCER_1_NAME": "Kmoney",
     "INFLUENCER_2_NAME": "Bertemios",
     "SUPPORT_CONTACT": "@M_STrading_MASTERCLASS, @M_STrading2",

@@ -4,7 +4,7 @@
 // Authorization is re-checked on every request, so removing an ID from configuration revokes access at once.
 import type { Context, Hono, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { audit, can, clientOf, clock, config, nowIso, overLimit, rateEventStmt, roleOf, sha256Hex, type DashboardPerm, type Env } from '../core.ts';
+import { audit, can, clientOf, clock, nowIso, overLimit, rateEventStmt, roleOf, sha256Hex, type DashboardPerm, type Env } from '../core.ts';
 import { unknownCommand, type BotReply } from '../telegram/customer.ts';
 
 const LOGIN_TTL_MS = 10 * 60_000;
@@ -52,16 +52,14 @@ const NEW_LINK = 'Send <b>/dashboard</b> to the M_S Trading bot from your author
 export const AUTH_PAGE_CSS = `*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.25rem;background:#0b1220;background-image:radial-gradient(60rem 40rem at 50% -10%,#1b2a4a 0,#0b1220 60%);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:#0f172a}
 main{width:100%;max-width:25rem;background:#fff;border-radius:16px;padding:2rem 1.75rem 1.5rem;box-shadow:0 24px 60px rgba(0,0,0,.35)}
 .logo{display:block;width:72px;height:72px;margin:0 auto .75rem}.brand{text-align:center;font-weight:700;letter-spacing:.02em;margin:0}.sub{text-align:center;color:#475569;font-size:.875rem;margin:.1rem 0 1.25rem}
-.chip{display:block;width:max-content;max-width:100%;margin:0 auto 1.25rem;padding:.2rem .6rem;border-radius:999px;background:#fef3c7;color:#78350f;font-size:.75rem;font-weight:600;letter-spacing:.03em}
 .state{border-left:4px solid #1d4ed8;background:#f1f5f9;border-radius:8px;padding:.8rem 1rem;margin-bottom:1.25rem}.state.warn{border-color:#b45309;background:#fffbeb}.state.error{border-color:#b91c1c;background:#fef2f2}
 h1{font-size:1.15rem;margin:0 0 .25rem}p{margin:0}.state p{color:#334155;font-size:.9375rem}
 button{width:100%;font:inherit;font-weight:600;padding:.8rem 1rem;border-radius:10px;border:0;background:#0f2a4a;color:#fff;cursor:pointer;min-height:48px}button:hover{background:#163a63}button:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}button[disabled]{background:#64748b;cursor:progress}
 .foot{margin-top:1.25rem;color:#64748b;font-size:.8125rem;text-align:center}code{font:.8125rem ui-monospace,Consolas,monospace;background:#e2e8f0;border-radius:4px;padding:.05rem .3rem}`;
 const page = (env: Env, st: AuthState) => {
-  const synthetic = !config(env).production;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(st.title)} · M_S Trading analytics</title><link rel="icon" href="/favicon.png"><style>${AUTH_PAGE_CSS}</style></head>
 <body><main><img class="logo" src="/brand/logo.png" alt="M_S Trading logo"><p class="brand">M_S Trading</p><p class="sub">Masterclass analytics · private</p>
-${synthetic ? `<span class="chip">Preview environment${config(env).paymentFlow ? '' : ' · Payment collection disabled'}</span>` : ''}<section class="state ${st.tone}" role="${st.tone === 'info' ? 'status' : 'alert'}"><h1>${esc(st.title)}</h1><p>${st.text}</p></section>${st.action ?? ''}
+<section class="state ${st.tone}" role="${st.tone === 'info' ? 'status' : 'alert'}"><h1>${esc(st.title)}</h1><p>${st.text}</p></section>${st.action ?? ''}
 <p class="foot">Sign-in links work once and expire after 10 minutes. Do not forward them.</p></main></body></html>`;
 };
 const STATES = {

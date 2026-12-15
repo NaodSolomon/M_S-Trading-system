@@ -38,6 +38,7 @@ export function configurationRequired(env: Env): string[] {
     [/^INFLUENCER_1_EMAIL/, 'Influencer email reporting'],
     [/^DASHBOARD_VIEWER_IDS/, null], // optional: an authorized administrator already reaches the dashboard
     [/^ENVIRONMENT/, 'Environment setting'],
+    [/^(EMAIL_TEST_RECIPIENT|DEMO_RESET_ON_START|ALLOW_SYNTHETIC_EVENTS) must/, 'Remove staging-only settings'],
     [/^TELEGRAM_WEBHOOK_SECRET/, 'Webhook security'],
     [/^email:|^EMAIL_MODE/, 'Email delivery settings'],
   ];

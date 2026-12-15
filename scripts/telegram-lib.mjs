@@ -47,3 +47,21 @@ export async function botApi(token, method, params = {}, { base = 'https://api.t
   }
   return json.result;
 }
+
+/**
+ * Read-only findings for the private masterclass group: [ok, text] pairs from getChat, getChatMember (the bot itself) and
+ * getWebhookInfo results. Pure (no network); prints nothing secret.
+ */
+export function groupFindings(groupId, chat, member, webhook) {
+  const out = [];
+  const add = (ok, text) => out.push([ok, text]);
+  add(/^-100\d{5,}$/.test(String(groupId)), 'group id has the supergroup form (-100…)');
+  add(chat?.type === 'supergroup', `chat type is supergroup (found: ${chat?.type ?? 'unknown'})`);
+  add(!chat?.username, 'group is private (no public @username)');
+  add(member?.status === 'administrator', `bot is an administrator (found: ${member?.status ?? 'unknown'})`);
+  add(member?.can_invite_users === true, 'bot may invite users via link (needed to create the one-person links and approve join requests)');
+  const updates = webhook?.allowed_updates ?? [];
+  add(!!webhook?.url, 'webhook is set');
+  add(updates.length === 0 || updates.includes('chat_join_request'), updates.length ? 'webhook subscribes to chat_join_request' : 'webhook has no update filter (all update types, including chat_join_request, are delivered)');
+  return out;
+}
