@@ -190,6 +190,14 @@ Shut-down drill: `/automatch off`, submit a claim (refused with the existing mes
   this repository and was not visible to this batch; align the processor's total budget to about 50 s there.
 * **B-2 No genuine CBE or Telebirr evidence** has been used: parsing, the receipt layout, the fee fields and the
   Telebirr association have only been tested with fictional fixtures.
+* **B-6 Telebirr has one source of evidence: the SMS.** CBE is cross-checked against its official receipt page; a
+  Telebirr SMS is not. Under automatic recognition, a forged SMS made to look like it came from `127` and delivered to
+  the merchant phone would be recorded as a credit and could be redeemed with no human check. Sender-id spoofing of a
+  short code is harder than of a name but is not excluded, and nothing in the app can tell a forged SMS from a real one.
+  Recommended owner routine while this stands: compare the day's Telebirr credits with the Telebirr merchant statement
+  each morning (`/stats`, or `SELECT … FROM incoming_credits WHERE provider = 'telebirr'`), and `/refund` and
+  `/revoke_access` anything the statement does not show. An independent confirmation for Telebirr (a statement or API
+  feed) is the real fix and needs an external service decision. Not introduced here.
 * **B-3 Telegram payment-platform compliance** and external-OCR privacy authorization remain separate release gates.
 * **B-4 Redemption risk** (section 1) is accepted in writing by the founder's decision, not removed.
 * **B-5 The `claim_rejected` wording is used for timeouts**; a distinct approved text is a founder decision (D-109).
