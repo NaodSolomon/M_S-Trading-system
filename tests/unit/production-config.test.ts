@@ -1,4 +1,5 @@
 // WO-092: the production Worker template must start with every release gate closed.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { config, liveEmailProblems, missingConfig, type Env } from '../../apps/worker/src/core.ts';
@@ -57,7 +58,9 @@ describe('cloud staging template (007D WO-007D-04)', () => {
 });
 
 describe('official merchant details (007C WO-214)', () => {
-  const REAL = ['1000547542065', '966318269'];
+  // SHA-256 of the two genuine merchant numbers: the check works without the numbers themselves being in tracked source.
+  const REAL_SHA256 = ['56c8910e27c56d1da709610356031b9f5b28692a57553c6cd2a8bc00e89dac60', '87cedffad1a86b891e0958376b35aae711ea71ec197dcd6779a97dc54c66af52'];
+  const leaks = (t: string) => (t.match(/\d{9,13}/g) ?? []).filter((n) => REAL_SHA256.includes(createHash('sha256').update(n).digest('hex')));
   it('no tracked template carries a genuine merchant detail or a QA payment placeholder; support points at the two official accounts', () => {
     expect(tpl.vars.PAYMENT_INSTRUCTIONS).toBe('');
     expect(tpl.vars.PAYMENT_INSTRUCTIONS_AM).toBe('');
@@ -65,13 +68,13 @@ describe('official merchant details (007C WO-214)', () => {
     expect(tpl.vars.SUPPORT_CONTACT).toBe('@M_STrading_MASTERCLASS, @M_STrading2');
     const st = readFileSync('apps/worker/wrangler.staging.example.jsonc', 'utf8');
     expect(st).not.toMatch(/QA testing only|Do not transfer money/i);
-    for (const n of REAL) expect(text, 'production template').not.toContain(n);
-    for (const n of REAL) expect(st, 'staging template').not.toContain(n);
+    expect(leaks(text), 'production template').toEqual([]);
+    expect(leaks(st), 'staging template').toEqual([]);
   });
   it('no local, QA, demo or test configuration can show a real account to a tester', async () => {
     const { readdirSync } = await import('node:fs');
     const files = ['apps/worker/wrangler.jsonc', 'apps/worker/wrangler.production.example.jsonc', 'docs/decisions/REGISTER.md', 'docs/reports/MC-INTEGRATION-007C.md', 'apps/worker/wrangler.staging.example.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
-    for (const f of files) for (const n of REAL) expect(readFileSync(f, 'utf8'), f).not.toContain(n);
+    for (const f of files) expect(leaks(readFileSync(f, 'utf8')), f).toEqual([]);
   });
 });
 

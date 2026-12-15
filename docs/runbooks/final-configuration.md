@@ -43,3 +43,24 @@ While `PAYMENT_FLOW_ENABLED=false` the bot never shows these details, even if th
 - **Staging guard (new):** outside `ENVIRONMENT=production`, real delivery happens only when `INFLUENCER_1_EMAIL` equals `EMAIL_TEST_RECIPIENT` (the founder's own address). Staging's synthetic reports therefore cannot reach Kmoney. In production set the real address and leave `EMAIL_TEST_RECIPIENT` unset.
 - Test without sending: leave `EMAIL_MODE=mock` (the default) and use `/report` as an administrator (preview of the current window and recipient state), or the dashboard's report preview. Nothing leaves the Worker.
 - Authorized live acceptance: in staging set `INFLUENCER_1_EMAIL` and `EMAIL_TEST_RECIPIENT` to the founder's own mailbox, enable live Resend, confirm one report arrives, then switch both back. Only after production deployment set the genuine address.
+
+## Deployment (owner-operated; nothing here has been run)
+
+From `apps/worker`, with the untracked `wrangler.staging.jsonc` filled in (account and D1 ids, `RECEIVING_ACCOUNTS`, `PAYMENT_INSTRUCTIONS`, `PAYMENT_INSTRUCTIONS_AM` from the founder's private hand-off; keep `PAYMENT_FLOW_ENABLED=false` until payments are accepted for release):
+
+```powershell
+npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir ../../dist/worker-staging   # build check
+npx wrangler deploy --config wrangler.staging.jsonc                                                  # existing secrets are kept
+```
+
+No migration is needed (0007 and 0008 are already applied in staging; do not reseed). The webhook stays registered. Then: `/start` from a non-admin account (no banner, public), `/help` and the support buttons (two links), Payment Information (must say payment is not open), admin `/affiliate_links`.
+
+Changing the private values later: `npx wrangler versions secret put <NAME> --config wrangler.staging.jsonc`, then `npx wrangler versions deploy --config wrangler.staging.jsonc`.
+
+## Remaining commercial release blockers
+
+1. A real Kmoney affiliate code is not yet in the staging database (only a synthetic code was verified); create it with the queries above and share the printed link.
+2. Payment collection stays off (`PAYMENT_FLOW_ENABLED=false`) until genuine receipts and merchant SMS formats are accepted: `cbe:2065,telebirr:8269` are provisional (AND-17), OCR engine choice needs genuine receipts (D-71).
+3. Live email needs a Resend account and a verified sender domain, then the acceptance run above.
+4. Wording marked P-FC-01..03 awaits founder approval.
+5. Git history still holds the merchant numbers in earlier commits (they are removed from every current tracked file). Publishing the repository would expose them; history is not rewritten here.
