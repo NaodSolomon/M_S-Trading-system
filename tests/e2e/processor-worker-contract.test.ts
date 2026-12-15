@@ -59,7 +59,7 @@ describe('serialized result contract', () => {
     // MC-RELEASE-FASTTRACK-001: pinned to the processor-facing Worker surface only; the release branch carries later
     // Telegram/config Worker commits (D-81, MC-FINAL-CONFIG-001) that do not touch the receipt job/result routes.
     const diff = execFileSync('git', ['diff', '--stat', '9471aa1', 'HEAD', '--', 'apps/worker/src/receipts'], { encoding: 'utf8' });
-    expect(diff.trim().split('\n').at(-1)).toMatch(/^1 file changed, 2 insertions\(\+\)$/); // only the two additive lines above; nothing removed or reworded
+    expect(diff.trim().split('\n').at(-1)!.trim()).toMatch(/^1 file changed, 2 insertions\(\+\)$/); // only the two additive lines above; nothing removed or reworded
     // 007F: source equality is not compiled identity: packages/domain (bundled into the Worker) changed in 007D. The
     // compiled bundles were compared separately (docs/evidence/mc-integration-007f/worker-bundle-identity.md); this
     // pins the only shared file that changed, so any further change to it fails here and needs a new bundle check.
