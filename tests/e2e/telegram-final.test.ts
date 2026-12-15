@@ -53,7 +53,7 @@ describe('About (TG-WO-001..004)', () => {
     await command(env, U, '/about');
     const text = lastReply(U);
     expect(text).toMatch(/^<b>✨ 2027 The Elite Circle Masterclass<\/b>/); // the founder's English copy
-    expect(labels()).toEqual(['Register Now', 'Main Menu']);
+    expect(labels()).toEqual(['Register Now', 'Main Menu', 'Contact Support']);
     await command(env, U, '/masterclass');
     expect(lastReply(U)).toBe(text);
     await command(env, U, '/help');
@@ -64,7 +64,7 @@ describe('About (TG-WO-001..004)', () => {
   it('follows the saved application language for the buttons; an enrolled customer gets My Enrollment instead of Register', async () => {
     await registered('am');
     await command(env, U, '/about');
-    expect(labels()).toEqual(['የእኔ ምዝገባ', 'ዋና ማውጫ']);
+    expect(labels()).toEqual(['የእኔ ምዝገባ', 'ዋና ማውጫ', 'ድጋፍ ያግኙ']);
     await tap(env, U, 'የእኔ ምዝገባ');
     expect(lastReply(U)).toContain('ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።');
   });
@@ -74,7 +74,7 @@ describe('About (TG-WO-001..004)', () => {
     expect(lastButtons(U)).toEqual([['አማርኛ', 'l:am:a'], ['English', 'l:en:a']]);
     await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toMatch(/^<b>✨2027 The Elite Circle Masterclass<\/b>/);
-    expect(labels()).toEqual(['አሁን ይመዝገቡ', 'ዋና ማውጫ']);
+    expect(labels()).toEqual(['አሁን ይመዝገቡ', 'ዋና ማውጫ', 'ድጋፍ ያግኙ']);
     expect(q('SELECT language FROM participants')).toEqual({ language: 'am' });
   });
 });
@@ -249,7 +249,7 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
     await command(env, U, '/help');
     expect(labels()).toEqual(['Check Status', 'Community Access', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await tap(env, U, 'About the Masterclass');
-    expect(labels()).toEqual(['My Enrollment', 'Main Menu']);
+    expect(labels()).toEqual(['My Enrollment', 'Main Menu', 'Contact Support']);
     db.raw.prepare(`UPDATE entitlements SET status = 'revoked'`).run();
     await command(env, U, '/help');
     expect(labels()).toEqual(noAccess);

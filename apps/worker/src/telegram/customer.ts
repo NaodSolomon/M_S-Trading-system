@@ -4,7 +4,7 @@
 // both prices). Receipts are read by the separate processor only to find the transaction reference; nothing read is
 // shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
-import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
+import { clock, config, getCampaign, getSetting, nowIso, outboxStmt, randomId, setSetting, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { CAMPAIGN_TITLE, referencePrice } from '@mc/domain';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
@@ -216,18 +216,43 @@ async function videoVisible(env: Env, e: { status: string; id: string } | null):
   return e?.status === 'paid' && !!(await env.DB.prepare(`SELECT 1 FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(e.id).first());
 }
 
-async function video(ctx: Ctx): Promise<BotReply> {
+/**
+ * Sends the configured video (a Telegram file id: nothing is uploaded, downloaded or re-encoded) when this customer may see it.
+ * 'hidden' = not configured or not permitted (the public-distribution setting is respected); 'failed' = Telegram refused it.
+ * It never throws and changes no registration, attribution, price or access state.
+ */
+async function deliverVideo(ctx: Ctx): Promise<'sent' | 'hidden' | 'failed'> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   const id = ctx.env.MASTERCLASS_VIDEO_FILE_ID?.trim();
-  if (id && (await videoVisible(ctx.env, e))) {
+  if (!id || !(await videoVisible(ctx.env, e))) return 'hidden';
+  try {
+    await telegram(ctx.env)('sendVideo', { chat_id: ctx.who.id, video: id, supports_streaming: true, protect_content: ctx.env.MASTERCLASS_VIDEO_PUBLIC !== 'true', caption: CAMPAIGN_TITLE });
+    return 'sent';
+  } catch {
+    return 'failed'; // an invalid or revoked file id must never break the conversation
+  }
+}
+
+/** The introduction video before the next step. A failure sends one short note and the flow continues; a hidden video says nothing. */
+async function introVideo(ctx: Ctx, guard = false): Promise<void> {
+  const key = `intro_video:${ctx.who.id}`;
+  // A double tap or a retried callback inside 20 s is the same request: one video. Later requests are intentional.
+  if (guard) {
+    const last = Number((await getSetting(ctx.env.DB, key)) ?? 0);
+    if (clock.now() - last < 20_000) return;
+    await setSetting(ctx.env.DB, key, String(clock.now()));
+  }
+  if ((await deliverVideo(ctx)) === 'failed') {
     try {
-      await telegram(ctx.env)('sendVideo', { chat_id: ctx.who.id, video: id, supports_streaming: true, protect_content: ctx.env.MASTERCLASS_VIDEO_PUBLIC !== 'true', caption: CAMPAIGN_TITLE });
-      return ''; // the video is the answer
+      await telegram(ctx.env)('sendMessage', { chat_id: ctx.who.id, text: msg(ctx, 'video_unavailable'), parse_mode: 'HTML' });
     } catch {
-      // an invalid or revoked file id must never break the conversation
+      // best effort
     }
   }
-  return view(ctx, msg(ctx, 'video_unavailable'), await menuRows(ctx));
+}
+
+async function video(ctx: Ctx): Promise<BotReply> {
+  return (await deliverVideo(ctx)) === 'sent' ? '' : view(ctx, msg(ctx, 'video_unavailable'), await menuRows(ctx)); // the video is the answer
 }
 
 /**
@@ -249,7 +274,8 @@ async function about(ctx: Ctx, p?: ParticipantRow | null): Promise<BotReply> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   // Register Now only while it can lead somewhere; an enrolled customer goes to their enrollment instead.
   const next = !e ? nav(ctx.lang, 'register', 'register') : nav(ctx.lang, 'my_enrollment', 'status');
-  return { text: aboutText(ctx.lang), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[next, nav(ctx.lang, 'menu', 'menu')]] } };
+  await introVideo(ctx); // /about, /masterclass and the button: the video first, then the complete description
+  return { text: aboutText(ctx.lang), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[next, nav(ctx.lang, 'menu', 'menu')], supportRow(ctx)] } };
 }
 
 async function support(ctx: Ctx): Promise<BotReply> {
@@ -297,6 +323,7 @@ async function register(ctx: Ctx): Promise<BotReply> {
   const p = await ensureParticipant(db, ctx.who.id);
   await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), ctx.who.name, p.id).run();
   if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
+  if (registrationOpen(camp)) await introVideo(ctx, true); // Register Now: the introduction video first, then the flow continues (no registration, no price yet)
   if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
   return discountView(ctx, camp, p);
 }
