@@ -27,6 +27,8 @@
   "vars": {
     "ENVIRONMENT": "test",
     "TELEGRAM_MODE": "live",
+    // qa: TEST BOT notice at /start; demo: restricted-demonstration disclosure instead. Wording only (MC-TELEGRAM-FINAL-001).
+    "PRESENTATION_MODE": "qa",
     "TELEGRAM_BOT_USERNAME": "mstrading1bot",
     "PAYMENT_FLOW_ENABLED": "false",
     "AUTO_MATCH_CBE_ENABLED": "false",
