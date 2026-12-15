@@ -176,7 +176,7 @@ describe('/health', () => {
     await command(env, ADMIN, '/health');
     const text = lastReply(ADMIN);
     expect(text).toContain('Configuration: Incomplete');
-    expect(text).toContain('Configuration required:\n- Masterclass private group\n- Customer support contact\n- Payment instructions\n');
+    expect(text).toContain('Configuration required:\n- Masterclass private channel\n- Customer support contact\n- Payment instructions\n');
     expect(text).toContain('- Influencer email reporting');
     expect(text).not.toMatch(/DASHBOARD_VIEWER_IDS|Dashboard access|MASTERCLASS_CHAT_ID|PAYMENT_INSTRUCTIONS|PRESENTATION|policy gate|SYNTHETIC|synthetic|D01/);
     expect((text.match(/Payment instructions/g) ?? []).length).toBe(1);

@@ -310,7 +310,7 @@ export async function recordRefund(env: Env, actor: string, enrollmentId: string
     auditStmt(db, actor, 'refund_recorded', enrollmentId, { reason }),
   ]);
   if (r[0]!.meta.changes !== 1) return 'Enrollment not found or not paid; nothing changed.';
-  return `Refund recorded for ${enrollmentId}; entitlement revoked, open invite links revoked. Removing an already-joined member is a manual chat-owner action (policy Q40).`;
+  return `Refund recorded for ${enrollmentId}; entitlement revoked, open invite links revoked. Removing an already-joined subscriber is a manual action by a channel administrator in Telegram; the bot does not remove members (policy Q40).`;
 }
 
 /** SMS-first path: a new credit may complete claims that were waiting for it. */

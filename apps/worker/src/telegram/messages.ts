@@ -94,8 +94,8 @@ export const MESSAGES = {
   payment_info: {
     ids: 'EN-14',
     approved: true,
-    en: '💸 {payment_information}\n\n⚠️ Never share your PIN, password or one-time verification code.',
-    am: '💸 {payment_information}\n\n⚠️ የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ።',
+    en: '💸 {payment_information}\n\n💵 Amount to pay: <b>{fee} Birr</b>\n\n⚠️ Never share your PIN, password or one-time verification code.',
+    am: '💸 {payment_information}\n\n💵 የሚከፍሉት መጠን፦ <b>{fee} ብር</b>\n\n⚠️ የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ።',
   },
   payment_info_fallback: { ids: 'EN-15', approved: true, en: '⌛ Payment details will be provided by M_S Trading.', am: '⌛ የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ።' },
   choose_provider: { ids: 'EN-16', approved: true, en: '💵 Which M_S Trading account did you send your payment to?', am: '💵 ክፍያዎን የላኩት ወደ የትኛው የ M_S Trading ሂሳብ ነው?' },
@@ -152,7 +152,7 @@ export const MESSAGES = {
     am: '⚠️ ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
   },
 
-  // ---- 06 Community invitation (sent only with the actual link; no "preparing" or "on its way" messages) ----
+  // ---- 06 Private channel invitation (sent only with the actual link; no "preparing" or "on its way" messages) ----
   access_granted: {
     ids: 'EN-31',
     approved: true,
@@ -181,8 +181,8 @@ export const MESSAGES = {
   admitted: {
     ids: 'EN-36',
     approved: true,
-    en: '🎉 Welcome back! Your enrollment is confirmed, and you have joined the masterclass community.',
-    am: '🎉 እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን ማህበረሰብም ተቀላቅለዋል።',
+    en: '🎉 Welcome back! Your enrollment is confirmed, and you have joined the private masterclass channel.',
+    am: '🎉 እንኳን በደህና ተመለሱ! ምዝገባዎ ተረጋግጧል፣ የማስተርክላሱን የግል ቻናልም ተቀላቅለዋል።',
   },
   access_inactive: { ids: 'EN-37', approved: true, en: '⚠️ Your masterclass access is not active. Please contact support.', am: '⚠️ የማስተርክላስ መዳረሻዎ (Access) አሁን ንቁ አይደለም። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።' },
 
@@ -319,7 +319,7 @@ export const BUTTONS = {
   menu: { ids: 'EN-43', approved: true, en: 'Main Menu', am: 'ዋና ማውጫ' },
   continue: { ids: 'EN-45', approved: true, en: 'Continue', am: 'ቀጥል' },
   try_again: { ids: 'EN-23', approved: true, en: 'Try Again', am: 'እንደገና ይሞክሩ' },
-  community: { ids: 'EN-38', approved: true, en: 'Community Access', am: 'የማህበረሰብ መዳረሻ' },
+  community: { ids: 'EN-38', approved: false, en: 'Channel Access', am: 'የቻናል መዳረሻ' },
   language: { ids: 'EN-38', approved: true, en: 'Change Language', am: 'ቋንቋ ይቀይሩ' },
   support_reply: { ids: 'P-SUP-04', approved: false, en: 'Reply', am: 'ምላሽ ይስጡ' },
 } as const satisfies Record<string, Entry>;

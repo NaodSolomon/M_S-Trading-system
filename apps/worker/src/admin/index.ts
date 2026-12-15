@@ -30,7 +30,7 @@ export function addisLong(iso: string): string {
 export function configurationRequired(env: Env): string[] {
   const labels: [RegExp, string | null][] = [
     [/^ADMIN_TELEGRAM_IDS/, 'Administrator access'],
-    [/^MASTERCLASS_CHAT_ID/, 'Masterclass private group'],
+    [/^MASTERCLASS_CHAT_ID/, 'Masterclass private channel'],
     [/^SUPPORT_CONTACT/, 'Customer support contact'],
     [/^PUBLIC_BASE_URL/, 'Dashboard address'],
     [/^PAYMENT_INSTRUCTIONS/, 'Payment instructions'],
@@ -194,7 +194,7 @@ export const commands: Record<string, Command> = {
       ...links.results.map((l) => outboxStmt(db, 'revoke_link', `revoke:${l.id}`, { inviteLink: l.invite_link })),
       auditStmt(db, actor, 'access_revoked', id, { reason }),
     ]);
-    return `Access revoked for ${id}: pending join requests will be declined and open invite links revoked. Payment records are unchanged. Removing an already-joined member is a manual chat-owner action (policy Q40).`;
+    return `Access revoked for ${id}: pending join requests will be declined and open invite links revoked. Payment records are unchanged. Removing an already-joined subscriber is a manual action by a channel administrator in Telegram; the bot does not remove members (policy Q40).`;
   },
 
   async stats(env) {

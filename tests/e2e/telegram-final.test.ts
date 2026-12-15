@@ -247,7 +247,7 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
     expect(labels()).toEqual(noAccess); // paid but no entitlement row yet
     db.raw.prepare(`INSERT INTO entitlements (id, enrollment_id, participant_id, created_at) SELECT 't1', id, participant_id, created_at FROM enrollments WHERE id = ?`).run(id);
     await command(env, U, '/help');
-    expect(labels()).toEqual(['Check Status', 'Community Access', 'About the Masterclass', 'Contact Support', 'Change Language']);
+    expect(labels()).toEqual(['Check Status', 'Channel Access', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await tap(env, U, 'About the Masterclass');
     expect(labels()).toEqual(['My Enrollment', 'Main Menu', 'Contact Support']);
     db.raw.prepare(`UPDATE entitlements SET status = 'revoked'`).run();

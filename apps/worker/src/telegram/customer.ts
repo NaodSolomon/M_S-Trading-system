@@ -185,7 +185,7 @@ async function menuRows(ctx: Ctx): Promise<Button[][]> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   const L = ctx.lang;
   const step = e?.status === 'pending_payment' ? await getFlow(ctx.env.DB, ctx.who.id) : null;
-  // Community Access only with an active entitlement (paid and not revoked); /access re-checks it server-side anyway.
+  // Channel Access only with an active entitlement (paid and not revoked); /access re-checks it server-side anyway.
   const entitled =
     e?.status === 'paid' && !!(await ctx.env.DB.prepare(`SELECT 1 FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(e.id).first());
   const about = nav(L, 'about', 'about'); // About never touches bot_flows, so it is safe beside an open payment step
@@ -304,13 +304,15 @@ async function supportText(ctx: Ctx, text: string): Promise<BotReply> {
 }
 
 async function paymentInfo(ctx: Ctx): Promise<BotReply> {
-  if (!(await enrollmentOf(ctx.env, ctx.who.id))) return notRegistered(ctx);
+  const e = await enrollmentOf(ctx.env, ctx.who.id);
+  if (!e) return notRegistered(ctx);
+  if (e.status !== 'pending_payment') return status(ctx); // already paid, cancelled or refunded: no payment request
   // Payment collection closed: no account details and no request to transfer, whatever is configured.
   if (!config(ctx.env).paymentFlow) return view(ctx, msg(ctx, 'payment_unavailable'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
   const text = (ctx.lang === 'am' ? ctx.env.PAYMENT_INSTRUCTIONS_AM?.trim() : '') || ctx.env.PAYMENT_INSTRUCTIONS?.trim();
   // EN-15: without approved account details the bot does not solicit payment (no Submit Receipt button here).
   if (!text) return view(ctx, msg(ctx, 'payment_info_fallback'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
-  return view(ctx, msg(ctx, 'payment_info', { payment_information: text }), [[nav(ctx.lang, 'receipt', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  return view(ctx, msg(ctx, 'payment_info', { payment_information: text, fee: birr(e.price_minor) }), [[nav(ctx.lang, 'receipt', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
 }
 
 const notRegistered = (ctx: Ctx) => view(ctx, msg(ctx, 'not_registered'), [[nav(ctx.lang, 'register', 'register')], menuRow(ctx)]);
