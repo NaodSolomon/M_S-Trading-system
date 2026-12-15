@@ -74,7 +74,7 @@ describe('commission calculation (pure)', () => {
 });
 
 describe('commission ledger through the real allocation path', () => {
-  it.each([1, 10, 100, 1000])('%i verified Influencer 1 payments → %i × 500 ETB commission, company 2,500 ETB each', async (n) => {
+  it.each([1, 10, 100, 1000])('%i verified Influencer 1 payments → 500 ETB commission and 2,500 ETB company share each', async (n) => {
     expect(await approveAll(seedOpen('influencer1_link', n))).toBe(n);
     expect(ledger()).toEqual({ n, gross: n * 300000, commission: n * 50000, company: n * 250000 });
   });

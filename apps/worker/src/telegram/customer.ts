@@ -161,13 +161,19 @@ async function menuRows(ctx: Ctx): Promise<Button[][]> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   const L = ctx.lang;
   const step = e?.status === 'pending_payment' ? await getFlow(ctx.env.DB, ctx.who.id) : null;
+  // Community Access only with an active entitlement (paid and not revoked); /access re-checks it server-side anyway.
+  const entitled =
+    e?.status === 'paid' && !!(await ctx.env.DB.prepare(`SELECT 1 FROM entitlements WHERE enrollment_id = ? AND status = 'active'`).bind(e.id).first());
+  const about = nav(L, 'about', 'about'); // About never touches bot_flows, so it is safe beside an open payment step
   const rows: Button[][] = !e
-    ? [[nav(L, 'register', 'register'), nav(L, 'about', 'about')]]
+    ? [[nav(L, 'register', 'register'), about]]
     : step
-      ? [[nav(L, 'continue', 'continue'), nav(L, 'cancel', 'cancel')], [nav(L, 'status', 'status'), nav(L, 'payinfo', 'payinfo')]]
+      ? [[nav(L, 'continue', 'continue'), nav(L, 'cancel', 'cancel')], [nav(L, 'status', 'status'), nav(L, 'payinfo', 'payinfo')], [about]]
       : e.status === 'pending_payment'
-        ? [[nav(L, 'receipt', 'receipt'), nav(L, 'status', 'status')], [nav(L, 'payinfo', 'payinfo')]]
-        : [[nav(L, 'status', 'status'), nav(L, 'community', 'access')]];
+        ? [[nav(L, 'receipt', 'receipt'), nav(L, 'status', 'status')], [nav(L, 'payinfo', 'payinfo'), about]]
+        : entitled
+          ? [[nav(L, 'status', 'status'), nav(L, 'community', 'access')], [about]]
+          : [[nav(L, 'status', 'status'), about]];
   rows.push([nav(L, 'support', 'support'), nav(L, 'language', 'language')]);
   return rows;
 }

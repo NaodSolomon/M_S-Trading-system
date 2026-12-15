@@ -3,7 +3,8 @@
 // stubbed fetch, so nothing reaches the network.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config, missingConfig, type Env } from '../../apps/worker/src/core.ts';
-import { customerCommands, sendReply } from '../../apps/worker/src/telegram/customer.ts';
+import { aboutText, customerCommands, sendReply } from '../../apps/worker/src/telegram/customer.ts';
+import { ABOUT } from '../../apps/worker/src/telegram/about.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { ADMIN, clock, command, enroll, lastButtons, lastReply, makeEnv, mockTelegram, startIn, tap, T0, webhook } from '../helpers/env.ts';
 
@@ -50,7 +51,7 @@ describe('About (TG-WO-001..004)', () => {
     await startIn(env, U, 'en');
     await command(env, U, '/about');
     const text = lastReply(U);
-    expect(text).toMatch(/^<b>✨2027 The Elite Circle Masterclass<\/b>/);
+    expect(text).toMatch(/^<b>✨ 2027 The Elite Circle Masterclass<\/b>/); // the founder's English copy
     expect(labels()).toEqual(['Register Now', 'Main Menu']);
     await command(env, U, '/masterclass');
     expect(lastReply(U)).toBe(text);
@@ -75,6 +76,25 @@ describe('About (TG-WO-001..004)', () => {
     expect(labels()).toEqual(['አሁን ይመዝገቡ', 'ዋና ማውጫ']);
     expect(q('SELECT language FROM participants')).toEqual({ language: 'am' });
   });
+});
+
+describe('About in the saved language, delivered whole (MC-DEMO-FASTTRACK-001 A1)', () => {
+  const sentTo = (u: string) => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u);
+  for (const l of ['en', 'am'] as const) {
+    it(`${l}: /about, /masterclass and the button all deliver the complete ${l} master copy`, async () => {
+      expect(ABOUT.en).not.toBeNull(); // the founder's English copy is supplied
+      await startIn(env, U, l);
+      for (const go of [() => command(env, U, '/about'), () => command(env, U, '/masterclass'), async () => (await command(env, U, '/help'), tap(env, U, BUTTONS.about[l]))]) {
+        const from = sentTo(U).length;
+        await go();
+        const sent = sentTo(U).slice(from);
+        const parts = sent.slice(sent.findIndex((c) => String(c.params.text).startsWith('<b>✨'))); // after the /help menu, if any
+        expect(parts.map((c) => String(c.params.text)).join('').replace(/\s/g, '')).toBe(aboutText(l).replace(/\s/g, '')); // complete, in order
+        expect(parts.at(-1)?.params.reply_markup).toBeDefined(); // buttons under the last part
+        expect(aboutText(l).includes('Key Highlights of the Master Class')).toBe(l === 'en'); // English for English, Amharic for Amharic
+      }
+    });
+  }
 });
 
 describe('long replies are split, never cut (TG-WO-004, TG-WO-015)', () => {
@@ -195,11 +215,16 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
     await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
     await command(env, U, '/help');
-    expect(labels()).toEqual(['Submit Receipt', 'Check Status', 'Payment Information', 'Contact Support', 'Change Language']);
+    expect(labels()).toEqual(['Submit Receipt', 'Check Status', 'Payment Information', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await tap(env, U, 'Submit Receipt');
     await tap(env, U, 'CBE');
     await command(env, U, '/help');
-    expect(labels()).toEqual(['Continue', 'Cancel', 'Check Status', 'Payment Information', 'Contact Support', 'Change Language']);
+    expect(labels()).toEqual(['Continue', 'Cancel', 'Check Status', 'Payment Information', 'About the Masterclass', 'Contact Support', 'Change Language']);
+    const before = flow();
+    await tap(env, U, 'About the Masterclass'); // course information mid-step leaves the payment step exactly as it was
+    expect(lastReply(U)).toBe(aboutText('en'));
+    expect(flow()).toEqual(before);
+    await command(env, U, '/help');
     await tap(env, U, 'Change Language');
     await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toBe(`${t('am', 'language_updated')}\n\n${t('am', 'send_receipt')}`);
@@ -210,12 +235,26 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
     expect(lastReply(U)).toBe(t('am', 'send_receipt'));
   });
 
-  it('a paid customer sees enrollment status and community access', async () => {
+  it('community access only with an active entitlement: verified yes; paid-without-entitlement, revoked and refunded no', async () => {
     const e = await enroll(env, U);
+    const id = String(e.json.enrollmentId);
     db.raw.prepare(`UPDATE participants SET language = 'en' WHERE telegram_user_id = ?`).run(U);
-    db.raw.prepare(`UPDATE enrollments SET status = 'paid' WHERE id = ?`).run(String(e.json.enrollmentId));
+    db.raw.prepare(`UPDATE enrollments SET status = 'paid' WHERE id = ?`).run(id);
+    const noAccess = ['Check Status', 'About the Masterclass', 'Contact Support', 'Change Language'];
     await command(env, U, '/help');
-    expect(labels()).toEqual(['Check Status', 'Community Access', 'Contact Support', 'Change Language']);
+    expect(labels()).toEqual(noAccess); // paid but no entitlement row yet
+    db.raw.prepare(`INSERT INTO entitlements (id, enrollment_id, participant_id, created_at) SELECT 't1', id, participant_id, created_at FROM enrollments WHERE id = ?`).run(id);
+    await command(env, U, '/help');
+    expect(labels()).toEqual(['Check Status', 'Community Access', 'About the Masterclass', 'Contact Support', 'Change Language']);
+    await tap(env, U, 'About the Masterclass');
+    expect(labels()).toEqual(['My Enrollment', 'Main Menu']);
+    db.raw.prepare(`UPDATE entitlements SET status = 'revoked'`).run();
+    await command(env, U, '/help');
+    expect(labels()).toEqual(noAccess);
+    db.raw.prepare(`UPDATE entitlements SET status = 'active'`).run();
+    db.raw.prepare(`UPDATE enrollments SET status = 'refunded' WHERE id = ?`).run(id);
+    await command(env, U, '/help');
+    expect(labels()).toEqual(noAccess);
   });
 });
 

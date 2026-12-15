@@ -5,7 +5,7 @@ The bot shows the About text for `/about`, `/masterclass` and the **About the Ma
 | File | What it is | Status |
 |---|---|---|
 | `about.am.txt` | Original client-provided Amharic master copy | In use. Same bytes as the 007C file `docs/content/masterclass-about.txt` (moved, not edited) |
-| `about.en.txt` | Founder-approved English master copy | **Not supplied yet: blocked.** Until it exists, English customers see the Amharic master copy, as before (decision D-74) |
+| `about.en.txt` | Founder-approved English master copy | Supplied for MC-DEMO-FASTTRACK-001; bundled verbatim, sent to English customers |
 
 ## Rules
 

@@ -2,7 +2,7 @@ M_S TRADING — TELEGRAM CONTENT EXPORT FOR FOUNDER REVIEW (MC-TELEGRAM-FINAL-00
 UTF-8. Generated from the runtime sources; what is below is what the bot sends (HTML tags as Telegram receives them).
 
 about.am.txt sha256 (LF line endings): a34a3e8f62f72f2eb274ee37289399bad6f65b3618d31b94594cd621b7103882
-about.en.txt: NOT SUPPLIED — English customers see the Amharic master copy (decision CD-01 / DD-01)
+about.en.txt: 4f734306884f4c106238c8db54d7fb1d37114612b13d35c85c3d527f78743c20
 
 ==============================================================================
 1. ABOUT — AMHARIC MASTER COPY (verbatim, as bundled)
@@ -145,69 +145,62 @@ Registration ለጥቂት ቀን ብቻ ስለሚቆይ አሁኑኑ መመዝ�
 2b. ABOUT AS SENT TO ENGLISH CUSTOMERS — 1 Telegram message(s)
 ==============================================================================
 
---- message 1 of 1: 2610 of 4096 visible characters ---
-<b>✨2027 The Elite Circle Masterclass</b>
+--- message 1 of 1: 3481 of 4096 visible characters ---
+<b>✨ 2027 The Elite Circle Masterclass</b>
 
-⭐️ HELLO EVERYONE ! እንደምን አላችሁ?
+⭐️ HELLO EVERYONE! How are you doing?
 
-💎ከላይ በመግቢያው እንደተገለጸው፣ ይህ ማስተር ክላስ ለኢትዮጵያ ወጣቶች በማሰብ እና በብዙዎቻችሁ ጥያቄ መሰረት የተዘጋጀ ለእናንተ ትልቅ እድል ይዞ የመጣ የ M_S Trading ትልቅ ስልጠና ነው።
+💎 As stated above in the introduction, this masterclass is a major training program from M_S Trading created with Ethiopian youth in mind and based on many of your requests, bringing a big opportunity for you.
 
-👇የ Master Class ዋና ዋና ነጥቦች
+👇 Key Highlights of the Master Class
 
-• ✔️ቀጥታ ስርጭት (Live Video Call): ስልጠናው በቪዲዮ ጥሪ ቀጥታ ስርጭት የሚተላለፍ ይሆናል።
+- ✔️ Live Video Call: The training will be streamed live via video call.
+- ✔️ Beginner Knowledge: For 3–5 consecutive days, we will cover foundational trading knowledge (Beginner Basic Knowledge).
+- ✔️ M_S Trading's Unique Strategy: We will teach the M_S Trading Smart Money Trap Concept Strategy from "A" to "Z" in detail, presented in a fresh format.
+- ✔️ Mid-way through learning the strategy, we will organize a Demo account challenge awarding 💵 100,000 Birr 💵.
+- ✔️ Private Community: Once we complete the training, you will join a Private Community alongside students we have taught over the past 2 years. You will join a large community where you grow together on Telegram and Discord using the same strategy.
+- Once you finish learning the strategy, we will extensively teach you through a Professional PDF: ➡️ Psychology, ➡️ Risk Management, ➡️ Money Management, ➡️ Prop Firm Account Management, and ➡️ Small Account Growth Management.
+- 📍 Next, once you finish learning this, we will launch a Live Account Challenge professionally on our WEBSITE, where I will award up to 💰 500,000 Birr to the winners.
+- 💰 In addition, as another bonus, if you are very active, we will add another 400,000 Birr on top of the promised 600,000 Birr and grow the giveaway to 1,000,000 Birr (1 Million Birr 💵).
 
-• ✔️ Beginner Knowledge: ከ 3-5 ተከታታይ ቀናት ስለ Trading መሠረታዊ ዕውቀት (Beginner Basic Knowledge) የምንሰጥበት ይሆናል።
+🎁 Exclusive Benefits 🎁
 
-• ✔️ የ M_S Trading ልዩ ስልት: የ M_S Trading Smart Money Trap Concept Strategy ከ “A” እስከ “Z” በዝርዝር በአዲስ መልኩ እናስተምራቹሀለን።
+👇 Prize Opportunities:
 
-• ✔️Strategy የተማራችሁ በመሃል 
-💵100,000ሺህ💵 Birr የሚያሸልም የ Demo account challenge ይዘጋጅላቹሀል።
+A Demo &amp; Real Account Competition awarding from 💵 600,000 to 💵 1,000,000 Birr will be held for students who work diligently and prove their skill.
 
-• ✔️ Private Community: ስልጠናውን ስናጠናቅቅ ላለፈው 2 ዓመት ካስተማርኳቸው ተማሪዎች ጋር በጋራ የ Private Community ውስጥ ትቀላቀላላችሁ። በአንድ አይነት ስትራቴጂ አብራቹህ በ Telegram እና በ Discord የምታድጉበት ትልቅ Community ትቀላቀላላቹ።
+💰 Extra Benefits Bonus 💰
 
-• Strategy ተምራችሁ ስትጨርሱ፦
-➡️Psychology፣ ➡️ Risk Management፣ ➡️ Money Management፣ ➡️ Prop Firm Account Management እና ➡️ Small Account Growth Management በሰፊው በ Professional PDF አናስተምራቹሀለን።
+- ✔️ One iPhone 18 Pro Max 📱 and 1 Laptop 💻 will be added on top of the 600,000 Birr; however, this is a bonus we will add based on seeing your activity and engagement.
 
-• 📍በመቀጠልም ይሄንን ተምራችሁ ስትጨርሱ Live Account Challenge በ Professional መልኩ በ WEBSITE የምንጀምር ይሆናል፤ እዚህ ላይም ለምታሸንፉ እስከ 💰500,000 ሺህ Birr እሸልማችኋለሁ።
+🖥 Video Recording: Even if you cannot attend class due to work, the training will be recorded and sent to you.
 
-• 💰በተጨማሪም ሌላ bonus እናንተ በጣም active የምትሆኑ ከሆነ ቃል ከገባንላችሁ 600,000 ሺህ birr በተጨማሪ ሌላ 400,000 ሺህ Birr ጨምረን Giveaway ወደ 1,000,000 Birr እናሳድግላችኋለን (1 Million birr💵)።
+👑 Copy Trading
 
-🎁Exclusive Benefits 🎁
+We will continue the $250 to $30,000 challenge we paused through copy trading with you—a copy trading opportunity open only to students who participate in this masterclass.
 
-👇የሽልማት ዕድል:
-በትክክል ለሚሰሩ እና ብቃታቸውን ለሚያሳዩ ተማሪዎች ከ 600,000💵 ሺህ - 1,000,000💵 ሚሊዮን ብር የሚያሸልም የ Demo &amp; Real Account Competition የሚዘጋጅ ይሆናል።
+😎 VIP CHANNEL: - ✔️ You will get VIP channel access, we will trade together, and we will do LIVE 🎥 trading.
 
-💰Extra Benefits bonus 💰
-
-• ✔️አንድ i Phone 18 Pro Max 📱እና 1 Laptop 💻     ከ 600,000 ሺህ Birr ተጨማሪ ይኖራል፤ ይሄ ግን የእናንተን እንቅስቃሴ አይተን የምንጨምርላችሁ bonus ነው።
-
-🖥 Video Record: በሥራ ምክንያት Class Attend ማድረግ ባይመቻችሁ እንኳን፣ ስልጠናው በቪዲዮ ተቀርጾ የሚላክላችሁ ይሆናል።
-
-👑 Copy trading
-
-በዚህ ማስተር ክላስ የተሳተፋችሁ ተማሪዎች ብቻ የምትሳተፉበት copy trading 250$ ወደ 30,000$ challenge ያቋረጥነውን ከእናንተ ጋር በ copy trading እንቀጥላለን።
-
-😎 VIP CHANNEL:- ✔️VIP channel access ይኖራችኋል፣ አብረን trade እናደርጋለን &amp; LIVE  🎥Trade   እናደርጋለን።
-
-🔝ተጨማሪ ነገር ከዚህ master class ተሳታፊዎች ጋር ከትንሽ ቆይታ በኋላ አዲስ አበባ ውስጥ Event🎟 ይዘጋጃል፤ ስለዚህ በአካል M_S TRADING ተገኝቶ experience share ያደርጋቹኋል፣ አብራችሁት በአካል Trade ታደርጋላቹ፣ የሁላችሁንም ጥያቄ በአካል ይመልሳል።
+🔝 Additional Highlight: After a short while, an event 🎟 will be organized in Addis Ababa with participants of this masterclass; M_S TRADING will attend in person to share experience with you, you will trade together in person, and all your questions will be answered in person.
 
 🗓 Schedule
-• ✔️ ስልጠናው በሳምንት 2 ቀናት የሚሰጥ ሲሆን፤
-• ✔️ሰዓቱም በኢትዮጵያ አቆጣጠር ከምሽቱ 1:00 - 2:00 ሰዓት ይሆናል።
 
-⚠️ ይህ የ 2027 Elite Circle Master Class
+- ✔️ The training will be held 2 days per week.
+- ✔️ The time will be from 1:00 PM – 2:00 PM (7:00 PM – 8:00 PM EAT / 1:00 – 2:00 evening in Ethiopian time).
 
-📌 ምዝገባ ለ ትቂት ጊዜ ብቻ የተከፈተ ስለሆነ ፈጥናችሁ ቦታችሁን አስይዙ
+⚠️ This is the 2027 Elite Circle Master Class
 
-✉️ ለመመዝገብ፦ ከታች ባለው Telegram Bot በመግባት መመዝገብ ትችላላችሁ።
+📌 Registration is open for a limited time only, so secure your spot quickly.
 
-📍በ Video ላይ እንደገለጽነው ይሄ master class በጣም በትልቅ discount የተዘጋጀ ሲሆን 
+✉️ To register: You can register by entering the Telegram Bot below.
 
-✏️በተጨማሪም ደግሞ Grade 12 የወደቃችሁ ከታች ባለው Telegram username 12 የወደቃችሁበትን ማስረጃ የሚሆን document እየላካችሁ በተጨማሪ discount መመዝገብ ትችላላችሁ
+📍 As we explained in the video, this masterclass comes with a very big discount.
+
+✏️ In addition, those who did not pass Grade 12 can register for an extra discount by sending a document proving they did not pass Grade 12 to the Telegram username below:
 
 @M_STRADING_MASTERCLASS
 
-Registration ለጥቂት ቀን ብቻ ስለሚቆይ አሁኑኑ መመዝገብ አትርሱ let’s goooooooooooo 🚀
+Registration lasts for only a few days, so don't forget to register right now—let's goooooooooooo 🚀
 
 [buttons under the last message: Register Now (or My Enrollment) | Main Menu]
 

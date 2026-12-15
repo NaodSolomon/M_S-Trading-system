@@ -130,7 +130,7 @@ describe('Flow B questionnaire', () => {
     // MC-TELEGRAM-FINAL-001: no saved language yet, so the language comes first, then the About text in it.
     expect(lastButtons(U).map(([l]) => l)).toEqual(['አማርኛ', 'English']);
     await tap(env, U, 'English');
-    expect(lastReply(U)).toMatch(/^<b>✨2027 The Elite Circle Masterclass<\/b>\n\n⭐️ HELLO EVERYONE !/);
+    expect(lastReply(U)).toMatch(/^<b>✨ 2027 The Elite Circle Masterclass<\/b>\n\n⭐️ HELLO EVERYONE! How are you doing?/);
     expect(lastReply(U)).not.toContain('Retired variable');
     await command(env, U, '/payment');
     expect(lastReply(U)).toBe('You have not registered yet.');
