@@ -4,7 +4,7 @@
 // both prices). Receipts are read by the separate processor only to find the transaction reference; nothing read is
 // shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
-import { clock, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
+import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
@@ -191,7 +191,11 @@ async function about(ctx: Ctx, p?: ParticipantRow | null): Promise<BotReply> {
 
 async function support(ctx: Ctx): Promise<BotReply> {
   const contact = ctx.env.SUPPORT_CONTACT?.trim();
-  if (!supportEnabled(ctx.env)) return view(ctx, contact ? msg(ctx, 'support', { support_contact: contact }) : msg(ctx, 'support_fallback'), [menuRow(ctx)]);
+  // Tickets off: direct contact with the two official accounts. Nothing is forwarded; no flow or enrollment state is touched.
+  if (!supportEnabled(ctx.env)) {
+    const link = (key: 'support_masterclass' | 'support_ms', user: string): Button => ({ text: label(ctx.lang, key), url: `https://t.me/${user}` });
+    return view(ctx, msg(ctx, 'support_official'), [[link('support_masterclass', 'M_STrading_MASTERCLASS')], [link('support_ms', 'M_STrading2')], menuRow(ctx)]);
+  }
   // 007C WO-221: the next text message goes to the support team (the official contact stays as the fallback).
   await openCompose(ctx.env.DB, ctx.who.id);
   return view(ctx, [msg(ctx, 'support_prompt'), contact ? msg(ctx, 'support_prompt_contact', { support_contact: contact }) : ''], [[nav(ctx.lang, 'cancel', 'scancel')]]);
@@ -212,6 +216,8 @@ async function supportText(ctx: Ctx, text: string): Promise<BotReply> {
 
 async function paymentInfo(ctx: Ctx): Promise<BotReply> {
   if (!(await enrollmentOf(ctx.env, ctx.who.id))) return notRegistered(ctx);
+  // Payment collection closed: no account details and no request to transfer, whatever is configured.
+  if (!config(ctx.env).paymentFlow) return view(ctx, msg(ctx, 'payment_unavailable'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
   const text = (ctx.lang === 'am' ? ctx.env.PAYMENT_INSTRUCTIONS_AM?.trim() : '') || ctx.env.PAYMENT_INSTRUCTIONS?.trim();
   // EN-15: without approved account details the bot does not solicit payment (no Submit Receipt button here).
   if (!text) return view(ctx, msg(ctx, 'payment_info_fallback'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);

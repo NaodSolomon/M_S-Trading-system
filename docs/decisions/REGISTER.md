@@ -231,7 +231,7 @@ The 005B package supersedes D24's website role and file handling.
 | D-66 | Three prices: M_S Trading 3,300 ETB; Kmoney (validated link) 3,000 ETB with 500 ETB commission; Bertemios (questionnaire) 3,150 ETB, shown as 3,300 minus a 150 discount, no commission and no report. Minor units 330000 / 300000 / 315000; commission 50000. Existing enrollments keep their frozen price | CONFIRMED (founder, 007C package) |
 | D-67 | Customer, dashboard and email names are Kmoney and Bertemios; internal ids (`influencer1`, `influencer2`, `client_ads`) stay so historical rows and reports keep working | CONFIRMED (names, founder); ids DEVELOPER |
 | D-68 | Masterclass title "2027 The Elite Circle Masterclass", defined once (`CAMPAIGN_TITLE`); company name stays M_S Trading | CONFIRMED (founder) |
-| D-69 | The official merchant details (Milkiyas Sisay; CBE 1000547542065; telebirr +251966318269) appear only in the production configuration template; local and test bots never show them | CONFIRMED (details, founder); placement DEVELOPER (package rule: no tester may pay a real account) |
+| D-69 | The official merchant details (founder-supplied; held privately, see docs/runbooks/final-configuration.md) appear only in the production configuration template; local and test bots never show them | CONFIRMED (details, founder); placement DEVELOPER (package rule: no tester may pay a real account) |
 | D-70 | A device credit with no recorded receiving account counts as unknown, not merchant: only an audited statement approval whose amount equals the credit may use it | DEVELOPER (from WO-215) |
 | D-71 | OCR engine selected by trusted configuration (`OCR_ENGINE` / `--ocr-engine`), never by customers. Code default stays `tesseract` (rollback). Recommended production setting: **hybrid** (Tesseract first, PaddleOCR only when Tesseract's reference is missing, uncertain or in conflict), one processor per VPS, `compose.hybrid.yaml` limits (2g, 2 CPUs, 128 processes); measured basis in the 007C report §E and `docs/evidence/mc-integration-007c/` | PROPOSED (developer recommendation; needs genuine receipts to confirm) |
 | D-72 | PaddleOCR models PP-OCRv5_mobile_det + en_PP-OCRv5_mobile_rec (CPU, smallest available), pinned by SHA-256; EasyOCR not evaluated (deferred by the package) | DEVELOPER |
@@ -246,3 +246,13 @@ The 005B package supersedes D24's website role and file handling.
 | ID | Decision | Status |
 |---|---|---|
 | D-81 | The Telegram bot is public to every legitimate Telegram user, in cloud staging too. The Worker no longer reads `TELEGRAM_TEST_USER_IDS` and `/health` no longer reports it. Supersedes D-79 and the user part of D-80 (updates with no valid acting user are still refused before dedupe and any database access). No other access flag was added; admin, dashboard, financial and environment gates are unchanged. The local polling bridge keeps its own list | CONFIRMED (founder) |
+
+## Decisions (MC-FINAL-CONFIG-001, 2026-12-15)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-82 | Final pricing: standard 3,300 ETB; Kmoney (valid link only) 3,000 ETB with 500 ETB commission, company keeps 2,500 ETB; Bertemios (questionnaire) 3,150 ETB, no commission; M_S Trading organic 3,300 ETB. Already implemented (migrations 0007/0008); first-touch attribution and frozen enrollment prices unchanged | CONFIRMED (founder) |
+| D-83 | Customer support is direct contact with `@M_STrading_MASTERCLASS` and `@M_STrading2` through two URL buttons; `SUPPORT_TICKETS_ENABLED` stays false, nothing is forwarded, the support accounts get no privileges. Button and message wording is developer-proposed (P-FC-01, P-FC-03) | Accounts CONFIRMED (founder); wording AWAITING APPROVAL |
+| D-84 | Official merchant details and receiving-account identifiers are private configuration, removed from every tracked file. While `PAYMENT_FLOW_ENABLED=false` the bot shows no details and asks for no transfer (P-FC-02). Supersedes D-69 | CONFIRMED (founder) |
+| D-85 | The Kmoney report recipient is the existing `INFLUENCER_1_EMAIL` secret; outside production real delivery is limited to `EMAIL_TEST_RECIPIENT` | CONFIRMED (founder); guard DEVELOPER |
+

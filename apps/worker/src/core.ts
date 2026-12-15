@@ -35,6 +35,7 @@ export interface Env {
   INFLUENCER_2_NAME?: string;
   DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer2 (+ legacy_influencer1_self, D22)
   // Daily Influencer 1 report (WO-047..049)
+  EMAIL_TEST_RECIPIENT?: string; // non-production only: the one address real email may reach; production ignores it
   INFLUENCER_1_EMAIL?: string; // unset -> reports are generated but never delivered
   INFLUENCER_REPORT_ENABLED?: string; // 'false' stops generation
   REPORT_DELAY_MINUTES?: string; // after Addis midnight; default 5 (00:05 EAT)
@@ -232,5 +233,8 @@ export function liveEmailProblems(env: Env): string[] {
   if (!/^re_[A-Za-z0-9_]{16,}$/.test(env.RESEND_API_KEY ?? '')) out.push('RESEND_API_KEY missing or malformed');
   if (!/^([^<>@\r\n]{1,64} )?<?[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}>?$/i.test(env.EMAIL_FROM ?? '') || /example\.|\.invalid>?$|\.test>?$/i.test(env.EMAIL_FROM ?? '')) out.push('EMAIL_FROM missing or not a real sender');
   if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/i.test(env.INFLUENCER_1_EMAIL?.trim() ?? '') || /@example\.|\.invalid$|\.test$/i.test(env.INFLUENCER_1_EMAIL ?? '')) out.push('INFLUENCER_1_EMAIL missing or a placeholder');
+  // Staging and test environments hold synthetic financial data: real delivery only to the declared test address, never
+  // to the genuine affiliate recipient.
+  if (!config(env).production && (!env.EMAIL_TEST_RECIPIENT?.trim() || env.EMAIL_TEST_RECIPIENT.trim().toLowerCase() !== env.INFLUENCER_1_EMAIL?.trim().toLowerCase())) out.push('non-production: INFLUENCER_1_EMAIL must equal EMAIL_TEST_RECIPIENT (synthetic reports never go to the genuine recipient)');
   return out;
 }

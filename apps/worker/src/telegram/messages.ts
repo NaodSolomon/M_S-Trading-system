@@ -171,6 +171,20 @@ export const MESSAGES = {
   about: { ids: 'EN-39', approved: true, en: '<b>{masterclass_title}</b>\n\n{course_description}', am: '<b>{masterclass_title}</b>\n\n{course_description}' },
   course_fallback: { ids: 'EN-40', approved: true, en: 'Course details will be shared by M_S Trading.', am: 'የኮርሱ ዝርዝር መረጃዎች በ M_S Trading በኩል ይጋራሉ።' },
   support: { ids: 'EN-41', approved: true, en: 'For assistance, please contact M_S Trading through <b>{support_contact}</b>.', am: 'እገዛ ለማግኘት፣ እባክዎ M_S Tradingን በ <b>{support_contact}</b> በኩል ያነጋግሩ።' },
+  // MC-FINAL-CONFIG-001: official support accounts (founder-approved usernames; wording developer-proposed, awaiting approval).
+  support_official: {
+    ids: 'P-FC-01',
+    approved: false,
+    en: 'For assistance with registration, payments or masterclass access, please contact our official customer support team through one of the following Telegram accounts.\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
+    am: 'ስለ ምዝገባ፣ ክፍያ ወይም ማስተርክላሱን ስለመቀላቀል እገዛ ከፈለጉ፣ ከሚከተሉት ይፋዊ የቴሌግራም አካውንቶች በአንዱ የደንበኞች አገልግሎት ቡድናችንን ያነጋግሩ።\n\n@M_STrading_MASTERCLASS\n@M_STrading2',
+  },
+  // Shown instead of payment details while PAYMENT_FLOW_ENABLED is false: never solicits a transfer.
+  payment_unavailable: {
+    ids: 'P-FC-02',
+    approved: false,
+    en: 'Payment is not open yet. Please do not send any money. We will let you know here as soon as payments open.',
+    am: 'ክፍያ ገና አልተከፈተም። እባክዎ ምንም ገንዘብ አይላኩ። ክፍያ እንደተከፈተ በዚሁ ቦት እናሳውቅዎታለን።',
+  },
   support_fallback: {
     ids: 'EN-42',
     approved: true,
@@ -260,6 +274,8 @@ export const BUTTONS = {
   register: { ids: 'EN-04', approved: true, en: 'Register Now', am: 'አሁን ይመዝገቡ' },
   about: { ids: 'EN-04', approved: true, en: 'About the Masterclass', am: 'ስለ ማስተርክላሱ' },
   support: { ids: 'EN-04', approved: true, en: 'Contact Support', am: 'ድጋፍ ያግኙ' },
+  support_masterclass: { ids: 'P-FC-03', approved: false, en: 'Contact Masterclass Support', am: 'የማስተርክላስ ድጋፍ ያግኙ' },
+  support_ms: { ids: 'P-FC-03', approved: false, en: 'Contact M_S Trading', am: 'M_S Tradingን ያግኙ' },
   payinfo: { ids: 'EN-12', approved: true, en: 'Payment Information', am: 'የክፍያ መረጃ' },
   receipt: { ids: 'EN-12', approved: true, en: 'Submit Receipt', am: 'ደረሰኝ ያስገቡ' },
   receipt_again: { ids: 'EN-29', approved: true, en: 'Submit Receipt Again', am: 'ደረሰኝ እንደገና ያስገቡ' },

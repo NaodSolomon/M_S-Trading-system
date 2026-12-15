@@ -100,7 +100,7 @@ describe('customer commands', () => {
     expect(lastReply(USER)).not.toMatch(/approve|\//);
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['Register Now', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await command(env, USER, '/support');
-    expect(lastReply(USER)).toMatch(/^For assistance, please contact M_S Trading through the official channel/);
+    expect(lastReply(USER)).toContain('@M_STrading_MASTERCLASS');
     await command(env, USER, '/whatever');
     expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.');
     // Plain text before the source question is answered re-asks it, with its two buttons, instead of a dead end.
@@ -109,7 +109,7 @@ describe('customer commands', () => {
     expect(lastButtons(USER)).toHaveLength(2);
     ({ env, db } = makeEnv({ SUPPORT_CONTACT: '@support_synthetic' }));
     await command(env, USER, '/support');
-    expect(lastReply(USER)).toMatch(/^For assistance, please contact M_S Trading through <b>@support_synthetic<\/b>\./);
+    expect(lastReply(USER)).toContain('@M_STrading2'); // the two official accounts, not SUPPORT_CONTACT
   });
 });
 

@@ -259,11 +259,10 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
 });
 
 describe('support keeps the customer in place (TG-WO-014)', () => {
-  it('disabled with no contact: the official-channel fallback; never the Grade 12 username from the About copy', async () => {
+  it('disabled: the two official support accounts (MC-FINAL-CONFIG-001), whatever SUPPORT_CONTACT says', async () => {
     await startIn(env, U, 'en');
     await command(env, U, '/support');
-    expect(lastReply(U)).toBe(t('en', 'support_fallback'));
-    expect(lastReply(U)).not.toContain('@M_STRADING_MASTERCLASS');
+    expect(lastReply(U)).toBe(t('en', 'support_official'));
   });
 
   it('enabled: a support message mid-step is sent and the payment step is shown again, unchanged', async () => {

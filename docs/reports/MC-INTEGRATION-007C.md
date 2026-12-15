@@ -180,7 +180,7 @@ EasyOCR was not installed (deferred). Agreement between engines is never treated
 7. Grade 12 discount: amount undefined. Customers would send school documents to a Telegram username, which raises privacy and retention questions.
 
 **Merchant details** (D-69, WO-214/215):
-- Milkiyas Sisay; CBE 1000547542065; telebirr +251966318269. They appear **only** in `apps/worker/wrangler.production.example.jsonc` (EN and AM payment instructions). Local and test bots never show them.
+- Founder-supplied official merchant details, held privately (redacted in MC-FINAL-CONFIG-001; they no longer appear in any tracked file). Local and test bots never show them.
 - Receiving accounts: `cbe:2065,telebirr:8269`. These are **provisional**: no genuine incoming SMS has confirmed that format.
 - A suffix match is not proof of ownership or settlement. A credit with no recorded receiving account is "unknown". It can be used only through an audited `/approve_statement` with an equal amount (D-70, MC-PAY-004).
 - Note: the template is committed on this local branch. These are customer-facing payment details, not credentials. Remove them before sharing the repository outside the team if preferred.

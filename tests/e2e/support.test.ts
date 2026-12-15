@@ -49,11 +49,11 @@ async function writeSupport(u: string, text: string, l: 'en' | 'am' = 'en') {
 const ticketOf = (u: string) => q<{ id: string; status: string; stage: string; language: string; unread_staff: number }>(`SELECT * FROM support_tickets WHERE telegram_user_id = ? ORDER BY created_at DESC, rowid DESC`, u);
 
 describe('customer side (Telegram)', () => {
-  it('is off unless enabled: Contact Support shows only the official contact, and the API does not exist', async () => {
+  it('is off unless enabled: Contact Support shows only the two official accounts, and the API does not exist', async () => {
     ({ env, db } = makeEnv(ROLES));
     await registered('7100');
     await command(env, '7100', '/support');
-    expect(lastReply('7100')).toBe(t('en', 'support', { support_contact: '@MS_Support_Test' }));
+    expect(lastReply('7100')).toBe(t('en', 'support_official'));
     await say('7100', 'hello');
     expect(n('support_tickets')).toBe(0);
     expect((await api(await session(ADMIN), 'GET', '/tickets')).status).toBe(404);

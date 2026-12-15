@@ -249,7 +249,7 @@ describe('daily Influencer 1 report', () => {
   });
 
   describe('live transport: Resend (WO-090), fetch stubbed, nothing leaves the machine', () => {
-    const LIVE = { ...BASE, EMAIL_MODE: 'resend', EMAIL_LIVE_ENABLED: 'true', RESEND_API_KEY: 're_SYNTHETICtestkey0123456789', EMAIL_FROM: 'M_S Trading <reports@mstrading-reports.com>', INFLUENCER_1_EMAIL: 'creator.one@mailbox-provider.com' };
+    const LIVE = { ...BASE, EMAIL_MODE: 'resend', EMAIL_LIVE_ENABLED: 'true', RESEND_API_KEY: 're_SYNTHETICtestkey0123456789', EMAIL_FROM: 'M_S Trading <reports@mstrading-reports.com>', INFLUENCER_1_EMAIL: 'creator.one@mailbox-provider.com', EMAIL_TEST_RECIPIENT: 'creator.one@mailbox-provider.com' };
     let calls: { url: string; init: RequestInit }[] = [];
     let answer: () => Promise<Response> = async () => new Response(JSON.stringify({ id: 'msg_synthetic_1' }), { status: 200 });
     const realFetch = globalThis.fetch;
@@ -291,7 +291,7 @@ describe('daily Influencer 1 report', () => {
     });
 
     it('fails closed: any missing or placeholder setting means no request at all', async () => {
-      for (const o of [{ EMAIL_LIVE_ENABLED: undefined }, { EMAIL_LIVE_ENABLED: 'yes' }, { RESEND_API_KEY: undefined }, { RESEND_API_KEY: 'sk_wrong' }, { EMAIL_FROM: undefined }, { EMAIL_FROM: 'M_S Trading <reports@example.com>' }, { INFLUENCER_1_EMAIL: 'influencer1@example.invalid' }]) {
+      for (const o of [{ EMAIL_LIVE_ENABLED: undefined }, { EMAIL_LIVE_ENABLED: 'yes' }, { RESEND_API_KEY: undefined }, { RESEND_API_KEY: 'sk_wrong' }, { EMAIL_FROM: undefined }, { EMAIL_FROM: 'M_S Trading <reports@example.com>' }, { INFLUENCER_1_EMAIL: 'influencer1@example.invalid' }, { EMAIL_TEST_RECIPIENT: undefined }, { EMAIL_TEST_RECIPIENT: 'someone.else@mailbox-provider.com' }]) {
         await due(o);
         await deliverDailyReports(env);
         expect(calls).toHaveLength(0);

@@ -58,14 +58,19 @@ describe('cloud staging template (007D WO-007D-04)', () => {
 
 describe('official merchant details (007C WO-214)', () => {
   const REAL = ['1000547542065', '966318269'];
-  it('the production template carries the founder-supplied details and receiving accounts', () => {
-    expect(tpl.vars.PAYMENT_INSTRUCTIONS).toBe('Account holder: Milkiyas Sisay\nCBE account: 1000547542065\ntelebirr: +251966318269\nCurrency: ETB');
-    expect(tpl.vars.PAYMENT_INSTRUCTIONS_AM).toContain('1000547542065');
-    expect(config(tpl.vars as unknown as Env).receivingAccounts).toEqual(['cbe:2065', 'telebirr:8269']);
+  it('no tracked template carries a genuine merchant detail or a QA payment placeholder; support points at the two official accounts', () => {
+    expect(tpl.vars.PAYMENT_INSTRUCTIONS).toBe('');
+    expect(tpl.vars.PAYMENT_INSTRUCTIONS_AM).toBe('');
+    expect(config(tpl.vars as unknown as Env).receivingAccounts).toEqual([]);
+    expect(tpl.vars.SUPPORT_CONTACT).toBe('@M_STrading_MASTERCLASS, @M_STrading2');
+    const st = readFileSync('apps/worker/wrangler.staging.example.jsonc', 'utf8');
+    expect(st).not.toMatch(/QA testing only|Do not transfer money/i);
+    for (const n of REAL) expect(text, 'production template').not.toContain(n);
+    for (const n of REAL) expect(st, 'staging template').not.toContain(n);
   });
   it('no local, QA, demo or test configuration can show a real account to a tester', async () => {
     const { readdirSync } = await import('node:fs');
-    const files = ['apps/worker/wrangler.jsonc', 'apps/worker/wrangler.staging.example.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
+    const files = ['apps/worker/wrangler.jsonc', 'apps/worker/wrangler.production.example.jsonc', 'docs/decisions/REGISTER.md', 'docs/reports/MC-INTEGRATION-007C.md', 'apps/worker/wrangler.staging.example.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
     for (const f of files) for (const n of REAL) expect(readFileSync(f, 'utf8'), f).not.toContain(n);
   });
 });
