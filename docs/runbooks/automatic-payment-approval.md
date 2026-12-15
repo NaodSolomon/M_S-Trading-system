@@ -62,8 +62,10 @@ Customers should be told not to share receipts. This is a founder-accepted risk,
 | Automatic approval is off | The claim is **refused at submission** (`claim_failed` message), never queued |
 
 A rejected claim never ends the enrollment (`payment_claims` allows a new claim once the old one is closed).
-The customer sees the existing messages EN-29 (could not verify), EN-28 (amount differs) and EN-30 (already used);
-a distinct "try again later" wording for the timeout is a founder content decision (D-109).
+The customer sees the existing messages EN-29 (could not verify), EN-28 (amount differs) and EN-30 (already used).
+A timeout gets its own founder-approved message (D-109, MC-FINAL-RELEASE-012): "Payment verification is taking longer
+than expected. Please try again later." / "የክፍያ ማረጋገጫው ከተጠበቀው በላይ ጊዜ እየወሰደ ነው። እባክዎ ቆይተው እንደገና ይሞክሩ።",
+with the usual Submit Receipt Again and Support buttons. One notice per attempt.
 
 ### Fee tolerance (integer minor units)
 
@@ -73,13 +75,23 @@ An explicit principal on the receipt that differs from the price is never reinte
 that prints only a total is accepted within the range only because the merchant evidence confirms the exact principal
 and reference. Fees, service charges and VAT are not revenue and not commission (commission is computed from the price).
 
-### The 60-second deadline
+### The 60-second deadline (absolute, coordinated in MC-FINAL-RELEASE-012)
 
-* A receipt job lives 60 s from creation (queued or being read). After that it fails (`timeout`), the customer is
-  asked to retry or type the reference, and a late result from the processor is refused (409).
-* A claim waiting for merchant evidence lives 60 s from creation, then is rejected and the customer notified.
-* Enforced every minute by the scheduled job (the cron is now `* * * * *`; it was every 5 minutes), by the
-  processor's lease polls, and on every touch of the claim, so it does not depend on the cron alone.
+* It counts from acceptance of the attempt: the receipt's arrival, or the typed reference. A claim created by the
+  receipt reader inherits the receipt's start, so reading and the evidence wait share one 60 seconds.
+* Worker: a receipt job is handed to the processor only with 15 s or more left, and its lease ends at the deadline, so
+  a job taken late never gets a fresh allowance. After the deadline the job fails (`timeout`) and a late result is
+  refused (409); a waiting claim is rejected (`verification_timeout`). Both send the timeout message once.
+* Processor: reading gets at most 50 s and never past the lease end minus 7 s (download and posting margins). Mistral
+  gets that window minus 10 s kept for a local fallback (all of it when the window is shorter than 15 s); each request
+  and retry is cut to the window; a local read starts only with 10 s left and is stopped at the deadline. No fallback or
+  retry starts without the time to finish.
+* Deadlines are stored timestamps in D1, not timers, so a Worker or processor restart, a duplicate delivery or a lost
+  connection cannot extend them.
+* **When the customer is told** (no new infrastructure was added for this): the deadline is decided exactly, but the
+  notice goes out when something next looks. While the processor runs it polls every 2 s and each poll ends overdue
+  jobs and claims, so the message normally arrives 2-5 s after the 60 s. With the processor down, the minute cron does
+  it: up to about 60 s late, plus outbox delivery. A notice is never sent early, never twice, and never changes a result.
 * Never undone by a delay: an approved claim, its allocation, entitlement and invitation are untouched however old,
   and a notice that cannot be delivered is retried by the outbox without changing the decision.
 
@@ -136,10 +148,9 @@ npx wrangler deploy --config wrangler.staging.jsonc
 # 4. In Telegram, as an administrator: /health must show Automatic Telebirr verification: Enabled
 ```
 
-Receipt processor: **no redeployment is needed for this batch.** The processor code is unchanged (the branch's
-`services/` tree is identical to the one built for MC-FINAL-PAYMENT-010; the light image builds and loads its modules).
-A processor already running keeps working: its lease and result calls are unchanged; it only receives `204` for
-expired jobs and `409` for a late result. **Read blocker B-1 below** about its read budget.
+Receipt processor: **redeploy it with MC-FINAL-RELEASE-012** (`release-012-deployment.md`): the coordinated deadline and
+the CBE reference rule are in the processor. An older processor keeps working against the new Worker (same calls), but
+its 110 s budget would let slow reads finish after the deadline and be refused.
 
 ## 5. Emergency shutdown and rollback
 
@@ -183,11 +194,8 @@ Shut-down drill: `/automatch off`, submit a claim (refused with the existing mes
 
 ## 7. Blockers and what is not proven
 
-* **B-1 Processor read budget vs the 60-second deadline.** `services/receipt-processor/routed.mjs` allows a customer
-  receipt up to `TOTAL_BUDGET_MS = 110 s` (managed attempts with their timeouts, then local fallback). Typical measured
-  reads are 2-6 s, but a slow or failing managed call can finish after 60 s; that result is refused and the customer
-  retries or types the reference. The MC-FINAL-OCR-011 work (the 60-second timeout and Mistral-first changes) is not in
-  this repository and was not visible to this batch; align the processor's total budget to about 50 s there.
+* **B-1 Processor read budget vs the 60-second deadline: RESOLVED in MC-FINAL-RELEASE-012** (50 s budget, lease-derived
+  deadline, clamped requests; see "The 60-second deadline" above). Takes effect when the processor is redeployed.
 * **B-2 No genuine CBE or Telebirr evidence** has been used: parsing, the receipt layout, the fee fields and the
   Telebirr association have only been tested with fictional fixtures.
 * **B-6 Telebirr has one source of evidence: the SMS.** CBE is cross-checked against its official receipt page; a
@@ -200,6 +208,6 @@ Shut-down drill: `/automatch off`, submit a claim (refused with the existing mes
   feed) is the real fix and needs an external service decision. Not introduced here.
 * **B-3 Telegram payment-platform compliance** and external-OCR privacy authorization remain separate release gates.
 * **B-4 Redemption risk** (section 1) is accepted in writing by the founder's decision, not removed.
-* **B-5 The `claim_rejected` wording is used for timeouts**; a distinct approved text is a founder decision (D-109).
+* **B-5 RESOLVED (D-109):** timeouts use the founder's own English and Amharic message.
 * The unattended-claim limit (5 claims per enrollment) can be reached by a customer whose attempts keep timing out;
   they are then sent to support. Raising it widens guessing room for references; it was deliberately not changed.

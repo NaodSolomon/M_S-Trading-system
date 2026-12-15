@@ -13,6 +13,19 @@ cd C:\Users\naods\Documents\Projects\Masterclass-enrollment-007f
 function Read-Secret($p) { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR((Read-Host $p -AsSecureString))) }
 ```
 
+## 0. Changes in MC-FINAL-RELEASE-012 (read before re-running)
+
+* **CBE documents:** the prompt now says that on a CBE document the reference is the FT number, never a receipt number,
+  invoice id, additional reference or link token, and that an account balance is never an amount. The deterministic check
+  over Mistral's own OCR text applies the same CBE rule as the local reader (`resolveCbeReference`): one FT on a document
+  naming CBE (not telebirr) is the reference; two FTs stay a conflict. Official CBE receipts (enrichment) also get the
+  receipt number, fee and VAT from their own labels. The annotation schema (`receipt-v1`) is unchanged.
+* **Cache:** the cache key includes the prompt, so results cached before this release are not reused (one new paid
+  read for a document seen again). The usage ledger is unaffected.
+* **Time:** each receipt now gets at most 50 s and never more than its customer deadline allows (60 s from arrival);
+  `MANAGED_OCR_TIMEOUT_MS` is per request and is cut to what is left. Expect `managed OCR failed: no_time` only for jobs
+  that waited in the queue too long.
+
 ## 1. Check the key (free)
 
 ```powershell
