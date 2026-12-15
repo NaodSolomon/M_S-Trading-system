@@ -133,6 +133,7 @@ describe('/stats', () => {
   it('professional summary with real values and no infrastructure diagnostics; names come from the database', async () => {
     await startIn(env, U, 'en', 'ref_CREATOR');
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'Complete Registration');
     await command(env, ADMIN, '/stats');
     expect(lastReply(ADMIN)).toBe(
       ['📊 <b>Enrollment Statistics</b>', '', '2027 The Elite Circle Masterclass', 'Campaign status: Active', '', 'Enrollments: 1', 'Paid enrollments: 0', 'Affiliate enrollments: 1', 'Pending payment claims: 0', 'Payments requiring review: 0', 'Unallocated payments: 0', 'Invitations issued: 0', 'Members joined: 0'].join('\n'),
@@ -230,8 +231,9 @@ describe('video', () => {
   it('restricted video: a paid customer with active access gets it (protected); a revoked one does not; a bad file id never breaks the chat', async () => {
     env.MASTERCLASS_VIDEO_FILE_ID = FILE_ID;
     await startIn(env, U, 'en');
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     const e = q<{ id: string; participant_id: string }>('SELECT id, participant_id FROM enrollments');
     db.raw.prepare(`UPDATE enrollments SET status = 'paid'`).run();
     db.raw.prepare(`INSERT INTO entitlements (id, enrollment_id, participant_id, status, created_at) VALUES ('t1', ?, ?, 'active', '2026-12-11T09:00:00Z')`).run(e.id, e.participant_id);
@@ -254,8 +256,11 @@ describe('presentation of financial and security controls is unchanged', () => {
     await command(env, ADMIN, '/health');
     expect(lastReply(ADMIN)).toContain('Payment collection: Disabled');
     await startIn(env, U, 'en');
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
-    expect(lastReply(U)).toBe(t('en', 'registration_closed'));
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
+    expect(lastReply(U)).toContain('Your registration has been completed'); // registration is open without payment collection
+    await command(env, U, '/pay');
+    expect(lastReply(U)).toBe(t('en', 'payment_unavailable')); // the payment step is not
   });
 });

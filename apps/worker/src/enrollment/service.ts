@@ -7,10 +7,13 @@ import { tryMatchClaim } from '../payments/index.ts';
 
 const MAX_CLAIMS_PER_ENROLLMENT = 5;
 
-export const enrollmentOpen = (env: Env, camp: Campaign | null) => {
+/** Registration is open while the campaign is active and inside its dates. It does not depend on payment collection. */
+export const registrationOpen = (camp: Campaign | null) => {
   const now = clock.now();
-  return !!camp && config(env).paymentFlow && camp.status === 'active' && now >= Date.parse(camp.opens_at) && now < Date.parse(camp.closes_at);
+  return !!camp && camp.status === 'active' && now >= Date.parse(camp.opens_at) && now < Date.parse(camp.closes_at);
 };
+/** Payment claims additionally need payment collection (PAYMENT_FLOW_ENABLED), which stays a separate, owner-controlled gate. */
+export const enrollmentOpen = (env: Env, camp: Campaign | null) => config(env).paymentFlow && registrationOpen(camp);
 
 /** A key nobody holds: enrollments still satisfy the legacy web_key_hash NOT NULL UNIQUE column. */
 export const unusedKeyHash = () => sha256Hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -61,6 +64,7 @@ export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof 
  */
 export async function submitClaim(env: Env, e: { id: string; status: string; price_minor: number }, provider: Provider, rawReference: string, rawPayerHint: string | undefined, actor: string, evidence?: ClaimEvidence): Promise<ClaimResult> {
   const db = env.DB;
+  if (!config(env).paymentFlow) return { error: 'enrollment_payments_unavailable' };
   if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
   if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
   const ref = normalizeReference(rawReference);

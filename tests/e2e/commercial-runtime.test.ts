@@ -51,9 +51,11 @@ describe('commercial runtime', () => {
   it('first-touch attribution is enforced when demonstration reset is off (the commercial default)', async () => {
     const { env } = makeEnv({ ENVIRONMENT: 'test', DEMO_RESET_ON_START: 'false', INFLUENCER_2_NAME: 'Bertemios' });
     await startIn(env, '7900000099', 'en');
+    await tap(env, '7900000099', 'Register Now');
     await tap(env, '7900000099', 'M_S Trading');
+    await tap(env, '7900000099', 'Complete Registration');
     await command(env, '7900000099', '/start ref_CREATOR');
-    expect(lastReply('7900000099')).toContain('3,150 birr'); // still M_S Trading: the later link does not override
+    expect(lastReply('7900000099')).toContain('<s>3,300 Birr</s> ➔ 3,150 Birr'); // still M_S Trading: the later link does not override
     await command(env, ADMIN, '/health');
   });
 });

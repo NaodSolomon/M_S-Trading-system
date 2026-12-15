@@ -38,8 +38,9 @@ const B = '520017202';
 
 async function registered(u: string, l: 'en' | 'am' = 'en') {
   await startIn(env, u, l);
-  await tap(env, u, 'M_S Trading');
   await tap(env, u, BUTTONS.register[l]);
+  await tap(env, u, 'M_S Trading');
+  await tap(env, u, BUTTONS.complete[l]);
 }
 async function writeSupport(u: string, text: string, l: 'en' | 'am' = 'en') {
   await command(env, u, '/support');
@@ -62,6 +63,7 @@ describe('customer side (Telegram)', () => {
 
   it('English customer during registration: the message becomes a ticket, with the contact line as fallback', async () => {
     await startIn(env, '7101', 'en');
+    await tap(env, '7101', 'Register Now');
     await tap(env, '7101', 'M_S Trading');
     await press(env, '7101', 'n:support');
     expect(lastReply('7101')).toContain(t('en', 'support_prompt'));

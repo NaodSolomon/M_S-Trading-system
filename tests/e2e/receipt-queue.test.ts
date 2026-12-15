@@ -28,8 +28,9 @@ async function queueBacklog(n: number) {
   const users = Array.from({ length: n }, (_, i) => String(7900000000 + i));
   for (const u of users) {
     await startIn(env, u, 'en');
-    await tap(env, u, I2);
     await tap(env, u, BUTTONS.register.en);
+    await tap(env, u, I2);
+    await tap(env, u, BUTTONS.complete.en);
     await tap(env, u, BUTTONS.receipt.en);
     await tap(env, u, 'CBE');
     mockTelegram.files.set(`f-${u}`, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));

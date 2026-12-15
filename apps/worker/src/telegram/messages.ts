@@ -40,12 +40,12 @@ export const MESSAGES = {
   language_choose: { ids: 'EN-02', approved: true, en: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።', am: 'Please select your preferred language.\nእባክዎ የሚመርጡትን ቋንቋ ይምረጡ።' },
   language_updated: { ids: 'EN-03', approved: true, en: '✔️ Your language has been updated to English.', am: '✔️ ቋንቋዎ ወደ አማርኛ ተቀይሯል።' },
   affiliate_welcome: { ids: 'EN-04', approved: true, en: `${HEADER_EN}${GRADE12_EN}`, am: `${HEADER_AM}${GRADE12_AM}` },
-  direct_welcome: { ids: 'EN-05', approved: true, en: `${HEADER_EN}${GRADE12_EN}\n\n📍 How did you hear about our masterclass?`, am: `${HEADER_AM}${GRADE12_AM}\n\n📍 ስለ ማስተርክላሳችን ከየት ሰሙ?` },
+  direct_welcome: { ids: 'EN-05', approved: true, en: `${HEADER_EN}${GRADE12_EN}`, am: `${HEADER_AM}${GRADE12_AM}` },
   invalid_link: {
     ids: 'EN-06',
     approved: true,
-    en: `${HEADER_EN}${GRADE12_EN}\n\n⚠️ We could not recognize that link. How did you hear about our masterclass?`,
-    am: `${HEADER_AM}${GRADE12_AM}\n\n⚠️ ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም። ስለ ማስተርክላሳችን ከየት ሰሙ?`,
+    en: `${HEADER_EN}${GRADE12_EN}\n\n⚠️ We could not recognize that link.`,
+    am: `${HEADER_AM}${GRADE12_AM}\n\n⚠️ ያንን ማስፈንጠሪያ (Link) ማወቅ አልቻልንም።`,
   },
 
   // ---- 02 Acquisition and registration ----
@@ -55,8 +55,28 @@ export const MESSAGES = {
   fee_discount: {
     ids: 'WO-210',
     approved: true,
-    en: '<b><s>{standard_fee} birr</s> ➔ {fee} birr</b>',
+    en: '<b><s>{standard_fee} Birr</s> ➔ {fee} Birr</b>',
     am: '<b><s>{standard_fee} ብር</s> ➔ {fee} ብር</b>',
+  },
+  // Founder-approved discount messages (MC-FINAL-PRICING-003), shown only when registration starts / the source is answered.
+  // Amounts are the campaign's: {standard_fee} reference, {discount}, {fee} payable.
+  discount_kmoney: {
+    ids: 'WO-08',
+    approved: true,
+    en: "🎉 Congratulations!\n\nSince you joined us through Kmoney's exclusive invitation, you are eligible for a special discount of {discount} Birr on your Masterclass enrollment fee.\n\n💰 Enrollment Fee: <b><s>{standard_fee} Birr</s> ➔ {fee} Birr</b>",
+    am: '🎉 እንኳን ደስ አላችሁ!\n\nበ Kmoney ልዩ ግብዣ ስለተቀላቀሉን፣ ለማስተርክላስ (Masterclass) የምዝገባ ክፍያዎ የ{discount} ብር ልዩ ቅናሽ አግኝተዋል።\n\n💰 የምዝገባ ክፍያ፦ <b><s>{standard_fee} ብር</s> ➔ {fee} ብር</b>',
+  },
+  discount_bertemios: {
+    ids: 'WO-08',
+    approved: true,
+    en: '🎉 Congratulations!\n\nSince you heard about our Masterclass through Bertemios, you are eligible for a special discount of {discount} Birr on your Masterclass enrollment fee.\n\n💰 Enrollment Fee: <b><s>{standard_fee} Birr</s> ➔ {fee} Birr</b>',
+    am: '🎉 እንኳን ደስ አላችሁ!\n\nስለ ማስተርክላሳችን (Masterclass) በ Bertemios በኩል ስለሰሙ፣ ለማስተርክላስ የምዝገባ ክፍያዎ የ{discount} ብር ልዩ ቅናሽ አግኝተዋል።\n\n💰 የምዝገባ ክፍያ፦ <b><s>{standard_fee} ብር</s> ➔ {fee} ብር</b>',
+  },
+  discount_ms: {
+    ids: 'WO-08',
+    approved: true,
+    en: '🎉 Congratulations!\n\nSince you joined us directly through M_S Trading, you are eligible for a special discount of {discount} Birr on your Masterclass enrollment fee.\n\n💰 Enrollment Fee: <b><s>{standard_fee} Birr</s> ➔ {fee} Birr</b>',
+    am: '🎉 እንኳን ደስ አላችሁ!\n\nበቀጥታ በ M_S Trading በኩል ስለተቀላቀሉን፣ ለማስተርክላስ (Masterclass) የምዝገባ ክፍያዎ የ{discount} ብር ልዩ ቅናሽ አግኝተዋል።\n\n💰 የምዝገባ ክፍያ፦ <b><s>{standard_fee} ብር</s> ➔ {fee} ብር</b>',
   },
   registration_closed: { ids: 'EN-09', approved: true, en: '⌛ Registration is not open at the moment. Please check again later.', am: '⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
   no_campaign: { ids: 'EN-10', approved: true, en: '⌛ No masterclass is open for registration right now.', am: '⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
@@ -281,6 +301,7 @@ export const BUTTONS = {
   register: { ids: 'EN-04', approved: true, en: 'Register Now', am: 'አሁን ይመዝገቡ' },
   about: { ids: 'EN-04', approved: true, en: 'About the Masterclass', am: 'ስለ ማስተርክላሱ' },
   support: { ids: 'EN-04', approved: true, en: 'Contact Support', am: 'ድጋፍ ያግኙ' },
+  complete: { ids: 'P-REG-01', approved: false, en: 'Complete Registration', am: 'ምዝገባን ያጠናቅቁ' },
   video: { ids: 'P-VID-02', approved: false, en: 'Watch Video', am: 'ቪዲዮውን ይመልከቱ' },
   support_masterclass: { ids: 'P-FC-03', approved: false, en: 'Contact Masterclass Support', am: 'የማስተርክላስ ድጋፍ ያግኙ' },
   support_ms: { ids: 'P-FC-03', approved: false, en: 'Contact M_S Trading', am: 'M_S Tradingን ያግኙ' },

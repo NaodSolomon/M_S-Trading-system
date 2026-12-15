@@ -55,8 +55,9 @@ const runProcessor = (worker: string, token: string, ...extra: string[]) => star
 /** A registered customer with one receipt waiting in the queue, the processor already marked as up. */
 async function queuedReceipt(env: Env, U: string, provider: 'cbe' | 'telebirr' = 'telebirr') {
   await startIn(env, U);
-  await tap(env, U, 'M_S Trading');
   await tap(env, U, 'Register Now');
+  await tap(env, U, 'M_S Trading');
+  await tap(env, U, 'Complete Registration');
   expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0);
   await tap(env, U, 'Submit Receipt');
   await tap(env, U, provider === 'cbe' ? 'CBE' : 'telebirr');
@@ -71,8 +72,9 @@ describe('receipt processor service', () => {
     const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const U = '7900000001';
     await startIn(env, U);
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     const worker = await forwarder(env);
     expect((await runProcessor(worker, TOKEN, '--once')).code).toBe(0); // idle run: marks the processor as up
     await tap(env, U, 'Submit Receipt');

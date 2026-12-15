@@ -24,8 +24,15 @@ async function begin(from: string, payload?: string) {
   if (lastButtons(from).some(([l]) => l === 'English')) await tap(env, from, 'English');
 }
 
+/** The neutral question follows Register Now (never the welcome). */
+async function beginQ(from: string) {
+  await begin(from);
+  await tap(env, from, 'Register Now');
+}
+
 async function answer(from: string, label: string) {
   await begin(from);
+  await tap(env, from, 'Register Now'); // the questionnaire follows Register Now
   const btn = lastButtons(from).find(([l]) => l === label)!;
   await press(env, from, btn[1]);
   return btn[1];
@@ -33,9 +40,8 @@ async function answer(from: string, label: string) {
 
 describe('Flow B questionnaire', () => {
   it('direct entry shows exactly two answers: Influencer 2 and M_S Trading; never Influencer 1 or a catch-all', async () => {
-    await begin(U);
-    expect(lastReply(U)).toContain('How did you hear about our masterclass?');
-    expect(lastReply(U).split('\n\n').at(-1)).toBe('📍 How did you hear about our masterclass?'); // the question itself reveals no price or discount
+    await beginQ(U);
+    expect(lastReply(U)).toBe('📍 Before you register, how did you hear about our masterclass?'); // reveals no price or discount
     expect(lastReply(U)).not.toMatch(/ETB/);
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
     expect(lastButtons(U).map(([, d]) => d.split(':')[2])).toEqual(['i2', 'ad']);
@@ -52,11 +58,12 @@ describe('Flow B questionnaire', () => {
     await answer(U, label);
     expect(lastCallback()).toBe('✔️ Thank you!');
     // 007C WO-210: the Bertemios (Influencer 2) answer shows standard fee, discount and fee; M_S Trading only the fee.
-    expect(lastReply(U)).toBe(
-      source === 'influencer2'
-        ? '<b><s>3,300 birr</s> ➔ 3,000 birr</b>'
-        : '<b><s>3,300 birr</s> ➔ 3,150 birr</b>',
-    );
+    expect(lastReply(U)).toContain(source === 'influencer2' ? 'Since you heard about our Masterclass through Bertemios' : 'Since you joined us directly through M_S Trading');
+    expect(lastReply(U)).toContain(source === 'influencer2' ? '💰 Enrollment Fee: <b><s>3,300 Birr</s> ➔ 3,000 Birr</b>' : '💰 Enrollment Fee: <b><s>3,300 Birr</s> ➔ 3,150 Birr</b>');
+    expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 }); // the answer registers nothing yet
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Complete Registration', 'Contact Support']);
+    await tap(env, U, 'Complete Registration');
+    expect(lastReply(U)).toContain('Your registration has been completed.');
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);
@@ -64,7 +71,7 @@ describe('Flow B questionnaire', () => {
   });
 
   it('removed answers are refused everywhere: old button codes, website values and the database', async () => {
-    await begin(U);
+    await beginQ(U);
     const nonce = lastButtons(U)[0]![1].split(':')[1];
     for (const code of ['i1', 'or', 'ot', 'xx']) await press(env, U, `src:${nonce}:${code}`);
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
@@ -78,7 +85,7 @@ describe('Flow B questionnaire', () => {
   });
 
   it('unanswered question: source stays pending, no price is fixed, and it is never counted as M_S Trading', async () => {
-    await begin(U);
+    await beginQ(U);
     await command(env, U, '/register');
     expect(lastReply(U)).toBe('📍 Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT acquisition_source, registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ acquisition_source: null, started: 1 });
@@ -87,7 +94,7 @@ describe('Flow B questionnaire', () => {
   });
 
   it('a replayed, manipulated, expired, foreign or group callback changes nothing', async () => {
-    await begin(U);
+    await beginQ(U);
     const [[, data]] = lastButtons(U) as [[string, string]];
     // Another user pressing U's button (forwarded message): nonce is bound to U.
     await press(env, V, data, { id: Number(V), type: 'private' });
@@ -105,7 +112,7 @@ describe('Flow B questionnaire', () => {
     expect(lastReply(U)).toBe('⚠️ This question is no longer active. Please return to the main menu to continue.');
     expect(q(`SELECT acquisition_source FROM participants WHERE telegram_user_id = ?`, U)).toEqual({ acquisition_source: null });
     // Fresh question, answered once; replaying the same press and pressing another answer are refused.
-    await begin(U);
+    await beginQ(U);
     const buttons = lastButtons(U);
     await press(env, U, buttons[1]![1]);
     await press(env, U, buttons[1]![1]);
@@ -115,10 +122,10 @@ describe('Flow B questionnaire', () => {
   });
 
   it('interrupted conversation: free text steers back to the question; /start reopens it', async () => {
-    await begin(U);
+    await beginQ(U);
     await webhook(env, { message: { text: 'hello?', chat: { id: Number(U), type: 'private' }, from: { id: Number(U) } } });
-    expect(lastReply(U)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\n📍 How did you hear about our masterclass?');
-    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
+    expect(lastReply(U)).toBe('Sorry, I did not understand that. Please use the buttons below.');
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Register Now', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await command(env, U, '/register');
     expect(lastReply(U)).toBe('📍 Before you register, how did you hear about our masterclass?');
     expect(q(`SELECT registration_started_at IS NOT NULL AS started FROM participants`)).toEqual({ started: 1 });
@@ -145,7 +152,11 @@ describe('Flow A and first touch', () => {
     const noQuestion = () => expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
     await begin(U, 'ref_CREATOR');
     noQuestion();
-    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,000 birr</b>');
+    expect(lastReply(U)).not.toMatch(/Birr|ETB|\d,\d{3}/); // the welcome discloses nothing
+    await tap(env, U, 'Register Now'); // registration starts: the Kmoney discount is revealed, no question
+    noQuestion();
+    expect(lastReply(U)).toContain('Kmoney');
+    expect(lastReply(U)).toContain('💰 Enrollment Fee: <b><s>3,300 Birr</s> ➔ 3,000 Birr</b>');
     await begin(U);
     noQuestion();
     const e = await enroll(env, U, undefined, 'client_ads'); // a later self-report cannot override
@@ -155,8 +166,10 @@ describe('Flow A and first touch', () => {
 
   it('invalid, disabled or repeated affiliate codes: no discount from the code itself; the two-option question follows', async () => {
     await begin(U, 'ref_NOPE');
-    expect(lastReply(U)).toContain('We could not recognize that link. How did you hear about our masterclass?');
-    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
+    expect(lastReply(U)).toContain('We could not recognize that link.');
+    expect(lastReply(U)).not.toMatch(/Birr|ETB|\d,\d{3}/);
+    await tap(env, U, 'Register Now');
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']); // the neutral question follows
     db.raw.exec(`UPDATE affiliates SET active = 0 WHERE code = 'CREATOR'`);
     await command(env, U, '/start ref_CREATOR');
     expect(lastReply(U)).toContain('We could not recognize that link.');
@@ -172,7 +185,8 @@ describe('Flow A and first touch', () => {
   it('self-report first: a later valid link does not change source or price', async () => {
     await answer(U, 'M_S Trading');
     await command(env, U, '/start ref_CREATOR');
-    expect(lastReply(U)).toBe('<b><s>3,300 birr</s> ➔ 3,150 birr</b>'); // nothing about the link: first touch is kept silently
+    expect(lastReply(U)).not.toMatch(/Kmoney|Birr|ETB/); // the welcome announces nothing about the link or any price; first touch is kept silently
+    expect(q(`SELECT acquisition_source s, attribution_method m FROM participants`)).toEqual({ s: 'client_ads', m: 'self_reported' });
     const e = await enroll(env, U, 'CREATOR');
     expect(e.json).toMatchObject({ priceMinor: 315000, pricingBasis: 'client_ads' });
   });

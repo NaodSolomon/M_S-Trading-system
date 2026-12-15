@@ -83,8 +83,9 @@ describe('financial safety: recognition alone never moves money or grants access
 
   async function claimWithResult(fields: Record<string, unknown>) {
     await startIn(env, U, 'en');
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, BUTTONS.register.en);
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, BUTTONS.complete.en);
     await call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH); // processor liveness
     await tap(env, U, BUTTONS.receipt.en);
     await tap(env, U, 'CBE');

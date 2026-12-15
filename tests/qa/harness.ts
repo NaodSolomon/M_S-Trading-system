@@ -146,12 +146,16 @@ export async function runScenario(manifest: QaManifest, run: QaRun, o: ScenarioO
 
   // ---- Customer: enroll through the bot with the trusted order context ----
   const oc = run.order_context;
-  if (oc.pricing_profile === 'A' && oc.verified_affiliate) await startIn(env, U, L, 'ref_CREATOR');
-  else {
+  if (oc.pricing_profile === 'A' && oc.verified_affiliate) {
+    await startIn(env, U, L, 'ref_CREATOR');
+    await tap(env, U, BUTTONS.register[L]);
+    await tap(env, U, BUTTONS.complete[L]);
+  } else {
     await startIn(env, U, L, oc.untrusted_affiliate_claim ? 'ref_QAUNVERIFIED' : undefined);
-    await tap(env, U, 'M_S Trading');
+    await tap(env, U, BUTTONS.register[L]);
+    await tap(env, U, 'M_S Trading'); // the question follows Register Now; the answer completes the registration
+    await tap(env, U, BUTTONS.complete[L]);
   }
-  await tap(env, U, BUTTONS.register[L]);
   report.enrollmentPriceMinor = q<{ price_minor: number }>('SELECT price_minor FROM enrollments ORDER BY created_at DESC LIMIT 1')?.price_minor ?? null;
   log(`  enrolled (${L}): order price ${birr(report.enrollmentPriceMinor ?? 0)} ETB, trusted context ${birr(oc.required_amount_minor)} ETB`);
   if (report.enrollmentPriceMinor !== oc.required_amount_minor) return finish('setup: enrollment price does not match the trusted order context');

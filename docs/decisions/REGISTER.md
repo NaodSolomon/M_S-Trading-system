@@ -278,3 +278,11 @@ The 005B package supersedes D24's website role and file handling.
 | D-96 | The masterclass video is a Telegram file id (`MASTERCLASS_VIDEO_FILE_ID`, found with `/videoid`); hidden until configured; visible to everyone only with `MASTERCLASS_VIDEO_PUBLIC=true`, otherwise to paid customers with active access | Founder request; public approval PENDING |
 | D-97 | Display names (campaign, affiliate) come from the database and are corrected there with owner-operated updates; no migration; the affiliate code `CREATOR` is unchanged | CONFIRMED (founder) |
 
+## Decisions (MC-FINAL-PRICING-003, 2026-12-16)
+
+| ID | Decision | Status |
+|---|---|---|
+| D-98 | Discount disclosure timing: the welcome shows no price or discount for anyone; a Kmoney link is recorded internally and its discount is shown when Register Now is pressed; other customers answer the neutral question first (inside registration) and then see their discount message | CONFIRMED (founder) |
+| D-99 | Founder-approved discount messages for Kmoney, Bertemios and M_S Trading in English and Amharic (WO-08/09), amounts taken from the campaign; compact price uses "Birr" | CONFIRMED (founder) |
+| D-100 | Registration is open independently of `PAYMENT_FLOW_ENABLED` (campaign active and in dates); payment steps and claims stay behind the payment gate. A separate "Complete Registration" button creates the enrollment (wording P-REG-01 developer-proposed) | Registration CONFIRMED (founder); button wording AWAITING APPROVAL |
+

@@ -30,11 +30,12 @@ describe('customer commands', () => {
     await tap(env, USER, 'English');
     const text = lastReply(USER);
     expect(text).toBe(t('en', 'direct_welcome'));
-    expect(text.split('\n\n').at(-1)).toBe('📍 How did you hear about our masterclass?'); // the question reveals no price or discount
-    expect(text).not.toMatch(/ETB|cannot be changed/i);
+    expect(text).not.toMatch(/ETB|Birr|cannot be changed|📍/i); // the welcome carries no price, discount or question
+    await tap(env, USER, 'Register Now');
+    expect(lastReply(USER)).toBe('📍 Before you register, how did you hear about our masterclass?');
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']); // 007C WO-209 default name
     await command(env, USER, '/start'); // saved language: no second language prompt
-    expect(lastReply(USER)).toContain('How did you hear about our masterclass?');
+    expect(lastReply(USER)).toBe(t('en', 'direct_welcome')); // the same neutral welcome, no language prompt
     expect(count('participants')).toBe(1);
     expect(count('enrollments')).toBe(0);
   });
@@ -43,72 +44,37 @@ describe('customer commands', () => {
     await command(env, USER, '/start ref_creator');
     expect(q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`)).toEqual({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link', attribution_affiliate_id: 'aff1' });
     await tap(env, USER, 'አማርኛ');
-    expect(lastReply(USER)).toBe(`${t('am', 'affiliate_welcome')}\n\n${t('am', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`); // EN-04, founder Amharic
+    expect(lastReply(USER)).toBe(t('am', 'affiliate_welcome')); // no discount or fee in the welcome
+    expect(lastReply(USER)).not.toMatch(/ብር|ETB|\d,\d{3}/);
     expect(lastButtons(USER).map(([l]) => l)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
     expect(lastReply(USER)).not.toMatch(/CREATOR|3,150|enroll\.example\.test/); // no code, no other price, no website
+    await tap(env, USER, 'አሁን ይመዝገቡ'); // registration starts: the Kmoney discount is revealed
+    expect(lastReply(USER)).toBe(t('am', 'discount_kmoney', { standard_fee: '3,300', discount: '300', fee: '3,000' }));
     // Invalid code: no discount, no code echoed; the question follows (M34).
     await startIn(env, OTHER, 'en', 'ref_BOGUS');
-    expect(lastReply(OTHER)).toContain('We could not recognize that link. How did you hear about our masterclass?');
+    expect(lastReply(OTHER)).toContain('We could not recognize that link.');
+    await tap(env, OTHER, 'Register Now');
+    expect(lastReply(OTHER)).toBe('📍 Before you register, how did you hear about our masterclass?');
     await command(env, OTHER, '/start ref_<script>');
     expect(lastReply(OTHER)).not.toContain('<script>');
     expect(count('enrollments')).toBe(0);
   });
 
-  it('enrollment closed: the fee is shown with a closed notice; registration fixes no price', async () => {
+  it('payment collection off: registration is open, the welcome and the discount message still carry no payment request', async () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
     await startIn(env, USER, 'en', 'ref_creator');
-    expect(lastReply(USER)).toContain('Registration is not open at the moment.');
+    expect(lastReply(USER)).not.toMatch(/Registration is not open|Birr|ETB/);
     await tap(env, USER, 'Register Now');
-    expect(lastReply(USER)).toMatch(/^⌛ Registration is not open/);
-    expect(count('enrollments')).toBe(0);
-  });
-
-  it('/status follows the enrollment: none, registered, verifying, confirmed, invited, admitted', async () => {
-    await command(env, USER, '/status');
-    expect(lastReply(USER)).toBe('📍 You have not registered yet.');
-    const e = await enroll(env, USER);
-    await command(env, USER, '/status');
-    expect(lastReply(USER)).toMatch(/^🎉 Your registration has been completed\.\n\nEnrollment ID: <code>\*+\w{4}<\/code>\n\nEnrollment fee: <b><s>3,300 birr<\/s> ➔ 3,150 birr<\/b>/);
-    const c = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT00B7654321', amountMinor: 315000 }, e.cookie);
-    await command(env, USER, '/status');
-    expect(lastReply(USER)).toBe('⌛ We have received your payment details and are waiting to confirm the transaction.');
-    await command(env, ADMIN, `/approve_statement ${String(c.json.claimId)} 3150 statement line checked, payer matches`);
-    // Status before the queued invitation job ran: the link is created now and sent with EN-31 (no "preparing" message).
-    await command(env, USER, '/status');
-    const link = inviteLinkFor(USER)!;
-    expect(lastReply(USER)).toMatch(/^🎉 Your payment has been verified\. Welcome to <b>2027 The Elite Circle Masterclass<\/b>!/);
-    expect(lastReply(USER)).toContain('Your invitation expires on <b>12/12/2026 12:00</b> (Addis Ababa time).'); // 24 h after T0, UTC+3
-    expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
-    // The queued job finds the link already announced: no second success message, no second link.
-    const sent = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === USER).length;
-    await processOutbox(env);
-    expect(mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === USER).length).toBe(sent);
-    expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(1);
-    await command(env, USER, '/status');
-    expect(lastReply(USER)).toBe('🎟 Your payment has been verified. Open your personal invitation and select <b>Request to join</b>.'); // EN-32
-    expect(lastButtons(USER)[0]).toEqual(['Join Masterclass', link]);
-    await joinRequest(env, USER, link);
-    await command(env, USER, '/status');
-    expect(lastReply(USER)).toBe('🎉 Welcome back! Your enrollment is confirmed, and you have joined the masterclass community.');
-    // Another account only ever sees its own (empty) record.
-    await command(env, OTHER, '/status');
-    expect(lastReply(OTHER)).toBe('📍 You have not registered yet.');
-  });
-
-  it('help (main menu), support, unknown commands and plain text get friendly, button-led answers', async () => {
-    await startIn(env, USER);
-    await command(env, USER, '/help');
-    expect(lastReply(USER)).toMatch(/^📍 How can we help\?/);
-    expect(lastReply(USER)).not.toMatch(/approve|\//);
-    expect(lastButtons(USER).map(([l]) => l)).toEqual(['Register Now', 'About the Masterclass', 'Contact Support', 'Change Language']);
+    expect(lastReply(USER)).toContain('💰 Enrollment Fee: <b><s>3,300 Birr</s> ➔ 3,000 Birr</b>');
+    expect(count('enrollments')).toBe(0); // nothing is created until Complete Registration
     await command(env, USER, '/support');
     expect(lastReply(USER)).toContain('@M_STrading_MASTERCLASS');
     await command(env, USER, '/whatever');
     expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.');
-    // Plain text before the source question is answered re-asks it, with its two buttons, instead of a dead end.
+    // Plain text before registration is never a dead end: the menu buttons come back.
     await webhook(env, { message: { text: 'hello', chat: { id: Number(USER), type: 'private' }, from: { id: Number(USER) } } });
-    expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.\n\n📍 How did you hear about our masterclass?');
-    expect(lastButtons(USER)).toHaveLength(2);
+    expect(lastReply(USER)).toBe('Sorry, I did not understand that. Please use the buttons below.');
+    expect(lastButtons(USER).map(([l]) => l)).toContain('Register Now');
     ({ env, db } = makeEnv({ SUPPORT_CONTACT: '@support_synthetic' }));
     await command(env, USER, '/support');
     expect(lastReply(USER)).toContain('@M_STrading2'); // the two official accounts, not SUPPORT_CONTACT

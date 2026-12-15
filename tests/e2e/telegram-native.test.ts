@@ -70,8 +70,9 @@ async function processNext() {
 /** Started, language picked, source answered, registered. */
 async function registered(u: string, l: 'en' | 'am' = 'en', answer = I2) {
   await startIn(env, u, l);
-  await tap(env, u, answer);
   await tap(env, u, BUTTONS.register[l]);
+  await tap(env, u, answer);
+  await tap(env, u, BUTTONS.complete[l]);
 }
 async function atReceiptStep(u: string, provider: 'CBE' | 'telebirr' = 'CBE', l: 'en' | 'am' = 'en', answer = I2) {
   await registered(u, l, answer);
@@ -96,7 +97,7 @@ describe('language selection and persistence (WO-065/066)', () => {
   it('Amharic and English selection; the saved language survives a backend restart and is not asked again', async () => {
     await startIn(env, U, 'am');
     expect(lastReply(U)).toBe(t('am', 'direct_welcome'));
-    expect(labels(U)).toEqual([I2, 'M_S Trading']);
+    expect(labels(U)).toEqual(['አሁን ይመዝገቡ', 'ስለ ማስተርክላሱ', 'ድጋፍ ያግኙ']);
     expect(lang(U)).toBe('am');
     env = { ...env }; // a new Worker isolate: only D1 state carries over
     await command(env, U, '/start');
@@ -112,11 +113,16 @@ describe('language selection and persistence (WO-065/066)', () => {
     expect(lastReply(U)).toBe(t('en', 'language_choose'));
     await tap(env, U, 'አማርኛ');
     expect(lastReply(U)).toBe(`${t('am', 'language_updated')}\n\n${t('am', 'direct_welcome')}`);
+    await tap(env, U, 'አሁን ይመዝገቡ');
     await tap(env, U, I2);
+    expect(lastReply(U)).toBe(t('am', 'discount_bertemios', { standard_fee: '3,300', discount: '300', fee: '3,000' }));
     await command(env, U, '/help');
     await tap(env, U, BUTTONS.language.am);
     await tap(env, U, 'English');
-    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`);
+    expect(lastReply(U)).toBe(`${t('en', 'language_updated')}\n\n${t('en', 'direct_welcome')}`); // source kept, nothing announced by the language change
+    expect(q('SELECT acquisition_source s FROM participants')).toEqual({ s: 'influencer2' });
+    await tap(env, U, 'Register Now');
+    expect(lastReply(U)).toBe(t('en', 'discount_bertemios', { standard_fee: '3,300', discount: '300', fee: '3,000' }));
   });
 
   it('invalid, expired, foreign and group language presses change nothing', async () => {
@@ -147,13 +153,17 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     const before = row();
     expect(before).toMatchObject({ acquisition_source: 'influencer1', attribution_method: 'affiliate_link' });
     await tap(env, U, 'አማርኛ');
-    expect(lastReply(U)).toBe(`${t('am', 'affiliate_welcome')}\n\n${t('am', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })}`);
+    expect(lastReply(U)).toBe(t('am', 'affiliate_welcome')); // no fee or discount in the welcome
+    expect(lastReply(U)).not.toMatch(/ብር|\d,\d{3}/);
+    await tap(env, U, 'አሁን ይመዝገቡ');
+    expect(lastReply(U)).toBe(t('am', 'discount_kmoney', { standard_fee: '3,300', discount: '300', fee: '3,000' }));
     expect(lastReply(U)).not.toMatch(/3,150/);
     await command(env, U, '/start ref_CREATOR'); // repeated link: still once
     await command(env, U, '/language');
     await tap(env, U, 'English');
     expect(row()).toEqual(before);
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'Complete Registration');
     expect(q('SELECT price_minor FROM enrollments')).toEqual({ price_minor: 300000 });
     await command(env, U, '/language');
     await tap(env, U, 'አማርኛ');
@@ -162,23 +172,25 @@ describe('affiliate link, pricing and attribution across language changes (WO-06
     expect(n(`audit_log WHERE action = 'attribution_recorded'`)).toBeLessThanOrEqual(1);
   });
 
-  it('direct entry: exactly two choices, no price or discount before the answer, then only the matching fee', async () => {
+  it('direct entry: the question follows Register Now with exactly two choices, no price or discount before the answer, then the matching message', async () => {
     for (const [u, l] of [['7800000011', 'en'], ['7800000012', 'am']] as const) {
       await startIn(env, u, l);
+      expect(lastReply(u)).not.toMatch(/ETB|Birr|ብር|\d,\d{3}/); // no price in the welcome
+      await tap(env, u, l === 'en' ? 'Register Now' : 'አሁን ይመዝገቡ');
       expect(labels(u)).toEqual([I2, 'M_S Trading']);
-      expect(lastReply(u)).not.toMatch(/ETB|ብር|\d,\d{3}/); // no price anywhere
-      expect(lastReply(u).split('\n\n').at(-1)).not.toMatch(/discount|ቅናሽ|🎁/i); // and the question itself hints at no discount
+      expect(lastReply(u)).not.toMatch(/ETB|Birr|ብር|\d,\d{3}|discount|ቅናሽ|🎁/i); // and the question itself hints at no discount
     }
     await tap(env, '7800000011', I2);
-    expect(lastReply('7800000011')).toBe(t('en', 'fee_discount', { standard_fee: '3,300', discount: '300', fee: '3,000' })); // 007C WO-210
+    expect(lastReply('7800000011')).toBe(t('en', 'discount_bertemios', { standard_fee: '3,300', discount: '300', fee: '3,000' }));
     await tap(env, '7800000012', 'M_S Trading');
-    expect(lastReply('7800000012')).toBe(t('am', 'fee_discount', { standard_fee: '3,300', discount: '150', fee: '3,150' }));
+    expect(lastReply('7800000012')).toBe(t('am', 'discount_ms', { standard_fee: '3,300', discount: '150', fee: '3,150' }));
     expect(lastReply('7800000012')).not.toMatch(/3,000 ብር/);
   });
 
-  it('an invalid link gives the two-option question (no discount from the link itself)', async () => {
+  it('an invalid link grants nothing: the neutral welcome, then the two-option question', async () => {
     await startIn(env, U, 'en', 'ref_NOPE');
     expect(lastReply(U)).toBe(t('en', 'invalid_link'));
+    await tap(env, U, 'Register Now');
     expect(labels(U)).toEqual([I2, 'M_S Trading']);
     expect(row()).toMatchObject({ acquisition_source: null });
   });

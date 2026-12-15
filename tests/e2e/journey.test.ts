@@ -24,7 +24,11 @@ async function journey(user: string, how: { link?: string; answer?: string }, re
   clock.now = () => at;
   // 1-3. Bot start; source from the validated link, or from the questionnaire; price decided by the server.
   await startIn(env, user, 'en', how.link);
-  if (how.answer) await tap(env, user, how.answer);
+  if (how.answer) {
+    await tap(env, user, 'Register Now');
+    await tap(env, user, how.answer);
+    await tap(env, user, 'Complete Registration');
+  }
   // 4. Registration begins (bot), 5. completes (web login; no amount is ever sent by the client).
   await command(env, user, '/register');
   const e = await enroll(env, user, undefined, null);

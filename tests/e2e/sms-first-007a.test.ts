@@ -105,8 +105,9 @@ async function readerSays(fields: Record<string, unknown>) {
 }
 async function atReceiptStep(u: string) {
   await startIn(env, u, 'en');
-  await tap(env, u, I2);
   await tap(env, u, BUTTONS.register.en);
+  await tap(env, u, I2);
+  await tap(env, u, BUTTONS.complete.en);
   await call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH); // processor liveness
   await tap(env, u, BUTTONS.receipt.en);
   await tap(env, u, 'CBE');

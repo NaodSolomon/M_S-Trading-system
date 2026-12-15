@@ -24,11 +24,13 @@ describe('disabled (default): first touch is final', () => {
   it('a second /start keeps language, source and price', async () => {
     make();
     await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     const before = row();
     await command(env, U, '/start ref_CREATOR');
     expect(row()).toEqual(before);
-    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,150 birr</b>');
+    expect(lastReply(U)).toContain('<b><s>3,300 Birr</s> ➔ 3,150 Birr</b>');
   });
 });
 
@@ -37,37 +39,45 @@ describe('enabled: repeatable demonstrations for an unregistered account', () =>
 
   it('M_S Trading, then a Kmoney link, then plain /start: each starts fresh with the language picker', async () => {
     await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
-    expect(row()).toMatchObject({ s: 'client_ads', language: 'en' });
+    expect(row()).toMatchObject({ s: 'client_ads', language: 'en' }); // answered, not yet registered
     await command(env, U, '/start ref_CREATOR');
     expect(lastReply(U)).toBe(t('en', 'welcome_language')); // language asked again
     expect(row()).toMatchObject({ s: 'influencer1', m: 'affiliate_link', language: null }); // the new link is recorded, the old source is gone
     await tap(env, U, 'English');
-    expect(lastReply(U)).toContain('<b><s>3,300 birr</s> ➔ 3,000 birr</b>');
+    expect(lastReply(U)).not.toMatch(/Birr|ETB/); // the welcome reveals nothing
+    await tap(env, U, 'Register Now');
+    expect(lastReply(U)).toContain('💰 Enrollment Fee: <b><s>3,300 Birr</s> ➔ 3,000 Birr</b>');
     expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
     await command(env, U, '/start');
     expect(lastReply(U)).toBe(t('en', 'welcome_language'));
     expect(row()).toEqual({ language: null, s: null, m: null, a: null });
     await tap(env, U, 'አማርኛ');
+    await tap(env, U, 'አሁን ይመዝገቡ');
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']); // ordinary question again
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'demo_reset'`).n).toBe(3);
   });
 
   it('old questionnaire buttons cannot overwrite the new conversation', async () => {
     await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
     const old = lastButtons(U).find(([l]) => l === 'Bertemios')![1];
     await command(env, U, '/start');
     await press(env, U, old);
     expect(row()).toMatchObject({ s: null });
     await command(env, U, '/start');
     await tap(env, U, 'English');
+    await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
     expect(row()).toMatchObject({ s: 'client_ads' });
   });
 
   it('/help, /status and /language never reset anything', async () => {
     await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
     await tap(env, U, 'Bertemios');
+    await tap(env, U, 'Complete Registration');
     const before = row();
     for (const c of ['/help', '/status', '/language']) await command(env, U, c);
     expect(row()).toEqual(before);
@@ -76,8 +86,9 @@ describe('enabled: repeatable demonstrations for an unregistered account', () =>
 
   it('a registered customer is never reset and keeps every financial record', async () => {
     await startIn(env, U, 'en');
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     const snap = () => ({
       participants: row(), e: q('SELECT count(*) n, min(price_minor) p, min(status) s FROM enrollments'),
       claims: q('SELECT count(*) n FROM payment_claims'), audit: q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`),
@@ -102,7 +113,9 @@ describe('production', () => {
   it('ignores the setting entirely (first touch stays final)', async () => {
     make({ DEMO_RESET_ON_START: 'true', ENVIRONMENT: 'production' });
     await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     const before = row();
     await command(env, U, '/start');
     expect(row()).toEqual(before);

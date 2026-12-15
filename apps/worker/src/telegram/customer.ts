@@ -8,7 +8,7 @@ import { clock, config, getCampaign, nowIso, outboxStmt, randomId, type Campaign
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { CAMPAIGN_TITLE, referencePrice } from '@mc/domain';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, type ParticipantRow } from '../attribution/index.ts';
-import { createEnrollment, enrollmentOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
+import { createEnrollment, enrollmentOpen, registrationOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
 import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
 import { telegram, TelegramApiError } from './client.ts';
@@ -115,15 +115,16 @@ async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   return reply;
 }
 
-/** Where the customer is now: question, fee, or enrollment status. Shared by /start, language change and Continue. */
+/** Where the customer is now: the neutral welcome (no price, no question) or the enrollment status. Shared by /start, language change and Continue. */
 async function home(ctx: Ctx, opts: { badLink?: boolean } = {}): Promise<BotReply> {
   const db = ctx.env.DB;
   const camp = await getCampaign(db);
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
   if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
   const p = await ensureParticipant(db, ctx.who.id);
-  if (!p.acquisition_source) return askSource(ctx, camp, opts.badLink ? 'invalid_link' : 'direct_welcome');
-  return feeView(ctx, camp, p);
+  // A recorded source (link or earlier answer) is never announced here: the discount is revealed when registration starts.
+  const key: MessageKey = !p.acquisition_source && opts.badLink ? 'invalid_link' : p.attribution_method === 'affiliate_link' ? 'affiliate_welcome' : 'direct_welcome';
+  return view(ctx, msg(ctx, key), [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')], supportRow(ctx)]);
 }
 
 /** The two-option questionnaire: no price, no discount, no warning (owner decision, both specifications). */
@@ -132,30 +133,41 @@ async function askSource(ctx: Ctx, camp: Campaign, key: MessageKey): Promise<Bot
   return { ...r, reply_markup: await openPrompt(ctx.env, ctx.who.id, camp.id) };
 }
 
-function feeView(ctx: Ctx, camp: Campaign, p: ParticipantRow): BotReply {
-  const category = categoryOfRow(p);
-  const price = priceOf(ctx.env, camp, category);
-  const fee = birr(price);
-  const affiliate = p.attribution_method === 'affiliate_link';
-  // Every ordinary category is discounted against the original reference price (3,300 ETB): the fee is shown with the
-  // original, the discount and the fee, only after the source is known (never before the answer). The fee itself is
-  // the server-side category price; nothing here is hard-coded.
+/**
+ * Registration step 1 (source known, from the link or the answer): the approved discount message for that source, with
+ * a button that completes the registration. Nothing is created yet, so an unregistered account can still be restarted.
+ * Amounts are the campaign's (reference, discount, fee); the fee is the server-side category price that the enrollment
+ * will freeze, so the advertised price is the price the system will expect.
+ */
+async function discountView(ctx: Ctx, camp: Campaign, p: ParticipantRow): Promise<BotReply> {
+  if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
+  const price = priceOf(ctx.env, camp, categoryOfRow(p));
   const reference = referencePrice(camp);
-  const parts = [
-    ...(affiliate ? [msg(ctx, 'affiliate_welcome')] : []),
-    price < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), fee }) : msg(ctx, 'fee', { fee }),
-  ];
-  if (!enrollmentOpen(ctx.env, camp)) parts.push(msg(ctx, 'registration_closed'));
-  const rows = [[nav(ctx.lang, 'register', 'register'), nav(ctx.lang, 'about', 'about')]];
-  if (affiliate) rows.push(supportRow(ctx));
-  return view(ctx, parts, rows);
+  const key = ({ influencer1_link: 'discount_kmoney', influencer2: 'discount_bertemios', client_ads: 'discount_ms' } as Record<string, MessageKey>)[categoryOfRow(p)];
+  const fee = birr(price);
+  const announce = key && price < reference ? msg(ctx, key, { standard_fee: birr(reference), discount: birr(reference - price), fee }) : msg(ctx, 'fee', { fee });
+  return view(ctx, announce, [[nav(ctx.lang, 'complete', 'complete')], supportRow(ctx)]);
 }
 
-/** After a questionnaire answer (callback): the fee for that source and the next step. */
+/** Registration step 2 (Complete Registration): creates the enrollment at the frozen category price and confirms it. No payment is involved. */
+async function completeRegistration(ctx: Ctx): Promise<BotReply> {
+  const db = ctx.env.DB;
+  const camp = await getCampaign(db);
+  if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
+  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx); // a repeated press creates nothing and announces nothing twice
+  const p = await ensureParticipant(db, ctx.who.id);
+  if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
+  if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
+  const made = await createEnrollment(ctx.env, camp, p, await unusedKeyHash(), `tg:${ctx.who.id}`);
+  if ('error' in made) return askSource(ctx, camp, 'register_needs_source');
+  return registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!);
+}
+
+/** After a questionnaire answer (callback): the discount message for that source. */
 export async function sourceRecorded(env: Env, who: Who): Promise<{ toast: string; reply: BotReply }> {
   const ctx = await ctxOf(env, who);
   const camp = await getCampaign(env.DB);
-  return { toast: msg(ctx, 'source_thanks'), reply: camp ? feeView(ctx, camp, await ensureParticipant(env.DB, who.id)) : view(ctx, msg(ctx, 'no_campaign')) };
+  return { toast: msg(ctx, 'source_thanks'), reply: camp ? await discountView(ctx, camp, await ensureParticipant(env.DB, who.id)) : view(ctx, msg(ctx, 'no_campaign')) };
 }
 
 /** Refused questionnaire presses (M37/M38/M42). */
@@ -286,17 +298,14 @@ async function register(ctx: Ctx): Promise<BotReply> {
   await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), ctx.who.name, p.id).run();
   if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
   if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
-  if (!enrollmentOpen(ctx.env, camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
-  const made = await createEnrollment(ctx.env, camp, p, await unusedKeyHash(), `tg:${ctx.who.id}`);
-  if ('error' in made) return askSource(ctx, camp, 'register_needs_source');
-  return registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!);
+  return discountView(ctx, camp, p);
 }
 
 /** The fee the customer was quoted (frozen on the enrollment), compact against the reference price when it is a discount. */
 async function registeredView(ctx: Ctx, e: { id: string; price_minor: number }) {
   const camp = await getCampaign(ctx.env.DB);
   const reference = camp ? referencePrice(camp) : 0;
-  const fee_line = { raw: e.price_minor < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), fee: birr(e.price_minor) }) : `<b>${birr(e.price_minor)} ${ctx.lang === 'am' ? 'ብር' : 'birr'}</b>` };
+  const fee_line = { raw: e.price_minor < reference ? msg(ctx, 'fee_discount', { standard_fee: birr(reference), fee: birr(e.price_minor) }) : `<b>${birr(e.price_minor)} ${ctx.lang === 'am' ? 'ብር' : 'Birr'}</b>` };
   return view(ctx, msg(ctx, 'registered', { masked_enrollment_id: maskId(e.id), fee_line }), [[nav(ctx.lang, 'payinfo', 'payinfo'), nav(ctx.lang, 'receipt', 'receipt')], supportRow(ctx)]);
 }
 
@@ -417,6 +426,8 @@ async function pay(ctx: Ctx): Promise<BotReply> {
   const e = await enrollmentOf(ctx.env, ctx.who.id);
   if (!e) return notRegistered(ctx);
   if (e.status !== 'pending_payment') return status(ctx);
+  // Registration is open without payment collection; the payment step is not, and says so truthfully.
+  if (!config(ctx.env).paymentFlow) return view(ctx, msg(ctx, 'payment_unavailable'), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
   if (!enrollmentOpen(ctx.env, await getCampaign(db))) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
   if (await db.prepare(`SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review')`).bind(e.id).first()) return submitView(ctx, 'claim_open');
   if ((await getFlow(db, ctx.who.id))?.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
@@ -679,14 +690,6 @@ export async function plainText(env: Env, who: Who, text: string): Promise<BotRe
   if (text.trim() && (await takeCompose(env, who.id))) return supportText(ctx, text.trim());
   const f = await getFlow(env.DB, who.id);
   if (f) return flowText(ctx, f, text);
-  // Interrupted before answering the question: ask it again (fresh buttons) instead of a dead end.
-  const p = await participantByTelegram(env.DB, who.id);
-  const camp = await getCampaign(env.DB);
-  if (camp && p && !p.acquisition_source && !(await enrollmentOf(env, who.id))) {
-    const { reply_markup } = (await askSource(ctx, camp, 'direct_welcome')) as { reply_markup: unknown };
-    const question = msg(ctx, 'direct_welcome').split('\n\n').at(-1)!; // M07's question line, without the welcome header
-    return { ...(view(ctx, [msg(ctx, 'not_understood'), question]) as { text: string; parse_mode: 'HTML' }), reply_markup };
-  }
   return view(ctx, msg(ctx, 'not_understood'), await menuRows(ctx));
 }
 
@@ -703,6 +706,7 @@ export async function unknownCommand(env: Env, who: Who): Promise<BotReply> {
 type Handler = (ctx: Ctx) => Promise<BotReply> | BotReply;
 const NAV: Record<string, Handler> = {
   register,
+  complete: completeRegistration,
   video,
   about,
   support,

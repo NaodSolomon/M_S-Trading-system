@@ -351,7 +351,7 @@ function renderOperations(o) {
   s.append(sec('Influencer email report'), el('div', { class: 'kpis' }, kpi('Delivery mode', e.mode === 'mock' ? 'Simulated' : e.live ? 'Live (Resend)' : e.mode === 'resend' ? 'Live set up, off' : 'Disabled', e.mode === 'mock' ? 'mock transport: no email is sent' : null), kpi('Recipient configured', e.recipientConfigured ? 'Yes' : 'No'), kpi('Last completed period', e.lastCompletedPeriod ? when(e.lastCompletedPeriod).slice(0, 10) : 'none', null, 'text'),
     kpi('Last simulated delivery', when(e.lastSimulatedDelivery), null, 'text'), kpi('Last real delivery', when(e.lastRealDelivery), null, 'text'), kpi('Reports needing attention', e.needsAttention), kpi('Queued reports', e.queued)));
   s.append(sec('Safety flags'), el('div', { class: 'panel status' },
-    row('Payment flow', 'Customers can register and submit payment claims', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
+    row('Payment flow', 'Customers can submit payment claims (registration is open independently)', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
     row('Test payment events', 'Messages from test senders', pill(o.flags.syntheticEventsAllowed ? 'Allowed (test)' : 'Refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok')),
     row('Automatic matching', 'CBE ' + (o.flags.autoMatch.cbe ? 'on' : 'off') + ' · Telebirr ' + (o.flags.autoMatch.telebirr ? 'on' : 'off'), pill(o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'On' : 'Off', o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'warn' : 'ok')),
     row('Telegram mode', 'How the bot talks to Telegram', pill(o.flags.telegramMode, 'neutral'))));

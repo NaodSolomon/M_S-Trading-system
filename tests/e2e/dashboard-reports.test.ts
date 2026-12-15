@@ -110,6 +110,7 @@ async function campaignDay() {
   const ca = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00001', amountMinor: 300000 }, a.cookie);
   await command(env, ADMIN, `/approve_statement ${String(ca.json.claimId)} 3000 statement line checked, synthetic`);
   await startIn(env, '7500000011');
+  await tap(env, '7500000011', 'Register Now');
   await tap(env, '7500000011', 'M_S Trading');
   const b = await enroll(env, '7500000011', undefined, null);
   const cb = await call(env, 'POST', '/api/claims', { provider: 'cbe', reference: 'FT26RPT00002', amountMinor: 315000 }, b.cookie);

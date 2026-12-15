@@ -23,8 +23,9 @@ const say = (from: string, text: string) => webhook(env, { message: { text, chat
 /** Started in a language, answered M_S Trading (3,300 ETB), registered. */
 async function registered(l: 'en' | 'am' = 'en', u = U) {
   await startIn(env, u, l);
-  await tap(env, u, 'M_S Trading');
   await tap(env, u, BUTTONS.register[l]);
+  await tap(env, u, 'M_S Trading');
+  await tap(env, u, BUTTONS.complete[l]);
 }
 
 describe('command inventory (TG-WO-012)', () => {
@@ -212,8 +213,9 @@ describe('/help adapts to the customer (TG-WO-008, TG-WO-009)', () => {
     await command(env, U, '/help');
     expect(labels()).toEqual(['Register Now', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await say(U, 'hi'); // unanswered question: asked again, with fresh answer buttons
-    await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
     await command(env, U, '/help');
     expect(labels()).toEqual(['Submit Receipt', 'Check Status', 'Payment Information', 'About the Masterclass', 'Contact Support', 'Change Language']);
     await tap(env, U, 'Submit Receipt');

@@ -1,6 +1,7 @@
 // WO-056/057: Telegram-first enrollment. The whole customer journey happens in the bot (no website call), for the
 // three active sources: Influencer 1 link (3,000 ETB), Influencer 2 answer (3,150 ETB since 007C), M_S Trading answer
 // (3,300 ETB). Mock Telegram transport, synthetic device and synthetic references.
+import { t } from '../../apps/worker/src/telegram/messages.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, T0, clock, command, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
 import { creditEvent, pairDevice, sendEvents } from '../helpers/device.ts';
@@ -19,14 +20,16 @@ const say = (from: string, text: string) => webhook(env, { message: { text, chat
 /** Start (pick English) -> (answer) -> Register Now -> Submit Receipt -> receiving account -> Enter Reference Manually -> reference (EN-24). */
 async function telegramJourney(user: string, how: { link?: string; answer?: string }, provider: 'CBE' | 'telebirr', reference: string) {
   await startIn(env, user, 'en', how.link);
+  expect(lastReply(user)).not.toMatch(/\d,\d{3}|Birr|ETB/); // the welcome carries no price or discount, for a link customer too
+  await tap(env, user, 'Register Now');
   if (how.answer) {
     expect(lastButtons(user).map(([l]) => l)).toEqual(['Creator Two (SYNTHETIC)', 'M_S Trading']);
-    expect(lastReply(user)).not.toMatch(/ETB/); // no price before the source is known
+    expect(lastReply(user)).not.toMatch(/ETB|Birr/); // no price before the source is known
     await tap(env, user, how.answer);
   }
-  expect(lastReply(user)).toMatch(/<b><s>3,300 birr<\/s> ➔ 3,(000|150) birr<\/b>/);
-  await tap(env, user, 'Register Now');
-  expect(lastReply(user)).toMatch(/^🎉 Your registration has been completed\.[\s\S]*Enrollment fee: <b><s>3,300 birr<\/s> ➔ 3,(000|150) birr<\/b>/);
+  expect(lastReply(user)).toMatch(/^🎉 Congratulations![\s\S]*<b><s>3,300 Birr<\/s> ➔ 3,(000|150) Birr<\/b>$/); // the discount comes first
+  await tap(env, user, 'Complete Registration');
+  expect(lastReply(user)).toMatch(/^🎉 Your registration has been completed\.[\s\S]*Enrollment fee: <b><s>3,300 Birr<\/s> ➔ 3,(000|150) Birr<\/b>/);
   await tap(env, user, 'Submit Receipt');
   expect(lastButtons(user).map(([l]) => l)).toEqual(['CBE', 'telebirr', 'Cancel']);
   await tap(env, user, provider);
@@ -96,8 +99,9 @@ describe('Telegram claim conversation safety', () => {
   const U = '7700000010';
   async function registered(answer = 'M_S Trading') {
     await startIn(env, U);
-    await tap(env, U, answer);
     await tap(env, U, 'Register Now');
+    await tap(env, U, answer);
+    await tap(env, U, 'Complete Registration');
   }
   const claimFlow = () => q<{ step: string } | undefined>(`SELECT step FROM bot_flows WHERE telegram_user_id = ?`, U);
 
@@ -152,12 +156,13 @@ describe('Telegram claim conversation safety', () => {
     expect(n('payment_claims')).toBe(0);
   });
 
-  it('enrollment closed: Register Now fixes no price and /pay is refused', async () => {
+  it('payment collection off: registration still completes at the quoted price, /pay says payment is not open', async () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
     await registered();
-    expect(lastReply(U)).toMatch(/Registration is not open/);
-    expect(n('enrollments')).toBe(0);
+    expect(lastReply(U)).toMatch(/Your registration has been completed/);
+    expect(n('enrollments')).toBe(1);
     await say(U, '/pay');
-    expect(lastReply(U)).toMatch(/You have not registered yet/);
+    expect(lastReply(U)).toBe(t('en', 'payment_unavailable'));
+    expect(claimFlow()).toBeUndefined();
   });
 });
