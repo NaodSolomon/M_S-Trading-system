@@ -298,7 +298,8 @@ describe('automated reconciliation (synthetic)', () => {
   });
 
   it.each(['production', '', 'prod', 'staging'])('ENVIRONMENT=%j ignores synthetic templates and refuses synthetic events (SEC-05)', async (name) => {
-    ({ env, db } = makeEnv({ ...AUTO, ENVIRONMENT: name }));
+    // 007D: a misspelled environment is a gated bot, so the pairing admin and the claimant must be listed.
+    ({ env, db } = makeEnv({ ...AUTO, ENVIRONMENT: name, TELEGRAM_TEST_USER_IDS: `${ADMIN},7100000008` }));
     d = await pair();
     expect((await signed(d, '/device/events', { events: [credit()] })).json.acks?.[0]?.reason).toBe('synthetic_not_allowed');
     const c = await claim('7100000008', 'FT00A1234568', { payerHint: '9876' });

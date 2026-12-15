@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 async function setup(queue: Record<string, unknown>[], workerDown = false) {
-  const { env } = makeEnv();
+  const { env } = makeEnv({ TELEGRAM_TEST_USER_IDS: `${TESTER},${ADMIN}` }); // dev:live gives the Worker the same list (007D)
   const offsets: number[] = [];
   const tg = createServer(async (req, res) => {
     const params = JSON.parse((await body(req)) || '{}');

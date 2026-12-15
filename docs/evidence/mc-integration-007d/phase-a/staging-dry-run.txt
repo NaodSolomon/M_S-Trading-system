@@ -1,0 +1,37 @@
+ ⛅️ wrangler 4.173.1
+────────────────────
+▲ [WARNING] USE `cf`, THE CLOUDFLARE CLI
+  `cf` 1.0 is now Cloudflare's recommended default CLI.
+  Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+  For Workers, `cf` offers typed configuration and reusable builds.
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+  Each option requires explicit user approval before running or installing `cf` or changing the project.
+  Read the docs at https://developers.cloudflare.com/cf/
+  Set WRANGLER_HIDE_BANNER=true to hide the Wrangler banner.
+Total Upload: 1151.59 KiB / gzip: 243.50 KiB
+Your Worker has access to the following bindings:
+Binding                                                                           Resource                  
+env.DB (ms-trading-enrollment-staging)                                            D1 Database               
+env.ENVIRONMENT ("test")                                                          Environment Variable      
+env.TELEGRAM_MODE ("live")                                                        Environment Variable      
+env.TELEGRAM_BOT_USERNAME ("mstrading1bot")                                       Environment Variable      
+env.PAYMENT_FLOW_ENABLED ("false")                                                Environment Variable      
+env.AUTO_MATCH_CBE_ENABLED ("false")                                              Environment Variable      
+env.AUTO_MATCH_TELEBIRR_ENABLED ("false")                                         Environment Variable      
+env.ALLOW_SYNTHETIC_EVENTS ("false")                                              Environment Variable      
+env.ALLOWED_TEMPLATES ("")                                                        Environment Variable      
+env.RECEIVING_ACCOUNTS ("")                                                       Environment Variable      
+env.MASTERCLASS_CHAT_ID ("")                                                      Environment Variable      
+env.PUBLIC_BASE_URL ("https://ms-trading-enrollment-staging...")                  Environment Variable      
+env.INFLUENCER_1_NAME ("Kmoney")                                                  Environment Variable      
+env.INFLUENCER_2_NAME ("Bertemios")                                               Environment Variable      
+env.SUPPORT_CONTACT ("")                                                          Environment Variable      
+env.SUPPORT_TICKETS_ENABLED ("false")                                             Environment Variable      
+env.PAYMENT_INSTRUCTIONS ("QA testing only. Do not transfer money.")              Environment Variable      
+env.PAYMENT_INSTRUCTIONS_AM ("QA testing only. Do not transfer money.")           Environment Variable      
+env.INFLUENCER_REPORT_ENABLED ("false")                                           Environment Variable      
+env.EMAIL_MODE ("mock")                                                           Environment Variable      
+env.EMAIL_LIVE_ENABLED ("false")                                                  Environment Variable      
+env.EMAIL_FROM ("")                                                               Environment Variable      
+--dry-run: exiting now.
+exit 0

@@ -129,7 +129,7 @@ Work down this list; most cases are the first three.
 |---|---|---|
 | Worker not running | Terminal 1 shows `Ready on http://127.0.0.1:8788`; `Invoke-RestMethod http://127.0.0.1:8788/health` returns `ok` | Start `npm run dev:live` |
 | Bridge not running | Terminal 3 shows `bridge up…` and a line per update | Start `npm run telegram:bridge` |
-| Your account is not on the allowlist | The bridge logs the update as dropped | Add your ID to `TELEGRAM_TEST_USER_IDS` in `.dev.vars.live`, restart the Worker and the bridge |
+| Your account is not on the allowlist | The bridge logs the update as dropped; since 007D the Worker also refuses it (`telegram update refused` in Terminal 1) | Add your ID to `TELEGRAM_TEST_USER_IDS` in `.dev.vars.live`, restart the Worker and the bridge. A malformed list (letter, `;`, trailing comma) refuses everyone; admin `/health` says so |
 | Wrong bot token | `npm run telegram:check` says the token is missing or not valid | Fix `TELEGRAM_BOT_TOKEN` in `.dev.vars`; restart everything |
 | Webhook secret mismatch | Bridge: `rejected the webhook secret (403)` | The Worker started before you changed `.dev.vars`; restart the Worker |
 | A webhook is set on the bot | Bridge refuses to start: `webhook is set`; `npm run telegram:check` shows `Webhook set: yes` | Stop. Do not delete it without the owner's decision |

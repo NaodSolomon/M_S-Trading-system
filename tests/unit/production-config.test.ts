@@ -1,7 +1,7 @@
 // WO-092: the production Worker template must start with every release gate closed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { config, liveEmailProblems, missingConfig, type Env } from '../../apps/worker/src/core.ts';
+import { config, liveEmailProblems, missingConfig, telegramGate, type Env } from '../../apps/worker/src/core.ts';
 
 const text = readFileSync('apps/worker/wrangler.production.example.jsonc', 'utf8');
 // The template uses whole-line comments only (strings contain "https://").
@@ -27,6 +27,36 @@ describe('production template (wrangler.production.example.jsonc)', () => {
   });
 });
 
+describe('cloud staging template (007D WO-007D-04)', () => {
+  const st = JSON.parse(readFileSync('apps/worker/wrangler.staging.example.jsonc', 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')) as typeof tpl & { triggers: { crons: string[] }; account_id: string; name: string };
+  const env = st.vars as unknown as Env;
+  it('carries exactly the owner-specified initial staging values', () => {
+    expect(st.vars).toMatchObject({
+      ENVIRONMENT: 'test', TELEGRAM_MODE: 'live', TELEGRAM_BOT_USERNAME: 'mstrading1bot', PAYMENT_FLOW_ENABLED: 'false', AUTO_MATCH_CBE_ENABLED: 'false', AUTO_MATCH_TELEBIRR_ENABLED: 'false',
+      ALLOW_SYNTHETIC_EVENTS: 'false', ALLOWED_TEMPLATES: '', RECEIVING_ACCOUNTS: '', MASTERCLASS_CHAT_ID: '', EMAIL_MODE: 'mock', EMAIL_LIVE_ENABLED: 'false', SUPPORT_TICKETS_ENABLED: 'false', INFLUENCER_REPORT_ENABLED: 'false',
+    });
+    expect(st.triggers.crons).toEqual([]);
+    expect(st.name).toBe('ms-trading-enrollment-staging');
+  });
+  it('is a gated test bot: notice on, payments/synthetic/email off, nobody admitted until the allowlist secret exists', () => {
+    const cfg = config(env);
+    expect(cfg.production).toBe(false);
+    expect(cfg.liveTest).toBe(true);
+    expect(cfg.paymentFlow).toBe(false);
+    expect(cfg.allowSynthetic).toBe(false);
+    expect(cfg.emailMode).toBe('mock');
+    expect(telegramGate(env)).toEqual({ users: new Set(), problem: expect.stringMatching(/missing or empty/) });
+    expect(telegramGate({ ...env, TELEGRAM_TEST_USER_IDS: '9000001,7000000002' })?.users).toEqual(new Set(['9000001', '7000000002']));
+  });
+  it('holds no secret, no allowlist, no account-specific id and no real merchant detail', () => {
+    for (const k of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_TEST_USER_IDS', 'ADMIN_TELEGRAM_IDS', 'RECEIPT_PROCESSOR_TOKEN', 'RESEND_API_KEY', 'DASHBOARD_ROLES', 'DASHBOARD_VIEWER_IDS']) expect(st.vars).not.toHaveProperty(k);
+    expect(st.account_id).toMatch(/^REPLACE_/);
+    expect(st.d1_databases[0]!.database_id).toMatch(/^REPLACE_/);
+    expect(st.vars.PUBLIC_BASE_URL).toContain('REPLACE_');
+    expect(readFileSync('.gitignore', 'utf8')).toMatch(/^apps\/worker\/wrangler\.staging\.jsonc$/m);
+  });
+});
+
 describe('official merchant details (007C WO-214)', () => {
   const REAL = ['1000547542065', '966318269'];
   it('the production template carries the founder-supplied details and receiving accounts', () => {
@@ -36,7 +66,7 @@ describe('official merchant details (007C WO-214)', () => {
   });
   it('no local, QA, demo or test configuration can show a real account to a tester', async () => {
     const { readdirSync } = await import('node:fs');
-    const files = ['apps/worker/wrangler.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
+    const files = ['apps/worker/wrangler.jsonc', 'apps/worker/wrangler.staging.example.jsonc', 'apps/worker/.dev.vars.example', 'apps/worker/.dev.vars.live.example', 'apps/worker/seed/local.sql', 'tests/helpers/env.ts', 'tests/qa/policy.ts', 'tests/qa/harness.ts', ...readdirSync('scripts').map((f) => `scripts/${f}`)];
     for (const f of files) for (const n of REAL) expect(readFileSync(f, 'utf8'), f).not.toContain(n);
   });
 });

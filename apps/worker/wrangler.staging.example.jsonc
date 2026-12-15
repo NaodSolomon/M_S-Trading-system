@@ -1,0 +1,57 @@
+// CLOUD STAGING TEMPLATE (007D WO-007D-04). Not used by any npm script; deploying is owner-operated
+// (docs/runbooks/cloudflare-staging-deployment.md).
+//
+//   copy wrangler.staging.example.jsonc wrangler.staging.jsonc   (git-ignored: it holds account-specific ids)
+//   fill the REPLACE_ values below, then:
+//   npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir ../../dist/worker-staging   (build check)
+//
+// A real Telegram bot on synthetic data: ENVIRONMENT "test" keeps the bilingual TEST BOT notice on /start, and the
+// Worker answers only the Telegram user ids in the TELEGRAM_TEST_USER_IDS secret. Without that secret (or with a
+// malformed one) nobody, admins included, gets through: the gate fails closed. Payments, automatic matching,
+// synthetic device events, group invitations, reports, support tickets and real email are all off. No cron triggers.
+{
+  "name": "ms-trading-enrollment-staging",
+  // Pins the deploy to the staging account, so a wrong login cannot publish elsewhere.
+  "account_id": "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    // The dedicated staging database (never the production one).
+    { "binding": "DB", "database_name": "ms-trading-enrollment-staging", "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": [] },
+  "observability": { "enabled": true },
+  "vars": {
+    "ENVIRONMENT": "test",
+    "TELEGRAM_MODE": "live",
+    "TELEGRAM_BOT_USERNAME": "mstrading1bot",
+    "PAYMENT_FLOW_ENABLED": "false",
+    "AUTO_MATCH_CBE_ENABLED": "false",
+    "AUTO_MATCH_TELEBIRR_ENABLED": "false",
+    "ALLOW_SYNTHETIC_EVENTS": "false",
+    "ALLOWED_TEMPLATES": "",
+    "RECEIVING_ACCOUNTS": "",
+    // Leave empty until a private test group is separately authorized; then its -100... id, never the client's group.
+    "MASTERCLASS_CHAT_ID": "",
+    // The workers.dev origin of this Worker (dashboard sign-in links).
+    "PUBLIC_BASE_URL": "https://ms-trading-enrollment-staging.REPLACE_WORKERS_SUBDOMAIN.workers.dev",
+    "INFLUENCER_1_NAME": "Kmoney",
+    "INFLUENCER_2_NAME": "Bertemios",
+    "SUPPORT_CONTACT": "",
+    "SUPPORT_TICKETS_ENABLED": "false",
+    "PAYMENT_INSTRUCTIONS": "QA testing only. Do not transfer money.",
+    "PAYMENT_INSTRUCTIONS_AM": "QA testing only. Do not transfer money.",
+    "INFLUENCER_REPORT_ENABLED": "false",
+    "EMAIL_MODE": "mock",
+    "EMAIL_LIVE_ENABLED": "false",
+    "EMAIL_FROM": ""
+  }
+  // Secrets, never vars (a var and a secret with the same name conflict on deploy). Upload them with the first deploy:
+  //   npx wrangler deploy --config wrangler.staging.jsonc --secrets-file <untracked JSON outside the repository>
+  // Required: TELEGRAM_BOT_TOKEN (the staging bot only), TELEGRAM_WEBHOOK_SECRET (32+ random characters),
+  //           TELEGRAM_TEST_USER_IDS (the admin and customer test ids, comma-separated), ADMIN_TELEGRAM_IDS.
+  // Optional: DASHBOARD_VIEWER_IDS, DASHBOARD_ROLES, RECEIPT_PROCESSOR_TOKEN (32+, staging value, not production's).
+}

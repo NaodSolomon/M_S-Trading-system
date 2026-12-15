@@ -121,6 +121,8 @@ Synthetic data only, unless a row says otherwise.
 | 7C-17 | Production APK signing | BLOCKED (no authorization to create a client key; 007B unsigned candidate unchanged) | MC-AND-006 |
 | 7C-18 | Real VPS measurement | NOT RUN (no access; specification unverified) | `docs/runbooks/ovhcloud-vps-deployment.md` |
 | 7C-19 | Founder checklist G-01..G-18 (Telegram test accounts, phone, dashboard) | NOT RUN (founder) | `docs/runbooks/founder-acceptance-007c.md` |
+| 7D-A1 | Worker-level Telegram test-user gate, all 25 WO-007D-05 cases through the webhook route | PASS (automated, mock and stubbed live transport) | `tests/e2e/telegram-gate.test.ts` (20 tests), `tests/integration/telegram-bridge.test.ts`, `tests/unit/production-config.test.ts` (staging template) |
+| 7D-A2 | Cloud staging: authorized admin and customer, unauthorized account, dashboard, isolation | NOT RUN (owner: deployment not authorized for the developer) | `docs/runbooks/cloudflare-staging-deployment.md` §10–14 |
 
 ## MC-INTEGRATION-007B (2026-12-14; local, synthetic and fictional; emulator; no physical phone, no live Telegram)
 

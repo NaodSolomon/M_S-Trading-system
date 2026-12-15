@@ -138,7 +138,7 @@ export async function customerInvite(env: Env, telegramUserId: string, renew: bo
 
 export interface JoinRequest {
   chat: { id: number | string };
-  from: { id: number | string };
+  from: { id: number | string; is_bot?: boolean };
   invite_link?: { invite_link: string };
 }
 

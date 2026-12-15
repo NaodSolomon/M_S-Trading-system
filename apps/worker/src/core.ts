@@ -10,6 +10,8 @@ export interface Env {
   TELEGRAM_WEBHOOK_SECRET?: string;
   MASTERCLASS_CHAT_ID?: string;
   ADMIN_TELEGRAM_IDS?: string;
+  // Who may talk to a non-production bot (007D WO-007D-02): comma-separated Telegram user ids. Prefer a Worker secret.
+  TELEGRAM_TEST_USER_IDS?: string;
   RECEIVING_ACCOUNTS?: string;
   ALLOWED_TEMPLATES?: string;
   ALLOW_SYNTHETIC_EVENTS?: string;
@@ -86,6 +88,26 @@ export function config(env: Env) {
     // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
     liveTest: env.TELEGRAM_MODE === 'live' && !production,
   };
+}
+
+const TELEGRAM_USER_ID = /^[1-9][0-9]{0,15}$/;
+/** A positive Telegram user id that survives a round trip through a JS number (no floats, signs, zeros or overflow). */
+export const isTelegramUserId = (id: string) => TELEGRAM_USER_ID.test(id) && Number.isSafeInteger(Number(id));
+
+/**
+ * Worker-level Telegram test-user gate (007D WO-007D-02), independent of the polling bridge. Returns null when every
+ * user may reach the bot: production (exactly ENVIRONMENT=production), or the local/test mock transport with no list
+ * set. Everything else (live, disabled, unknown mode or a misspelled environment) is gated, and a missing, empty or
+ * malformed list admits nobody: one bad entry voids the whole list rather than silently dropping it.
+ */
+export function telegramGate(env: Env): { users: ReadonlySet<string>; problem: string | null } | null {
+  if (env.ENVIRONMENT === 'production') return null;
+  const raw = env.TELEGRAM_TEST_USER_IDS;
+  if (raw === undefined && env.TELEGRAM_MODE === 'mock' && (env.ENVIRONMENT === 'local' || env.ENVIRONMENT === 'test')) return null;
+  const ids = (raw ?? '').split(',').map((s) => s.trim());
+  if (!raw?.trim()) return { users: new Set(), problem: 'TELEGRAM_TEST_USER_IDS is missing or empty: every Telegram user is refused' };
+  if (!ids.every(isTelegramUserId)) return { users: new Set(), problem: 'TELEGRAM_TEST_USER_IDS is malformed (positive numeric ids, comma-separated): every Telegram user is refused' };
+  return { users: new Set(ids), problem: null };
 }
 
 export function roleOf(env: Env, tgId: string): DashboardRole | null {
@@ -182,6 +204,13 @@ export function missingConfig(env: Env): string[] {
   if (env.ALLOW_SYNTHETIC_EVENTS === 'true' && !cfg.allowSynthetic) out.push(`ALLOW_SYNTHETIC_EVENTS is ignored outside local/test`);
   // SEC-10: the webhook secret is the only thing between the internet and the bot's update route.
   if (env.TELEGRAM_MODE === 'live' && (env.TELEGRAM_WEBHOOK_SECRET ?? '').length < 32) out.push('TELEGRAM_WEBHOOK_SECRET (32+ random characters)');
+  const gate = telegramGate(env);
+  if (gate?.problem) out.push(gate.problem);
+  else if (gate) {
+    const outside = cfg.admins.filter((id) => !gate.users.has(id)).length;
+    if (outside) out.push(`${outside} admin id(s) are not in TELEGRAM_TEST_USER_IDS and are refused by the bot`);
+  }
+  if (cfg.production && env.TELEGRAM_TEST_USER_IDS !== undefined) out.push('TELEGRAM_TEST_USER_IDS is ignored in production');
   if (env.EMAIL_MODE && !['mock', 'disabled', 'resend'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock or resend)`);
   if (env.EMAIL_MODE === 'resend') out.push(...liveEmailProblems(env).map((p) => `email: ${p}`));
   return out;

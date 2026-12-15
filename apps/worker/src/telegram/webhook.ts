@@ -1,6 +1,6 @@
 // Telegram webhook: secret-authenticated, update_id-deduplicated. The bot never solicits payment.
 import type { Hono } from 'hono';
-import { audit, timingSafeEqual, type Env } from '../core.ts';
+import { audit, isTelegramUserId, telegramGate, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin } from '../admin/index.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
@@ -10,7 +10,7 @@ import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 
-interface Update {
+export interface Update {
   update_id: number;
   message?: {
     text?: string;
@@ -66,6 +66,18 @@ export async function handleUpdate(env: Env, u: Update) {
   await reply(env, from, await handler(env, `admin:${from}`, args));
 }
 
+/**
+ * The user acting in an update (the sender, the button presser or the join requester), or null when the update has no
+ * user, a bot user, a malformed id, or carries anything other than exactly one supported payload.
+ */
+export function actorOf(u: Update): string | null {
+  if ([u.message, u.callback_query, u.chat_join_request].filter((p) => p !== undefined).length !== 1) return null;
+  const from = u.message?.from ?? u.callback_query?.from ?? u.chat_join_request?.from;
+  if (!from || from.is_bot) return null;
+  const id = String(from.id);
+  return isTelegramUserId(id) ? id : null;
+}
+
 const nameOf = (u: { first_name?: string; last_name?: string }) => [u.first_name, u.last_name].filter(Boolean).join(' ').slice(0, 128) || null;
 
 /**
@@ -113,6 +125,17 @@ export function mountWebhook(app: Hono<{ Bindings: Env }>) {
     if (!secret || !timingSafeEqual(c.req.header('x-telegram-bot-api-secret-token') ?? '', secret)) return c.text('forbidden', 403);
     const u = await c.req.json<Update>().catch(() => null);
     if (!u || !Number.isSafeInteger(u.update_id)) return c.text('bad request', 400);
+    // 007D WO-007D-03: outside production only listed test users get past this line. It runs before dedupe and every
+    // database read or write, so a refused update leaves no trace (no participant, no update row, no personal data).
+    // 200 so Telegram does not retry; no reply, so the bot does not disclose itself to strangers.
+    const gate = telegramGate(c.env);
+    if (gate) {
+      const actor = actorOf(u);
+      if (!actor || !gate.users.has(actor)) {
+        console.log(`telegram update refused: ${gate.problem ? 'allowlist invalid' : actor ? 'not a test user' : 'no acting user'}`);
+        return c.json({ ok: true, refused: true });
+      }
+    }
     const db = c.env.DB;
     if (await db.prepare('SELECT 1 FROM telegram_updates WHERE update_id = ?').bind(u.update_id).first()) return c.json({ ok: true, duplicate: true });
     await handleUpdate(c.env, u); // throws -> 500 -> Telegram retries; handlers are idempotent

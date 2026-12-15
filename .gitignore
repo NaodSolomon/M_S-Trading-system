@@ -39,6 +39,8 @@ docs/evidence/mc-integration-005a/demo-receipts/
 deploy/**/processor.env
 deploy/**/.env
 apps/worker/wrangler.production.jsonc
+# Filled-in cloud staging config (account and database ids; from wrangler.staging.example.jsonc)
+apps/worker/wrangler.staging.jsonc
 
 # Built APKs and other local handoff binaries (MC-INTEGRATION-007A): never committed.
 artifacts/
