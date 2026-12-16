@@ -208,4 +208,4 @@ Nothing to roll back. To drop this branch's additions: `git checkout fix/mc-prod
 
 ## 15. Final commit
 
-See `git log -1` on `fix/mc-final-e2e-015` (recorded in the handoff).
+Tests, probe and report: `ebc7dc1` on `fix/mc-final-e2e-015` (this line was added in the commit after it).
