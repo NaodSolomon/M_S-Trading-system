@@ -84,21 +84,64 @@ describe('enabled: repeatable demonstrations for an unregistered account', () =>
     expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'demo_reset'`).n).toBe(1); // only the first /start
   });
 
-  it('a registered customer is never reset and keeps every financial record', async () => {
+  // MC-LIVE-TESTING-018: every customer, no allowlist. An enrolled customer's conversation is replayed; the enrollment is never touched.
+  const enrollment = () => q('SELECT count(*) n, min(id) id, min(price_minor) p, min(status) s FROM enrollments');
+  it('an unpaid, enrolled customer restarts at the language picker and replays the registration; the enrollment, price and attribution stay', async () => {
     await startIn(env, U, 'en');
     await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Complete Registration');
-    const snap = () => ({
-      participants: row(), e: q('SELECT count(*) n, min(price_minor) p, min(status) s FROM enrollments'),
-      claims: q('SELECT count(*) n FROM payment_claims'), audit: q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`),
-    });
-    const before = snap();
-    await command(env, U, '/start ref_CREATOR');
+    const before = { e: enrollment(), p: row(), audit: q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`) };
     await command(env, U, '/start');
-    expect(snap()).toEqual(before);
-    expect(q('SELECT count(*) n FROM audit_log WHERE action = \'demo_reset\'').n).toBe(1); // the pre-registration /start only
-    expect(row()).toMatchObject({ s: 'client_ads', language: 'en' });
+    expect(lastReply(U)).toBe(t('en', 'welcome_language'));
+    expect(row()).toEqual({ ...before.p, language: null }); // attribution untouched
+    await tap(env, U, 'English');
+    expect(lastReply(U)).toBe(t('en', 'direct_welcome'));
+    await tap(env, U, 'Register Now');
+    expect(lastButtons(U).map(([l]) => l)).toContain('Complete Registration');
+    expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false); // the recorded source is not asked again
+    await tap(env, U, 'Complete Registration');
+    expect(lastReply(U)).toContain('pending payment verification');
+    expect(enrollment()).toEqual(before.e); // no second enrollment, same price
+    expect(q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`)).toEqual(before.audit);
+    await command(env, U, '/start'); // again and again: still one enrollment
+    await command(env, U, '/start');
+    expect(enrollment()).toEqual(before.e);
+  });
+
+  it('no allowlist or role: any account restarts, and one account never affects another', async () => {
+    const V = '7900000071';
+    for (const u of [U, V]) {
+      await startIn(env, u, 'en');
+      await tap(env, u, 'Register Now');
+      await tap(env, u, 'Bertemios');
+      await tap(env, u, 'Complete Registration');
+    }
+    const other = q('SELECT language, acquisition_source s FROM participants WHERE telegram_user_id = ?', V);
+    await command(env, U, '/start');
+    expect(lastReply(U)).toBe(t('en', 'welcome_language'));
+    expect(q('SELECT language, acquisition_source s FROM participants WHERE telegram_user_id = ?', V)).toEqual(other);
+    await command(env, V, '/status');
+    expect(lastReply(V)).toContain('pending payment verification'); // V's own state, not U's replay
+  });
+
+  it('switching the setting off restores normal recovery at once: /start shows the pending-payment menu', async () => {
+    await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
+    await command(env, U, '/start'); // a replay is open (language picker shown)
+    env = { ...env, DEMO_RESET_ON_START: 'false' };
+    await command(env, U, '/start');
+    expect(lastReply(U)).toBe(t('en', 'welcome_language')); // language was cleared by the reset: it is asked once, as in any recovery
+    await tap(env, U, 'English');
+    expect(lastReply(U)).toContain('pending payment verification');
+    expect(lastButtons(U).map(([l]) => l)).toContain('Submit Receipt'); // no welcome, no replay
+    for (const bad of ['TRUE', '1', '', 'yes']) {
+      env = { ...env, DEMO_RESET_ON_START: bad };
+      await command(env, U, '/start');
+      expect(lastReply(U)).toContain('pending payment verification');
+    }
   });
 
   it('does not open administrator access to anyone', async () => {

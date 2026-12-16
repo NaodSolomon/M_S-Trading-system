@@ -686,6 +686,64 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer 
   });
 });
 
+// MC-LIVE-TESTING-018. DEMO_RESET_ON_START for every customer, never at the cost of a genuine financial record.
+describe('MC-LIVE-TESTING-018: global demonstration reset beside real payments', () => {
+  const DEMO_ON = () => {
+    env = { ...env, DEMO_RESET_ON_START: 'true' };
+  };
+  const moneyAndMail = () => ({ ...money(), outbox: n('outbox'), enrollments: n('enrollments'), claims: n('payment_claims'), emails: mockEmail.sent.length, audit: n(`audit_log WHERE action <> 'demo_reset'`) });
+  it('a paid customer replays the registration without losing the payment, entitlement or access; the reference cannot be used again; nothing is duplicated', async () => {
+    await boot({ EMAIL_MODE: 'mock', INFLUENCER_REPORT_ENABLED: 'true', INFLUENCER_REPORT_MODE: 'per_payment', EMAIL_TEST_RECIPIENT: 'demo-recipient@mail.test', INFLUENCER_1_EMAIL: 'kmoney@mail.test' });
+    mockEmail.reset();
+    await linkPhone();
+    const u = '7990900001';
+    await register(u);
+    await telebirrSms('QADEMO0001');
+    await typeReference(u, 'telebirr', 'QADEMO0001');
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'approved' });
+    await processOutbox(env);
+    const link = inviteLinkFor(u);
+    expect(link).toBeTruthy();
+    const before = moneyAndMail();
+    expect(before).toMatchObject({ alloc: 1, ent: 1, paid: 1, enrollments: 1, emails: 1 });
+    DEMO_ON();
+    for (let i = 0; i < 3; i++) {
+      await command(env, u, '/start'); // repeated /start
+      expect(lastReply(u)).toBe(t('en', 'welcome_language'));
+      await tap(env, u, 'English');
+      await tap(env, u, 'Register Now');
+      await tap(env, u, 'Complete Registration');
+      await processOutbox(env);
+    }
+    expect(moneyAndMail()).toEqual(before); // no second enrollment, allocation, commission, invitation or influencer email
+    expect(inviteLinkFor(u)).toBe(link);
+    // The paid reference is not reusable by anyone, reset or not.
+    const v = '7990900002';
+    await register(v);
+    await typeReference(v, 'telebirr', 'QADEMO0001');
+    expect(q(`SELECT status FROM payment_claims WHERE enrollment_id = (SELECT e.id FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?)`, v)).toEqual({ status: 'rejected' });
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+  });
+  it('a customer whose payment is being verified is not reset: the claim and the conversation about it stay', async () => {
+    await boot();
+    const u = '7990900003';
+    await register(u);
+    await typeReference(u, 'telebirr', 'QADEMO0003'); // no merchant evidence yet: the claim waits
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
+    DEMO_ON();
+    await command(env, u, '/start');
+    expect(lastReply(u)).not.toBe(t('en', 'welcome_language')); // not the picker: the verification is what they see
+    expect(q(`SELECT language FROM participants WHERE telegram_user_id = ?`, u)).toEqual({ language: 'en' });
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
+    await linkPhone(); // the evidence arrives later: the claim is still decided normally
+    await telebirrSms('QADEMO0003');
+    clock.now = () => T0 + 5_000;
+    await runScheduled(env, '* * * * *');
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'approved' });
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+  });
+});
+
 // MC-CBE-JSON-INTEGRATION-016. The official transaction-detail JSON (mocked: no CBE service is contacted) through the unchanged
 // Worker enrichment, cross-validation, credit and automatic matching.
 describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the existing pipeline', () => {

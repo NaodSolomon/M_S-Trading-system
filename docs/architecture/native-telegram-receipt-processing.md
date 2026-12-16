@@ -51,7 +51,7 @@ Why not inside the Worker: OCR needs about 0.3–3 s of CPU per receipt and abou
 | PDF | More than 10 pages refused; first 3 pages read. Encrypted PDFs give `encrypted`, malformed ones `malformed`. `isEvalSupported:false`, no XFA, no font loading, no auto-fetch: embedded content is never executed |
 | Time | Job limit 60 s in the processor. On timeout the OCR worker is replaced, and the abandoned job is stopped before its next step. Lease 2 min, 2 attempts. A job not picked up within 3 min fails as `timeout` and the customer is told |
 | Duplicates | Unique (enrollment, Telegram `file_unique_id`). The same file while reading gets "still reading". After reading, the stored result is reused. One open job per user |
-| Rate limit | 10 receipts per user per 24 h, then "enter the reference manually" |
+| Rate limit | None per customer since MC-LIVE-TESTING-018 (D-118): one active job per customer, the same file once per enrollment |
 | Concurrency | One job at a time per processor. The lease update is atomic, so several processors could share the queue (not needed at this volume) |
 | Processor down | If the processor has not polled for 2 min, nothing is queued: "temporarily unavailable" with [Try Again] [Enter Reference Manually] |
 | Cancel / stale results | Cancel marks the job cancelled. A later result gets 409 and no message is sent. A notice is rendered only if the customer is still waiting on that exact job |

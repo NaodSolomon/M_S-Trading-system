@@ -137,7 +137,6 @@ describe.skipIf(!process.env.CAMPAIGN_SCALE)('campaign scale (synthetic planning
         claimByReference: plan(`SELECT id FROM payment_claims WHERE provider = 'cbe' AND reference_norm = 'FT1' AND status IN ('pending','review')`),
         creditByReference: plan(`SELECT * FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = 'FT1'`),
         participantByTelegram: plan(`SELECT id FROM participants WHERE telegram_user_id = '8000000001'`),
-        receiptDailyLimit: plan(`SELECT count(*) n FROM audit_log WHERE actor = 'tg:1' AND action = 'receipt_queued' AND at > '2026'`),
         receiptLease: plan(`SELECT id FROM receipt_jobs WHERE status = 'queued' OR (status = 'processing' AND lease_expires_at < '2026' AND attempts < 2) ORDER BY created_at LIMIT 1`),
       };
       for (const k of ['claimByReference', 'creditByReference', 'participantByTelegram'] as const) expect(plans[k]).toMatch(/USING (COVERING )?INDEX/);

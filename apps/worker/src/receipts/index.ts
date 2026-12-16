@@ -13,7 +13,7 @@ import { onReceiptFinished } from '../telegram/customer.ts'; // cycle is fine: u
 import { expireClaimAttempts } from '../payments/index.ts';
 
 const MB = 1024 * 1024;
-export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000, perUserPerDay: 10 } as const;
+export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000 } as const;
 const LEASE_MS = 2 * 60_000;
 const MAX_ATTEMPTS = 2;
 // MC-FINAL-OCR-011B: a receipt job lives ATTEMPT_DEADLINE_MS (60 s) from its creation, queued or being read. After that it is
@@ -60,7 +60,7 @@ export function attachmentOf(m: { photo?: PhotoSize[]; document?: TgDocument }):
   return { kind, fileId: d.file_id, fileUniqueId: d.file_unique_id, fileSize: d.file_size };
 }
 
-export type QueueResult = { status: 'queued'; jobId: string } | { status: 'unsupported' | 'unavailable' | 'rate_limited' | 'busy' } | { status: 'duplicate'; jobId: string };
+export type QueueResult = { status: 'queued'; jobId: string } | { status: 'unsupported' | 'unavailable' | 'busy' } | { status: 'duplicate'; jobId: string };
 
 async function processorUp(env: Env) {
   if (!config(env).receiptToken) return false;
@@ -78,12 +78,8 @@ export async function queueReceipt(env: Env, tgId: string, enrollmentId: string,
   // Processor down first: a job stuck from a crashed processor must not keep the customer on "still reading".
   if (!(await processorUp(env))) return { status: 'unavailable' };
   if (await db.prepare(`SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing')`).bind(tgId).first()) return { status: 'busy' };
-  // SEC-06c: counted from the append-only audit log, so cancelling and re-sending a file does not reset the limit.
-  const day = await db
-    .prepare(`SELECT count(*) n FROM audit_log WHERE actor = ? AND action = 'receipt_queued' AND at > ?`)
-    .bind(`tg:${tgId}`, new Date(clock.now() - 86400_000).toISOString())
-    .first<{ n: number }>();
-  if ((day?.n ?? 0) >= RECEIPT_LIMITS.perUserPerDay) return { status: 'rate_limited' };
+  // MC-LIVE-TESTING-018: no per-customer count of receipts (the 10-a-day limit is gone, and nothing replaces it). What remains:
+  // one active job per customer (above), the same file once per enrollment, size and format limits, the processor's own limits.
   const id = randomId('rj_', 16);
   // A failed/cancelled earlier attempt of the same file is replaced (the unique key is enrollment + file).
   await db.batch([

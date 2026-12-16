@@ -248,7 +248,6 @@ export const MESSAGES = {
   receipt_not_expected: { ids: 'EN-49', approved: true, en: 'To send a receipt, tap Submit Receipt first.', am: 'ደረሰኝ ለመላክ፣ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ።' },
 
   // ---- 09 Other recovery messages ----
-  too_many_receipts: { ids: 'EN-50', approved: true, en: '⚠️ Too many receipts were sent. Please enter the transaction reference manually.', am: '⚠️ በጣም ብዙ ደረሰኞች ተልከዋል። እባክዎ የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።' },
   too_many_claims: {
     ids: 'EN-51',
     approved: true,

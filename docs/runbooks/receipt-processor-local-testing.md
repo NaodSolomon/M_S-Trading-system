@@ -76,7 +76,7 @@ Images above 25 megapixels are refused before decoding (was 40 MP before MC-OVER
 | Job never picked up within 3 min | Same fallback message |
 | Processor stopped mid-job | Lease expires after 2 min; job retried once; then fallback |
 | File too big (>10 MB), wrong type, protected PDF, unreadable | Message with a retry button ("Send Another Receipt" or "Try Again") and "Enter reference manually" |
-| More than 10 receipts per customer per day | Asked to type the reference |
+| A second receipt while the first is still being read | Told it is still being read (no daily limit since 018) |
 | OCR and QR references disagree | Treated as unreadable: nothing is pre-filled; customer sends another receipt or types the reference |
 | Reference contains a character OCR often confuses (O/0, I/1, S/5, B/8) | Pre-filled but flagged: the bot asks the customer to check it against the receipt (P29). Matching stays exact, so a misread reference can only send the claim to manual review, never match another payment |
 | Worker restarted or unreachable mid-job | The processor keeps the result and retries the post; the job lease (2 min, per-lease token) stops a stale or duplicate result from overwriting a newer one |

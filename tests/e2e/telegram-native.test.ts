@@ -374,7 +374,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     expect(lastReply(U)).toBe(t('en', 'verification_timeout'));
   }, 30_000);
 
-  it('duplicates: the same file while reading is refused, after reading it reuses the result; daily limit applies', async () => {
+  it('duplicates: the same file while reading is refused, after reading it reuses the result; no daily limit (018)', async () => {
     await atReceiptStep(U, 'CBE');
     const png = await receiptImage({ provider: 'cbe', qr: 'FT26OTHER997' }); // conflicting read: EN-20, so the flow stays open
     await sendFile(U, png, 'photo', 'same');
@@ -387,13 +387,16 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await sendFile(U, png, 'photo', 'same');
     expect(lastReply(U)).toBe(t('en', 'reference_unreadable')); // the earlier result, not a second read
     expect(n('receipt_jobs')).toBe(1);
-    // SEC-06c: the limit counts the append-only audit log, so jobs that were removed still count.
-    for (let i = 0; i < 9; i++) db.raw.prepare(`INSERT INTO audit_log (at, actor, action, subject) SELECT at, actor, action, 'rj_x' || ? FROM audit_log WHERE action = 'receipt_queued' LIMIT 1`).run(i);
-    db.raw.prepare(`DELETE FROM receipt_jobs`).run();
-    await tap(env, U, 'Send Another Receipt');
-    await sendFile(U, png, 'photo', 'eleventh');
-    expect(lastReply(U)).toBe(t('en', 'too_many_receipts'));
-    expect(labels(U)).toEqual(['Enter Reference Manually']);
+    // MC-LIVE-TESTING-018: no per-customer number of receipts. Twelve more unsuccessful files, one after another (each finished
+    // before the next), are all read; the customer is never sent to "too many receipts".
+    for (let i = 0; i < 12; i++) {
+      await tap(env, U, 'Send Another Receipt');
+      await sendFile(U, png, 'photo', `again${i}`);
+      expect(lastReply(U)).toBe(t('en', 'receipt_received'));
+      await processNext();
+      expect(lastReply(U)).toBe(t('en', 'reference_unreadable'));
+    }
+    expect(n('receipt_jobs')).toBe(13);
   }, 30_000);
 
   it('wrong state: files outside the flow are not queued; cancelling during processing drops the result silently', async () => {

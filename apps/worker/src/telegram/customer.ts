@@ -78,15 +78,34 @@ function languagePicker(env: Env, resume: 's' | 'b' | 'm' | 'a'): BotReply {
 }
 
 /**
- * DEMO_RESET_ON_START (staging only, never production): lets the same Telegram account re-run every onboarding journey.
- * Only a customer without an enrollment is touched, and only language, source, link attribution, the open questionnaire,
- * unfinished steps and support compose. Enrollments, claims, credits, allocations, commissions, invitations, entitlements
- * and the audit log are never changed. The first-touch trigger is passed through its audited admin_correction path.
+ * DEMO_RESET_ON_START (staging only, never production; MC-LIVE-TESTING-018: for every customer, no allowlist): /start restarts
+ * the customer's experience from the language picker.
+ *  - No enrollment yet: language, source, link attribution, the open questionnaire, unfinished steps and support compose are
+ *    cleared. The first-touch trigger is passed through its audited admin_correction path.
+ *  - Enrolled (paid or not): the enrollment, its frozen price and attribution are authoritative and never touched, so the
+ *    conversation is only REPLAYED (welcome, video, the discount of the frozen category, Complete Registration -> the existing
+ *    enrollment); a flag in settings marks the replay. Only language, open prompts and unfinished steps are cleared.
+ *  - Enrolled with a claim waiting for verification or a receipt being read: nothing is reset, so the outcome is never orphaned.
+ * Enrollments, claims, credits, allocations, commissions, invitations, entitlements and the audit log are never changed.
  */
 async function demoReset(env: Env, tgId: string) {
   const p = await ensureParticipant(env.DB, tgId);
-  if (await enrollmentOf(env, tgId)) return;
+  const e = await enrollmentOf(env, tgId);
   const now = nowIso();
+  if (e) {
+    const busy = await env.DB.prepare(
+      `SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review') UNION ALL SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing') LIMIT 1`,
+    ).bind(e.id, tgId).first();
+    if (busy) return setSetting(env.DB, replayKey(tgId), '0');
+    await env.DB.batch([
+      env.DB.prepare('UPDATE participants SET language = NULL WHERE id = ?').bind(p.id),
+      env.DB.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ?').bind(tgId),
+      env.DB.prepare('DELETE FROM bot_flows WHERE telegram_user_id = ?').bind(tgId),
+      env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) VALUES (?, 'system', 'demo_reset', ?, ?)`).bind(now, p.id, JSON.stringify({ replay: true, enrollment: e.status })),
+    ]);
+    await setSetting(env.DB, replayKey(tgId), '1');
+    return endCompose(env, tgId);
+  }
   await env.DB.batch([
     env.DB.prepare(`UPDATE participants SET acquisition_source = NULL, attribution_method = 'admin_correction', attribution_affiliate_id = NULL WHERE id = ? AND acquisition_source IS NOT NULL`).bind(p.id),
     env.DB.prepare(`UPDATE participants SET attribution_method = NULL, source_selected_at = NULL, registration_started_at = NULL, language = NULL WHERE id = ? AND acquisition_source IS NULL`).bind(p.id),
@@ -96,6 +115,10 @@ async function demoReset(env: Env, tgId: string) {
   ]);
   await endCompose(env, tgId);
 }
+
+const replayKey = (tgId: string) => `demo_replay:${tgId}`;
+/** An enrolled customer whose /start was a demonstration reset: the registration conversation is shown again (never in production). */
+const replaying = async (env: Env, tgId: string) => config(env).demoReset && (await getSetting(env.DB, replayKey(tgId))) === '1';
 
 async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   const db = env.DB;
@@ -120,7 +143,7 @@ async function home(ctx: Ctx, opts: { badLink?: boolean } = {}): Promise<BotRepl
   const db = ctx.env.DB;
   const camp = await getCampaign(db);
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
-  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
+  if ((await enrollmentOf(ctx.env, ctx.who.id)) && !(await replaying(ctx.env, ctx.who.id))) return status(ctx);
   const p = await ensureParticipant(db, ctx.who.id);
   // A recorded source (link or earlier answer) is never announced here: the discount is revealed when registration starts.
   const key: MessageKey = !p.acquisition_source && opts.badLink ? 'invalid_link' : p.attribution_method === 'affiliate_link' ? 'affiliate_welcome' : 'direct_welcome';
@@ -154,7 +177,10 @@ async function completeRegistration(ctx: Ctx): Promise<BotReply> {
   const db = ctx.env.DB;
   const camp = await getCampaign(db);
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
-  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx); // a repeated press creates nothing and announces nothing twice
+  if (await enrollmentOf(ctx.env, ctx.who.id)) {
+    await setSetting(db, replayKey(ctx.who.id), '0'); // end of a demonstration replay (harmless otherwise)
+    return status(ctx); // a repeated press creates nothing and announces nothing twice
+  }
   const p = await ensureParticipant(db, ctx.who.id);
   if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
   if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
@@ -324,7 +350,8 @@ async function register(ctx: Ctx): Promise<BotReply> {
   if (!camp) return view(ctx, msg(ctx, 'no_campaign'), [supportRow(ctx)]);
   const p = await ensureParticipant(db, ctx.who.id);
   await db.prepare('UPDATE participants SET registration_started_at = COALESCE(registration_started_at, ?), display_name = COALESCE(display_name, ?) WHERE id = ?').bind(nowIso(), ctx.who.name, p.id).run();
-  if (await enrollmentOf(ctx.env, ctx.who.id)) return status(ctx);
+  // Replay (demonstration reset of an enrolled customer): the video and the discount of the FROZEN category, then Complete Registration -> the existing enrollment.
+  if ((await enrollmentOf(ctx.env, ctx.who.id)) && !(p.acquisition_source && (await replaying(ctx.env, ctx.who.id)))) return status(ctx);
   if (registrationOpen(camp)) await introVideo(ctx, true); // Register Now: the introduction video first, then the flow continues (no registration, no price yet)
   if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
   return discountView(ctx, camp, p);
@@ -658,7 +685,6 @@ export async function attachment(env: Env, who: Who, m: Parameters<typeof attach
     return next.kind === 'submit' ? submitView(ctx, await submitFromFlow(env, who.id, g, next.reference, true)) : receiptPromptFor(ctx, g, next.key);
   }
   const n = await saveFlow(db, who.id, { ...f, step: 'claim_receipt', job_id: null });
-  if (q.status === 'rate_limited') return view(ctx, msg(ctx, 'too_many_receipts'), [[flowBtn(ctx.lang, 'manual', n.nonce, 'man')]]);
   return receiptPromptFor(ctx, n, q.status === 'unsupported' ? 'file_unsupported' : 'processing_unavailable');
 }
 
