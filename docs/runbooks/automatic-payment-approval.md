@@ -38,7 +38,7 @@ question was added, and a receipt is never treated as proof of who paid.
 
 **Residual risk:** a person who obtains another customer's genuine, unused transaction reference (for example from a
 shared screenshot) and submits it before that customer does is approved instead of them. Mitigations in place: the
-reference must have independent merchant evidence for the exact price, each enrollment may make at most 5 claims, two
+reference must have independent merchant evidence for the exact price, each enrollment has one open claim at a time (020, D-123: no count of claims), two
 people claiming one reference at the same moment are both refused, and an allocated reference can never be used again.
 Customers should be told not to share receipts. This is a founder-accepted risk, not a solved problem.
 
@@ -209,5 +209,6 @@ Shut-down drill: `/automatch off`, submit a claim (refused with the existing mes
 * **B-3 Telegram payment-platform compliance** and external-OCR privacy authorization remain separate release gates.
 * **B-4 Redemption risk** (section 1) is accepted in writing by the founder's decision, not removed.
 * **B-5 RESOLVED (D-109):** timeouts use the founder's own English and Amharic message.
-* The unattended-claim limit (5 claims per enrollment) can be reached by a customer whose attempts keep timing out;
-  they are then sent to support. Raising it widens guessing room for references; it was deliberately not changed.
+* There is no claim-count limit (020, D-123, founder; supersedes D-115), in testing or production; do not restore one when
+  leaving testing. Guessing room is bounded by one open claim at a time, the 120-second deadline and the requirement of an unused
+  merchant credit with the exact reference, principal and receiving account.

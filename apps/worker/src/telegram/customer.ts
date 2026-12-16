@@ -552,7 +552,7 @@ async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotR
 }
 
 /** Messages that can follow a claim submission; queued by name when the claim is created outside a reply. */
-const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'too_many_claims', 'invalid_reference', 'registration_closed', 'claim_failed', 'claim_ended', 'status'] as const;
+const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'invalid_reference', 'registration_closed', 'claim_failed', 'claim_ended', 'status'] as const;
 type SubmitView = (typeof SUBMIT_VIEWS)[number];
 const isSubmitView = (v: unknown): v is SubmitView => (SUBMIT_VIEWS as readonly unknown[]).includes(v);
 
@@ -571,7 +571,6 @@ async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string
   // An attempt the automatic verification already ended is answered from the claim itself (EN-29/EN-28/EN-30), never as "being verified".
   if (!('error' in r)) return r.outcome === 'rejected' ? 'claim_ended' : 'claim_received';
   if (r.error === 'claim_already_open') return 'claim_open';
-  if (r.error === 'too_many_claims') return 'too_many_claims';
   if (r.error === 'invalid_reference') return 'invalid_reference';
   if (r.error === 'enrollment_paused') return 'registration_closed';
   return r.error.startsWith('enrollment_') ? 'status' : 'claim_failed';
@@ -594,8 +593,6 @@ function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
     case 'claim_received':
     case 'claim_open':
       return view(ctx, msg(ctx, v), statusSupport);
-    case 'too_many_claims':
-      return view(ctx, msg(ctx, v), [supportRow(ctx)]);
     case 'invalid_reference':
       return view(ctx, msg(ctx, v), [[nav(L, 'try_again', 'receipt'), nav(L, 'support', 'support'), nav(L, 'cancel', 'cancel')]]);
     case 'registration_closed':

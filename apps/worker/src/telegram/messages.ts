@@ -252,12 +252,6 @@ export const MESSAGES = {
   receipt_not_expected: { ids: 'EN-49', approved: true, en: 'To send a receipt, tap Submit Receipt first.', am: 'ደረሰኝ ለመላክ፣ መጀመሪያ «ደረሰኝ ያስገቡ» የሚለውን ይንኩ።' },
 
   // ---- 09 Other recovery messages ----
-  too_many_claims: {
-    ids: 'EN-51',
-    approved: true,
-    en: '⚠️ Too many payment submissions were made for this enrollment. Please contact support.',
-    am: '⚠️ ለዚህ ምዝገባ በጣም ብዙ የክፍያ ማረጋገጫ ጥያቄዎች ቀርበዋል። እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
-  },
   claim_failed: { ids: 'EN-52', approved: true, en: '⚠️ Your payment details could not be submitted. Please try again or contact support.', am: '⚠️ የክፍያ ዝርዝርዎን ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የደንበኞች ድጋፍን ያነጋግሩ።' },
   forwarded: {
     ids: 'EN-53',

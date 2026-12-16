@@ -22,6 +22,7 @@ import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/devi
 import { cbeSms, receiptHtml, transactionDetail, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
 import { generateDailyReports, mockEmail } from '../../apps/worker/src/reports/daily.ts';
 import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
+import { headlineAnn, screen } from '../unit/telebirr-headline-020.test.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -496,7 +497,7 @@ describe('MC-PRODUCTION-FINALIZATION-014: CBE ingestion blocker and retry eligib
     expect(q(`SELECT verification_status FROM merchant_transactions`)).not.toEqual({ verification_status: 'corroborated' });
     expect(money().credits).toBe(0);
   });
-  it('attempts that timed out before the telebirr SMS arrived do not lock the customer out for good: 5 per 24 hours, then the next day the retry is approved', async () => {
+  it('attempts that timed out before the telebirr SMS arrived never lock the customer out: the retry is approved the same day (020, D-123: no claim count)', async () => {
     await linkPhone();
     const u = '7990300002';
     await register(u);
@@ -510,10 +511,7 @@ describe('MC-PRODUCTION-FINALIZATION-014: CBE ingestion blocker and retry eligib
     expect(n(`payment_claims WHERE review_reason = 'verification_timeout'`)).toBe(5);
     await telebirrSms('QAPAY00014'); // the merchant SMS finally arrives
     await typeReference(u, 'telebirr', 'QAPAY00014');
-    expect(lastReply(u)).toBe(t('en', 'too_many_claims')); // same day: still limited
-    clock.now = () => T0 + 25 * 3600_000;
-    await command(env, u, '/status'); // the way back the next day
-    await typeReference(u, 'telebirr', 'QAPAY00014');
+    // 020: no fifth-attempt wall any more; the sixth attempt, minutes later, is matched against the SMS and approved.
     expect(q(`SELECT count(*) n FROM payment_claims WHERE status = 'approved' AND decided_by = 'system'`)).toEqual({ n: 1 });
     await processOutbox(env);
     expect(inviteLinkFor(u)).toBeTruthy();
@@ -817,36 +815,111 @@ describe('MC-LIVE-TESTING-018B: unpaid re-selection beside real claims', () => {
   });
 });
 
-describe('MC-LIVE-TESTING-018B: the five-claims allowance (D-115) is per enrollment and untouched by demonstration reset', () => {
-  it('one customer reaching it does not affect another; a reset keeps the count; rejected and repeated references count; both providers share it', async () => {
-    await boot();
-    const A = '7990920001';
-    const B = '7990920002';
+// MC-LIVE-CORRECTIONS-020 WO-01 (D-123, supersedes D-115). No fixed number of payment claims, in any environment: 5, 10, 50 or 100
+// earlier attempts never stop the next one. What still bounds them: one open claim per enrollment, one active receipt job per customer, the
+// 120-second deadline, and approval only against an unused merchant credit with the exact reference, principal and receiving account.
+describe('MC-LIVE-CORRECTIONS-020: payment claims are unlimited (D-123)', () => {
+  const enrollment = (u: string) => q<{ id: string; status: string; price_minor: number }>(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
+  /** One attempt through the claim service; a pending one is then ended as the deadline sweep would end it. */
+  const attempt = async (u: string, provider: 'cbe' | 'telebirr', ref: string) => {
+    const r = await submitClaim(env, enrollment(u), provider, ref, undefined, `tg:${u}`);
+    if ('claimId' in r) db.raw.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = 'verification_timeout' WHERE id = ? AND status IN ('pending','review')`).run(r.claimId);
+    return r;
+  };
+  it('5, 10, 50 and 100 earlier attempts (both providers, repeated references) never stop the next; every earlier claim is kept', async () => {
+    const u = '7990920001';
+    await register(u, 'direct');
+    for (let i = 1; i <= 100; i++) {
+      clock.now = () => T0 + i * 1_000;
+      const r = await attempt(u, i % 2 ? 'telebirr' : 'cbe', i % 3 ? `QALIM${String(i).padStart(5, '0')}` : 'QALIMREPEAT');
+      expect('claimId' in r, `attempt ${i}`).toBe(true);
+      if ([5, 10, 50, 100].includes(i)) expect(n(`payment_claims WHERE enrollment_id = '${enrollment(u).id}'`)).toBe(i);
+    }
+    expect(n(`payment_claims WHERE review_reason = 'verification_timeout'`)).toBe(100); // history untouched
+    expect('too_many_claims' in MESSAGES).toBe(false); // the obsolete warning no longer exists
+  });
+  it('the same in a production configuration: no count, no environment switch', async () => {
+    await boot({ ENVIRONMENT: 'production' });
+    const u = '7990920002';
+    await register(u, 'direct');
+    for (let i = 1; i <= 12; i++) {
+      clock.now = () => T0 + i * 1_000;
+      expect('claimId' in (await attempt(u, 'telebirr', `QAPROD${String(i).padStart(4, '0')}`))).toBe(true);
+    }
+  });
+  it('after 50 unsuccessful typed attempts in the bot the next one is approved, admitted and reported once; no limit message is ever shown', async () => {
+    await linkPhone();
+    const u = '7990920003';
+    await register(u); // Kmoney
+    for (let i = 0; i < 50; i++) {
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 5_000);
+      await typeReference(u, 'telebirr', 'QAUNLIM050');
+      expect(lastReply(u)).toBe(t('en', 'claim_received'));
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 5_000) + ATTEMPT_DEADLINE_MS + 1_000;
+      await poll(); // the sweep ends the attempt (no merchant SMS yet)
+      await processOutbox(env);
+    }
+    expect(n(`payment_claims WHERE review_reason = 'verification_timeout'`)).toBe(50);
+    await telebirrSms('QAUNLIM050');
+    await typeReference(u, 'telebirr', 'QAUNLIM050');
+    expect(q(`SELECT count(*) n FROM payment_claims WHERE status = 'approved' AND decided_by = 'system'`)).toEqual({ n: 1 });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
+    noAdminStep();
+  });
+  it('receipt-derived claims (screenshot and PDF) are unlimited too: six read-but-unmatched receipts, then the seventh is approved', async () => {
+    await linkPhone();
+    const u = '7990920004';
+    await register(u);
+    for (let i = 0; i < 6; i++) {
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 5_000);
+      await sendReceipt(u, 'telebirr', i % 2 ? PDF : PNG);
+      expect(await readCustomerReceipts(...tb('QARCPT0006'))).toBe(0);
+      await processOutbox(env);
+      expect(q(`SELECT status FROM payment_claims ORDER BY rowid DESC LIMIT 1`)).toEqual({ status: 'pending' });
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 5_000) + ATTEMPT_DEADLINE_MS + 1_000;
+      await poll();
+      await processOutbox(env);
+    }
+    await telebirrSms('QARCPT0006');
+    await sendReceipt(u, 'telebirr', PDF);
+    expect(await readCustomerReceipts(...tb('QARCPT0006'))).toBe(0);
+    expect(q(`SELECT status, decided_by, entry_method FROM payment_claims ORDER BY rowid DESC LIMIT 1`)).toEqual({ status: 'approved', decided_by: 'system', entry_method: 'receipt' });
+    expect(n('payment_claims')).toBe(7);
+  });
+  it('safeguards stay: one open claim at a time, an allocated reference is never reused, an ended enrollment takes no claim, another customer is unaffected', async () => {
+    await linkPhone();
+    const A = '7990920005';
+    const B = '7990920006';
+    await register(A);
+    await register(B);
+    expect('claimId' in (await submitClaim(env, enrollment(A), 'telebirr', 'QAOPEN0001', undefined, `tg:${A}`))).toBe(true); // stays pending
+    expect(await submitClaim(env, enrollment(A), 'telebirr', 'QAOPEN0002', undefined, `tg:${A}`)).toEqual({ error: 'claim_already_open' }); // a duplicate submission
+    await telebirrSms('QAOPEN0003');
+    expect(await submitClaim(env, enrollment(B), 'telebirr', 'QAOPEN0003', undefined, `tg:${B}`)).toMatchObject({ outcome: 'approved' }); // B is unaffected
+    expect(enrollment(B).status).toBe('paid');
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
+    await poll(); // A's open attempt ends
+    const reuse = await submitClaim(env, enrollment(A), 'telebirr', 'QAOPEN0003', undefined, `tg:${A}`); // B's allocated reference
+    expect('claimId' in reuse && reuse.outcome).toBe('rejected');
+    expect(q(`SELECT review_reason FROM payment_claims ORDER BY rowid DESC LIMIT 1`)).toEqual({ review_reason: 'credit_allocated' });
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 }); // nothing allocated twice
+    expect(await submitClaim(env, { ...enrollment(A), status: 'expired' }, 'telebirr', 'QAOPEN0004', undefined, `tg:${A}`)).toEqual({ error: 'enrollment_expired' });
+    expect(await submitClaim(env, enrollment(B), 'telebirr', 'QAOPEN0005', undefined, `tg:${B}`)).toEqual({ error: 'enrollment_paid' });
+  });
+  it('a demonstration reset neither restores a count nor erases history', async () => {
+    const A = '7990920007';
     await register(A, 'direct');
-    await register(B, 'direct');
-    const enrollment = (u: string) => q<{ id: string; status: string; price_minor: number }>(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
-    const attempt = async (u: string, provider: 'cbe' | 'telebirr', ref: string) => {
-      const r = await submitClaim(env, enrollment(u), provider, ref, undefined, `tg:${u}`);
-      if ('claimId' in r) db.raw.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = 'verification_timeout' WHERE id = ? AND status IN ('pending','review')`).run(r.claimId);
-      return r;
-    };
-    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT001'))).toBe(true);
-    expect('claimId' in (await attempt(A, 'cbe', 'FT26LIM00001'))).toBe(true); // the other provider counts in the same allowance
-    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT001'))).toBe(true); // the same reference again is another attempt
-    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT003'))).toBe(true);
-    expect('claimId' in (await attempt(A, 'cbe', 'FT26LIM00002'))).toBe(true);
-    expect(await attempt(A, 'telebirr', 'QALIMIT006')).toEqual({ error: 'too_many_claims' });
+    for (let i = 1; i <= 6; i++) expect('claimId' in (await attempt(A, 'telebirr', `QARESET00${i}`))).toBe(true);
     env = { ...env, DEMO_RESET_ON_START: 'true' };
     await command(env, A, '/start');
     await tap(env, A, 'English');
     await tap(env, A, 'Register Now');
     await tap(env, A, 'Bertemios');
-    await tap(env, A, 'Complete Registration'); // re-selected: the same enrollment, the same allowance
-    expect(await attempt(A, 'telebirr', 'QALIMIT007')).toEqual({ error: 'too_many_claims' });
-    expect('claimId' in (await attempt(B, 'telebirr', 'QALIMIT101'))).toBe(true); // B is unaffected
-    // After 24 hours the oldest attempts leave the window.
-    clock.now = () => T0 + 86_400_000 + 60_000;
-    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT008'))).toBe(true);
+    await tap(env, A, 'Complete Registration');
+    expect('claimId' in (await attempt(A, 'telebirr', 'QARESET007'))).toBe(true);
+    expect(n('payment_claims')).toBe(7);
   });
 });
 
@@ -1393,5 +1466,112 @@ describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the e
     await typeReference(b, 'CBE', 'FT26SYN0001A');
     expect(n('allocations')).toBeLessThanOrEqual(1);
     expect(n(`payment_claims WHERE status = 'approved'`)).toBeLessThanOrEqual(1);
+  });
+});
+
+// MC-LIVE-CORRECTIONS-020 WO-02. The genuine telebirr screen (unlabelled headline "-3,006.00 (ETB)", "Service Fee: -6.00 ETB", graphical
+// branding) through the real path: bot -> Worker job -> processor poller -> Mistral-first router (provider reply mocked) -> claim -> match
+// against the merchant phone's SMS. FICTIONAL values; the reply is the one that reproduces the live job rj_dk8... field for field.
+describe('MC-LIVE-CORRECTIONS-020: genuine telebirr layout, end to end', () => {
+  const genuine = (ref = 'QAH3D5K7M2') => [headlineAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}` }), screen({ ref })] as const;
+  const claim = () => q<{ status: string; review_reason: string | null; entry_method: string | null; receipt_amount_minor: number | null }>(`SELECT status, review_reason, entry_method, receipt_amount_minor FROM payment_claims ORDER BY rowid DESC LIMIT 1`);
+  it('screenshot only: the reference is read, the headline is the total, the 3,000 merchant credit decides: approved, invited, nothing typed', async () => {
+    await linkPhone();
+    const u = '7991020001';
+    await register(u);
+    await telebirrSms('QAH3D5K7M2');
+    await sendReceipt(u, 'telebirr');
+    expect(await readCustomerReceipts(...genuine())).toBe(0);
+    expect(q(`SELECT result FROM receipt_jobs`)).toMatchObject({ result: expect.stringContaining('"totalMinor":300600') });
+    expect(JSON.parse(q<{ result: string }>(`SELECT result FROM receipt_jobs`).result).amountMinor).toBeUndefined();
+    expect(claim()).toEqual({ status: 'approved', review_reason: null, entry_method: 'receipt', receipt_amount_minor: null });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    expect(mockTelegram.calls.some((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u && c.params.text === t('en', 'reference_unreadable'))).toBe(false); // never asked to type it
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
+    noAdminStep();
+  });
+  it('no merchant evidence yet: the claim waits, then ends as delayed (Message B); nothing is allocated', async () => {
+    await linkPhone();
+    const u = '7991020002';
+    await register(u);
+    await sendReceipt(u, 'telebirr');
+    expect(await readCustomerReceipts(...genuine('QAH3D5K7M3'))).toBe(0);
+    expect(claim()).toMatchObject({ status: 'pending' });
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
+    await poll();
+    await processOutbox(env);
+    expect(claim()).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+  it('a merchant credit of the wrong principal (3,006.00 received) never matches the 3,000.00 enrollment', async () => {
+    await linkPhone();
+    const u = '7991020003';
+    await register(u);
+    await telebirrSms('QAH3D5K7M4', '3,006.00');
+    await sendReceipt(u, 'telebirr');
+    expect(await readCustomerReceipts(...genuine('QAH3D5K7M4'))).toBe(0);
+    expect(claim().status).not.toBe('approved');
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+  it('a reference already allocated to another customer is refused; duplicate allocation is impossible', async () => {
+    await linkPhone();
+    const [A, B] = ['7991020004', '7991020005'];
+    await register(A);
+    await register(B);
+    await telebirrSms('QAH3D5K7M5');
+    await typeReference(A, 'telebirr', 'QAH3D5K7M5');
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+    await sendReceipt(B, 'telebirr');
+    expect(await readCustomerReceipts(...genuine('QAH3D5K7M5'))).toBe(0);
+    expect(claim()).toMatchObject({ status: 'rejected', review_reason: 'credit_allocated' });
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+  });
+  it('an uncertain reference on the same layout still asks the customer to type it (manual fallback kept), and the typed one is approved', async () => {
+    await linkPhone();
+    const u = '7991020006';
+    await register(u);
+    await telebirrSms('QAH3D5K7M6');
+    await sendReceipt(u, 'telebirr');
+    const [ann, md] = genuine('QAH3D5K7M6');
+    expect(await readCustomerReceipts({ ...ann, ambiguous_characters: ['reference: M'] }, md)).toBe(0);
+    await processOutbox(env);
+    expect(n('payment_claims')).toBe(0);
+    expect(lastReply(u)).toBe(t('en', 'reference_unreadable'));
+    await command(env, u, 'QAH3D5K7M6');
+    expect(claim()).toMatchObject({ status: 'approved' });
+  });
+});
+
+// MC-LIVE-CORRECTIONS-020 WO-04. The processor's enrichment log line: CBE's own HTTP status per route, the outcome, whether the Worker
+// retries it, and the Worker's answer to the result post, kept apart; never the link, token, reference, account or amount.
+describe('MC-LIVE-CORRECTIONS-020: sanitized CBE enrichment diagnostics, end to end', () => {
+  const logged: string[] = [];
+  const run = (detail: () => Promise<unknown>, retrieve: () => Promise<Retrieved> = async () => ({ ok: false, error: 'http_error', status: 404 } as Retrieved)) =>
+    createEnrichmentWorker({ api, reader: noReader, retrieve, detail: detail as never, log: (m) => logged.push(m) }).runOnce();
+  const leaks = (line: string) => [/SYNTHETICTOKEN/i, /https?:/i, /mbreciept|cbe\.com\.et/i, /FT26/i, /2065/, /3,?000/, /QA (?:Payer|Recipient)/i].filter((r) => r.test(line));
+  beforeEach(() => void (logged.length = 0));
+  it('403 from the JSON route: logged with its status, final (retryable=false), the page is not tried, the Worker post is reported separately', async () => {
+    await cbeMerchantSms();
+    expect(await run(async () => ({ ok: false, error: 'http_error', status: 403 }))).toBe('done');
+    expect(logged.at(-1)).toMatch(/^CBE enrichment mt_\w{3}\.\.\. route=json cbe_http_status=403 error=http_error ms=\d+ \| outcome=http_error retryable=false \(worker_post_http_status=200\)$/);
+    expect(q(`SELECT enrichment_status, last_error, attempts FROM merchant_transactions`)).toEqual({ enrichment_status: 'failed', last_error: 'http_error', attempts: 1 });
+    expect(leaks(logged.join('\n'))).toEqual([]);
+  });
+  it('JSON 404 then the page 404: both routes with their own status, final', async () => {
+    await cbeMerchantSms();
+    await run(async () => ({ ok: false, error: 'http_error', status: 404 }));
+    expect(logged.at(-1)).toMatch(/route=json cbe_http_status=404 error=http_error ms=\d+ \| route=page cbe_http_status=404 error=http_error ms=\d+ \| outcome=http_error retryable=false/);
+  });
+  it('503 is retried (retryable=true) and the merchant transaction stays pending; a success logs the route and creates exactly one credit', async () => {
+    await cbeMerchantSms();
+    await run(async () => ({ ok: false, error: 'unavailable', status: 503 }), async () => ({ ok: false, error: 'unavailable', status: 503 }));
+    expect(logged.at(-1)).toMatch(/route=json cbe_http_status=503 error=unavailable .* route=page cbe_http_status=503 error=unavailable .* outcome=unavailable retryable=true/);
+    expect(q(`SELECT enrichment_status FROM merchant_transactions`)).toEqual({ enrichment_status: 'pending' });
+    db.raw.prepare(`UPDATE merchant_transactions SET next_attempt_at = ?`).run(new Date(clock.now() - 1).toISOString());
+    expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('done');
+    expect(logged.at(-1)).toMatch(/route=json cbe_http_status=200 error=none ms=\d+ \| outcome=ok source=json route=deterministic fields=\d+ \(worker_post_http_status=200\)$/);
+    expect(n(`incoming_credits WHERE provider = 'cbe'`)).toBe(1);
+    expect(leaks(logged.join('\n'))).toEqual([]);
   });
 });

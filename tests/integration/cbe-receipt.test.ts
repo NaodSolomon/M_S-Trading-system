@@ -79,13 +79,13 @@ describe('retrieval: only official CBE links, every hop checked', () => {
     'file:///etc/passwd',
   ])('an unexpected redirect to %s is refused', async (location) => {
     const n = net(res(301, { location }));
-    expect(await retrieveReceipt(LINK, { get: n.get })).toEqual({ ok: false, error: 'redirect_not_allowed' });
+    expect(await retrieveReceipt(LINK, { get: n.get })).toEqual({ ok: false, error: 'redirect_not_allowed', status: 301 });
     expect(n.seen).toHaveLength(1);
   });
   it('a redirect without a location, or a loop, stops', async () => {
-    expect(await retrieveReceipt(LINK, { get: net(res(302)).get })).toEqual({ ok: false, error: 'redirect_not_allowed' });
+    expect(await retrieveReceipt(LINK, { get: net(res(302)).get })).toEqual({ ok: false, error: 'redirect_not_allowed', status: 302 });
     const loop = res(302, { location: LINK });
-    expect(await retrieveReceipt(LINK, { get: net(loop, loop, loop, loop).get })).toEqual({ ok: false, error: 'too_many_redirects' });
+    expect(await retrieveReceipt(LINK, { get: net(loop, loop, loop, loop).get })).toEqual({ ok: false, error: 'too_many_redirects', status: 302 });
   });
   it('timeout, oversized response, private destination and network failure come back as their codes', async () => {
     for (const code of ['timeout', 'too_large', 'private_destination', 'network'] as const) expect(await retrieveReceipt(LINK, { get: net(new RetrievalError(code)).get })).toEqual({ ok: false, error: code });
@@ -96,13 +96,13 @@ describe('retrieval: only official CBE links, every hop checked', () => {
     expect(await retrieveReceipt(LINK, { get, now: () => t, totalMs: 25_000 })).toEqual({ ok: false, error: 'timeout' });
   });
   it('service unavailability (5xx, 429) is transient; other statuses are not', async () => {
-    expect(await retrieveReceipt(LINK, { get: net(res(503)).get })).toEqual({ ok: false, error: 'unavailable' });
-    expect(await retrieveReceipt(LINK, { get: net(res(429)).get })).toEqual({ ok: false, error: 'unavailable' });
-    expect(await retrieveReceipt(LINK, { get: net(res(404)).get })).toEqual({ ok: false, error: 'http_error' });
-    expect(await retrieveReceipt(LINK, { get: net(res(403)).get })).toEqual({ ok: false, error: 'http_error' }); // an access restriction is never bypassed
+    expect(await retrieveReceipt(LINK, { get: net(res(503)).get })).toEqual({ ok: false, error: 'unavailable', status: 503 });
+    expect(await retrieveReceipt(LINK, { get: net(res(429)).get })).toEqual({ ok: false, error: 'unavailable', status: 429 });
+    expect(await retrieveReceipt(LINK, { get: net(res(404)).get })).toEqual({ ok: false, error: 'http_error', status: 404 });
+    expect(await retrieveReceipt(LINK, { get: net(res(403)).get })).toEqual({ ok: false, error: 'http_error', status: 403 }); // an access restriction is never bypassed
   });
   it('unsupported or disguised content types are refused', async () => {
-    expect(await retrieveReceipt(LINK, { get: net(res(200, { 'content-type': 'application/json' }, '{}')).get })).toEqual({ ok: false, error: 'unsupported' });
+    expect(await retrieveReceipt(LINK, { get: net(res(200, { 'content-type': 'application/json' }, '{}')).get })).toEqual({ ok: false, error: 'unsupported', status: 200 });
     expect(contentKind({ 'content-type': 'application/pdf' }, Buffer.from('<html>'))).toBeNull(); // declared PDF, not a PDF
     expect(contentKind({ 'content-type': 'text/html' }, PDF_MAGIC)).toBeNull(); // declared HTML, binary PDF
     expect(contentKind({ 'content-type': 'image/png' }, PNG_MAGIC)).toBe('image');

@@ -56,7 +56,7 @@ These states exist in the code but are not covered by either document. The wordi
 | P05 | `registration_closed` | Registration is not open at the moment. Please check again later. | ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ። |
 | P06 | `not_registered` | You have not registered yet. | እስካሁን አልተመዘገቡም። |
 | P07 | `claim_open` | Your payment details are already being checked. | የክፍያ ዝርዝርዎ አስቀድሞ እየተረጋገጠ ነው። |
-| P08 | `too_many_claims` | Too many payment submissions were made for this enrollment. Please contact support. | ለዚህ ምዝገባ በጣም ብዙ የክፍያ መረጃዎች ተልከዋል። እባክዎ የድጋፍ ክፍላችንን ያግኙ። |
+| P08 | ~~`too_many_claims`~~ (removed in MC-LIVE-CORRECTIONS-020, D-123) | Too many payment submissions were made for this enrollment. Please contact support. | ለዚህ ምዝገባ በጣም ብዙ የክፍያ መረጃዎች ተልከዋል። እባክዎ የድጋፍ ክፍላችንን ያግኙ። |
 | P09 | `claim_failed` | Your payment details could not be submitted. Please try again or contact support. | የክፍያ ዝርዝርዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ ወይም የድጋፍ ክፍላችንን ያግኙ። |
 | P10 | `access_inactive` | Your masterclass access is not active. Please contact support. | የማስተርክላስ መግቢያ ፍቃድዎ ንቁ አይደለም። እባክዎ የድጋፍ ክፍላችንን ያግኙ። |
 | P11 | `invite_sent` | Your payment has been verified. Open the invitation we sent you in this chat and select <b>Request to join</b>. | ክፍያዎ ተረጋግጧል። በዚህ ውይይት የላክንልዎን መጋበዣ ይክፈቱና <b>Request to join</b> የሚለውን ይምረጡ። |

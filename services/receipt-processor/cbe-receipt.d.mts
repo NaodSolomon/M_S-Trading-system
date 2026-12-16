@@ -8,7 +8,8 @@ export interface HttpResponse {
   body: Buffer;
 }
 export type Getter = (url: string, o: { timeoutMs: number; maxBytes: number }) => Promise<HttpResponse>;
-export type Retrieved = { ok: true; kind: 'html' | 'pdf' | 'image'; body: Buffer } | { ok: false; error: RetrievalErrorCode };
+export type Retrieved = { ok: true; kind: 'html' | 'pdf' | 'image'; body: Buffer } | { ok: false; error: RetrievalErrorCode; status?: number };
+export type EnrichmentStep = { route: 'json' | 'page'; status: number | null; error: string | null; ms: number };
 export type EnrichmentResult = { ok: true; source: 'json' | 'html' | 'pdf' | 'image'; route: string; fields: CbeReceiptFacts } | { ok: false; error: EnrichmentError };
 export type Detail = { ok: true; data: Record<string, unknown> } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number };
 export interface Reader {
@@ -35,7 +36,8 @@ export function retrieveReceipt(url: string, o?: { get?: Getter; now?: () => num
 export function htmlToText(html: string): string;
 export function enrichmentFields(f: Record<string, unknown>): CbeReceiptFacts;
 export function fromReaderResult(r: { fields?: Record<string, unknown> }): CbeReceiptFacts;
-export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved>; detail?: ((url: string) => Promise<Detail>) | null }): Promise<EnrichmentResult>;
+export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved>; detail?: ((url: string) => Promise<Detail>) | null; trace?: EnrichmentStep[] | null }): Promise<EnrichmentResult>;
+export function describeEnrichment(jobId: string, trace: EnrichmentStep[], result: EnrichmentResult, workerStatus: number): string;
 export function serialReader<R extends Reader>(reader: R): R;
 export function createEnrichmentWorker(o: {
   api: (path: string, init?: RequestInit) => Promise<Response>;

@@ -6,8 +6,6 @@ import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/inde
 import { tryMatchClaim, verificationAvailable } from '../payments/index.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
-const MAX_CLAIMS_PER_ENROLLMENT = 5;
-
 /** Registration is open while the campaign is active and inside its dates. It does not depend on payment collection. */
 export const registrationOpen = (camp: Campaign | null) => {
   const now = clock.now();
@@ -90,7 +88,7 @@ export interface ClaimEvidence {
   receiptFlags?: string | null;
 }
 
-export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'too_many_claims' | 'claim_already_open' | 'verification_unavailable' };
+export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'claim_already_open' | 'verification_unavailable' };
 
 /**
  * Records a payment claim. amount_minor is the order price (the allocation guard needs it); what the receipt said and
@@ -109,11 +107,9 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   }
   const ref = normalizeReference(rawReference);
   if (!ref || isUnresolvedReference(ref)) return { error: 'invalid_reference' };
-  // MC-PRODUCTION-FINALIZATION-014: attempts are counted per 24 hours (as receipts are). Counting every attempt ever made left a
-  // customer whose attempts timed out before the merchant SMS arrived with no way to pay: no one can approve manually any more.
-  const since = new Date(clock.now() - 86400_000).toISOString();
-  const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ? AND created_at > ?').bind(e.id, since).first<{ n: number }>();
-  if ((count?.n ?? 0) >= MAX_CLAIMS_PER_ENROLLMENT) return { error: 'too_many_claims' };
+  // MC-LIVE-CORRECTIONS-020 (D-123): no count of attempts, in any environment (the 5-per-24-hours limit of D-115 is gone and nothing replaces
+  // it). What bounds attempts: one open claim per enrollment (claim_already_open below), one active receipt job per customer, the attempt
+  // deadline, and approval only against an unused merchant credit with the exact reference, principal and receiving account.
   const claimId = randomId('c_');
   try {
     await db.batch([

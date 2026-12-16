@@ -100,6 +100,6 @@ harness.post('/api/claims', async (c) => {
   // The bot never lets a customer state an amount; the old route refused anything but the fixed price. Kept for the tests.
   if (body.data.amountMinor !== e.price_minor) return c.json({ error: 'amount_must_equal_price', priceMinor: e.price_minor }, 400);
   const r = await submitClaim(c.env, e, body.data.provider, body.data.reference, body.data.payerHint, `enrollment:${e.id}`);
-  if ('error' in r) return c.json({ error: r.error }, r.error === 'too_many_claims' ? 429 : r.error === 'invalid_reference' ? 400 : 409);
+  if ('error' in r) return c.json({ error: r.error }, r.error === 'invalid_reference' ? 400 : 409);
   return c.json({ claimId: r.claimId, outcome: r.outcome }, 201);
 });

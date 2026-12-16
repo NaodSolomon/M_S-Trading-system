@@ -37,7 +37,7 @@ export const RECEIPT_SCHEMA = {
     date_label: field('The label printed next to that date'),
     currency: field('Currency as printed, for example ETB or Birr'),
     principal_amount: field('The amount transferred or settled to the receiver, exactly as printed; not a fee, VAT, levy or total'),
-    principal_label: field('The label printed next to the principal amount'),
+    principal_label: field('The label printed next to the principal amount, copied exactly; null when no label is printed next to it'),
     service_fee: field('Service charge or fee exactly as printed'),
     vat: field('VAT exactly as printed'),
     levy: field('Any levy (for example disaster risk) exactly as printed'),
@@ -67,6 +67,7 @@ export const ANNOTATION_PROMPT = [
   'On a Commercial Bank of Ethiopia (CBE) document the reference is the FT transaction reference (FT followed by 10 letters and digits). A CBE receipt number, a separate invoice id, an "additional reference" or the token inside a receipt link is never the reference.',
   'transaction_date is the date of this payment (labels such as "Payment date", "Transaction time", "Payment Date & Time"). Never use a VAT registration date, document issue date, print date or expiry date.',
   'principal_amount is the money transferred or settled to the receiver (labels such as "Transferred Amount", "Settled Amount", "Amount"). Service charges, fees, VAT, levies and totals go in their own fields; never put a total debit in principal_amount. An account balance (for example "Current Balance") is never the principal, a fee or the total.',
+  'principal_label is copied only from the document; if the amount has no label of its own (for example a large amount shown alone at the top of a transaction screen), principal_label is null. Never invent a label.',
   'Keep payer and receiver apart: the payer sends the money; the receiver (credited party, beneficiary) gets it. For accounts and phone numbers give only the last 4 visible digits.',
   'provider is cbe only when the document names Commercial Bank of Ethiopia or CBE, telebirr only when it names telebirr or Ethio telecom; otherwise other or unknown. Do not infer the provider from the shape of a reference. Put the naming text in provider_evidence.',
   'A printed status such as SUCCESS or COMPLETED is only what the document says; report it in stated_status and nothing more.',
@@ -130,6 +131,8 @@ export function markdownText(pages) {
 }
 
 const PROVIDER_EVIDENCE = { cbe: /\bCBE\b|commercial\s*bank\s*of\s*ethiopia/i, telebirr: /tele\s?birr|ethio\s?telecom/i };
+// 020: words a printed principal label carries ("Transferred Amount", "Settled Amount", "Transaction Amount", "Principal", "Paid").
+const PRINCIPAL_LABEL = /a(?:m|rn)[o0]unt|principal|paid|sent|transferr?ed|settled|payment/i;
 const STATUS = /^(completed?|successful|success|failed|pending|reversed|cancell?ed|declined)$/i;
 const NOT_PAYMENT_DATE = /reg(?:istration|\b|\.)|\bvat\b|\btin\b|issue|print|expir|valid|birth/i;
 const confusable = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2');
@@ -240,8 +243,31 @@ export function annotationToFields(a, ocrText, opts = {}) {
       reasons.add('amount_inconsistent');
     }
   }
+  // MC-LIVE-CORRECTIONS-020: a principal needs a principal label of its own, printed on the page, or the deterministic parser's own labelled
+  // reading of the same number. The live telebirr screen prints its large signed headline ("-3,006.00 (ETB)") with no label, then
+  // "Service Fee: -6.00 ETB" and no principal or total line; that headline is not an established principal. When it is printed as a
+  // debit (leading minus), a fee is itemised separately and the page prints no total, it is the total that left the payer's account.
+  // Nothing is subtracted and no fee is assumed; otherwise it stays unknown (amount_missing, the existing fallback).
+  let headlineTotal = null;
+  if (out.amountMinor) {
+    const label = String(a.principal_label ?? '').replace(/\s+/g, ' ').trim();
+    const onPage = label.length >= 3 && text.replace(/\s+/g, ' ').toLowerCase().includes(label.toLowerCase());
+    if (!(parsed.amountMinor === out.amountMinor || (PRINCIPAL_LABEL.test(label) && onPage))) {
+      const headline = out.amountMinor;
+      delete out.amountMinor;
+      if (/^\s*[-\u2212]/.test(String(a.principal_amount)) && fee && headline > fee && !total && !parsed.totalMinor) {
+        headlineTotal = headline;
+        notes.push('headline_debit_is_total');
+        reasons.add('amount_inconsistent'); // a total in the principal's place: withheld, not a gap for the local engine to fill
+      } else {
+        notes.push('principal_unlabelled');
+        reasons.add('amount_missing');
+      }
+    }
+  }
   if (total && !balances.has(total)) out.totalMinor = total;
   else if (!total && parsed.totalMinor && !balances.has(parsed.totalMinor) && printed(parsed.totalMinor)) out.totalMinor = parsed.totalMinor; // 019B: the page's own labelled total
+  else if (headlineTotal) out.totalMinor = headlineTotal;
   else if (total) notes.push('total_is_balance');
   if (fee && !balances.has(fee)) out.feeMinor = fee;
 

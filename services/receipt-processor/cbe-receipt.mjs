@@ -155,21 +155,22 @@ export async function retrieveReceipt(url, { get = httpsGet, now = Date.now, ...
       return { ok: false, error: e instanceof RetrievalError ? e.code : 'network' };
     }
     if (REDIRECT.has(res.status)) {
-      if (hop >= o.maxRedirects) return { ok: false, error: 'too_many_redirects' };
+      if (hop >= o.maxRedirects) return { ok: false, error: 'too_many_redirects', status: res.status };
       let next;
       try {
         next = new URL(String(res.headers.location ?? ''), current).href;
       } catch {
         return { ok: false, error: 'redirect_not_allowed' };
       }
-      if (!res.headers.location || !isApprovedRedirect(next)) return { ok: false, error: 'redirect_not_allowed' };
+      if (!res.headers.location || !isApprovedRedirect(next)) return { ok: false, error: 'redirect_not_allowed', status: res.status };
       current = next;
       continue;
     }
-    if (res.status === 429 || res.status >= 500) return { ok: false, error: 'unavailable' };
-    if (res.status !== 200) return { ok: false, error: 'http_error' };
+    // 020: the provider's own HTTP status travels with a failure (for the sanitized log line only; the Worker never sees it).
+    if (res.status === 429 || res.status >= 500) return { ok: false, error: 'unavailable', status: res.status };
+    if (res.status !== 200) return { ok: false, error: 'http_error', status: res.status };
     const kind = contentKind(res.headers, res.body);
-    if (!kind) return { ok: false, error: 'unsupported' };
+    if (!kind) return { ok: false, error: 'unsupported', status: res.status };
     return { ok: true, kind, body: res.body };
   }
 }
@@ -361,21 +362,25 @@ const routeOf = (r, fallback) => (typeof r?.diagnostics?.route === 'string' && /
  * contradiction there is never "repaired" by reading the page), and neither is a refusal (401/403). Only when the JSON cannot
  * be had for another reason (timeout, unavailable, not JSON) does the page path run.
  */
-export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null } = {}) {
+export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null, trace = null } = {}) {
   let jsonError = null;
   if (detail) {
+    const t0 = Date.now();
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
+    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0 });
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
     if (j.status === 401 || j.status === 403) return { ok: false, error: jsonError }; // CBE refused: final, no other route tried (017)
   }
-  const res = await readPage(url, { reader, retrieve });
+  const res = await readPage(url, { reader, retrieve, trace });
   // The page could not be read either: the JSON's reason is the more useful one (and a transient one is retried by the Worker).
   return !res.ok && res.error === 'unreadable' && jsonError ? { ok: false, error: jsonError } : res;
 }
 
-async function readPage(url, { reader, retrieve }) {
+async function readPage(url, { reader, retrieve, trace }) {
+  const t0 = Date.now();
   const got = await retrieve(url);
+  trace?.push({ route: 'page', status: Number.isInteger(got.status) ? got.status : got.ok ? 200 : null, error: got.ok ? null : got.error, ms: Date.now() - t0 });
   if (!got.ok) return { ok: false, error: got.error };
   try {
     if (got.kind === 'html') {
@@ -392,6 +397,21 @@ async function readPage(url, { reader, retrieve }) {
   } finally {
     got.body.fill(0);
   }
+}
+
+// The Worker's own retry rule (apps/worker/src/merchant/index.ts RETRYABLE), repeated here for the log line only.
+const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
+const safe = (v) => (/^[a-z_]{1,40}$/.test(String(v)) ? v : 'other');
+/**
+ * MC-LIVE-CORRECTIONS-020 (WO-04): one sanitized log line per enrichment. Each route tried (json = transaction detail, page =
+ * official receipt page) with CBE's own HTTP status, the error class and its duration; then the outcome, whether the Worker
+ * retries it, and the Worker's answer to the result post (a different HTTP exchange). Never a URL, token, reference, name,
+ * account, amount or body: only route names, integers and the fixed error codes.
+ */
+export function describeEnrichment(jobId, trace, result, workerStatus) {
+  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
+  const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${RETRYABLE.has(result.error)}`;
+  return `CBE enrichment ${String(jobId).replace(/[^\w]/g, '').slice(0, 6)}... ${[...steps, `outcome=${outcome}`].join(' | ')} (worker_post_http_status=${workerStatus})`;
 }
 
 /** One reader at a time: the isolated child's job timer starts at send, so concurrent jobs could time each other out. */
@@ -418,16 +438,17 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
     try {
       const res = await api('/receipts/enrichment/lease', { method: 'POST' });
       if (res.status === 204) return 'idle';
-      if (res.status !== 200) return log(`enrichment lease: HTTP ${res.status}`), 'error';
+      if (res.status !== 200) return log(`enrichment lease: worker_http_status=${res.status}`), 'error';
       job = await res.json();
     } catch (e) {
       return log(`enrichment lease failed (${e?.name ?? 'error'})`), 'error';
     }
-    const result = await enrichReceipt(job.url, { reader, retrieve, detail });
+    const trace = [];
+    const result = await enrichReceipt(job.url, { reader, retrieve, detail, trace });
     job.url = null;
     try {
       const res = await api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(result) });
-      log(`enrichment ${String(job.id).slice(0, 6)}... -> ${result.ok ? `${result.source}:${result.route} fields:${Object.keys(result.fields).length}` : result.error} (post ${res.status})`);
+      log(describeEnrichment(job.id, trace, result, res.status));
       return res.ok ? 'done' : 'error';
     } catch (e) {
       log(`enrichment ${String(job.id).slice(0, 6)}... post failed (${e?.name ?? 'error'}); the lease expires and the Worker re-offers it`);
