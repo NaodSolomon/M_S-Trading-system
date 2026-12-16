@@ -22,7 +22,7 @@ import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/devi
 import { cbeSms, receiptHtml, transactionDetail, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
 import { generateDailyReports, mockEmail } from '../../apps/worker/src/reports/daily.ts';
 import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
-import { headlineAnn, screen } from '../unit/telebirr-headline-020.test.ts';
+import { headlineAnn, screen } from '../fixtures/telebirr-020.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -1475,21 +1475,29 @@ describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the e
 describe('MC-LIVE-CORRECTIONS-020: genuine telebirr layout, end to end', () => {
   const genuine = (ref = 'QAH3D5K7M2') => [headlineAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}` }), screen({ ref })] as const;
   const claim = () => q<{ status: string; review_reason: string | null; entry_method: string | null; receipt_amount_minor: number | null }>(`SELECT status, review_reason, entry_method, receipt_amount_minor FROM payment_claims ORDER BY rowid DESC LIMIT 1`);
-  it('screenshot only: the reference is read, the headline is the total, the 3,000 merchant credit decides: approved, invited, nothing typed', async () => {
+  it('screenshot only: the reference is read, total 3,006 - fee 6 = principal 3,000 (020B), the merchant credit decides: approved, invited, nothing typed', async () => {
     await linkPhone();
     const u = '7991020001';
     await register(u);
     await telebirrSms('QAH3D5K7M2');
     await sendReceipt(u, 'telebirr');
     expect(await readCustomerReceipts(...genuine())).toBe(0);
-    expect(q(`SELECT result FROM receipt_jobs`)).toMatchObject({ result: expect.stringContaining('"totalMinor":300600') });
-    expect(JSON.parse(q<{ result: string }>(`SELECT result FROM receipt_jobs`).result).amountMinor).toBeUndefined();
-    expect(claim()).toEqual({ status: 'approved', review_reason: null, entry_method: 'receipt', receipt_amount_minor: null });
+    expect(JSON.parse(q<{ result: string }>(`SELECT result FROM receipt_jobs`).result)).toMatchObject({ amountMinor: 300000, totalMinor: 300600, feeMinor: 600 });
+    expect(claim()).toEqual({ status: 'approved', review_reason: null, entry_method: 'receipt', receipt_amount_minor: 300000 });
     await processOutbox(env);
     expect(inviteLinkFor(u)).toBeTruthy();
     expect(mockTelegram.calls.some((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u && c.params.text === t('en', 'reference_unreadable'))).toBe(false); // never asked to type it
     expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
     noAdminStep();
+  });
+  it('an extra itemised charge leaves the principal withheld (020B), and the claim is still approved on the merchant credit, not blocked', async () => {
+    await linkPhone();
+    const u = '7991020007';
+    await register(u);
+    await telebirrSms('QAH3D5K7M7');
+    await sendReceipt(u, 'telebirr');
+    expect(await readCustomerReceipts(headlineAnn({ reference: 'QAH3D5K7M7', reference_visible_text: 'Transaction Number: QAH3D5K7M7', vat: '-0.90 ETB' }), screen({ ref: 'QAH3D5K7M7', extra: ['VAT: -0.90 ETB'] }))).toBe(0);
+    expect(claim()).toEqual({ status: 'approved', review_reason: null, entry_method: 'receipt', receipt_amount_minor: null });
   });
   it('no merchant evidence yet: the claim waits, then ends as delayed (Message B); nothing is allocated', async () => {
     await linkPhone();
@@ -1573,5 +1581,32 @@ describe('MC-LIVE-CORRECTIONS-020: sanitized CBE enrichment diagnostics, end to 
     expect(logged.at(-1)).toMatch(/route=json cbe_http_status=200 error=none ms=\d+ \| outcome=ok source=json route=deterministic fields=\d+ \(worker_post_http_status=200\)$/);
     expect(n(`incoming_credits WHERE provider = 'cbe'`)).toBe(1);
     expect(leaks(logged.join('\n'))).toEqual([]);
+  });
+});
+
+// MC-LIVE-CORRECTIONS-020B (report §10): the 72-hour window starts at the enrollment's creation (registration). A demonstration re-registration
+// (DEMO_RESET_ON_START, 018B) re-creates that time, so a payment made before it falls outside the window. This pins the existing behaviour
+// the retest procedure must avoid; the policy itself is unchanged. Fictional values.
+describe('MC-LIVE-CORRECTIONS-020B: retesting an earlier payment', () => {
+  it('straight to Submit Receipt (no re-registration): approved; after a demonstration re-registration 2 hours later: outside_payment_window', async () => {
+    await boot({ DEMO_RESET_ON_START: 'true' });
+    await linkPhone();
+    const [A, B] = ['7991030001', '7991030002'];
+    await register(A);
+    await register(B);
+    await telebirrSms('QARETEST01');
+    await telebirrSms('QARETEST02');
+    clock.now = () => T0 + 2 * 3600_000;
+    await command(env, A, '/status'); // A goes back to the menu without registering again
+    await typeReference(A, 'telebirr', 'QARETEST01');
+    expect(q(`SELECT status FROM payment_claims WHERE reference_norm = 'QARETEST01'`)).toEqual({ status: 'approved' });
+    await command(env, B, '/start'); // B replays the registration: the enrollment's time is now, after the payment
+    await tap(env, B, 'English');
+    await tap(env, B, 'Register Now');
+    await tap(env, B, 'Bertemios'); // the same 3,000 price
+    await tap(env, B, 'Complete Registration');
+    await typeReference(B, 'telebirr', 'QARETEST02');
+    expect(q(`SELECT status, review_reason FROM payment_claims WHERE reference_norm = 'QARETEST02'`)).toEqual({ status: 'rejected', review_reason: 'outside_payment_window' });
+    expect(q(`SELECT status FROM incoming_credits WHERE reference_norm = 'QARETEST02'`)).toEqual({ status: 'available' }); // the credit is untouched
   });
 });

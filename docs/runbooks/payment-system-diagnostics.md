@@ -45,7 +45,7 @@ account numbers or tokens. Queries that would show a transaction reference say s
 | `competing_claim` | Two customers submitted one reference at the same moment | The payer submits again |
 | `conflicting_evidence` | Two official receipts carry the same reference | Check the merchant statement |
 | `receipt_total_out_of_tolerance`, `receipt_principal_mismatch`, `receipt_status_not_completed` | The customer's own receipt contradicts the payment | The customer sends the right receipt or types the reference |
-| `outside_payment_window` | The payment is older than the enrollment (more than 1 h before) or outside `PAYMENT_WINDOW_HOURS` | Support decision |
+| `outside_payment_window` | The merchant payment's time is not inside the enrollment's window: from 1 h before the enrollment was created (registration) to `PAYMENT_WINDOW_HOURS` (72) + 1 h after it. The window starts at registration, not at the payment | Support decision |
 | `auto_match_disabled` | Verification was switched off while the claim waited | `/automatch on`, the customer submits again |
 
 ## 3. The phone: "SMS seen" is not "sent"

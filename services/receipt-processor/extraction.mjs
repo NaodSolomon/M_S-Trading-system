@@ -245,9 +245,17 @@ export function annotationToFields(a, ocrText, opts = {}) {
   }
   // MC-LIVE-CORRECTIONS-020: a principal needs a principal label of its own, printed on the page, or the deterministic parser's own labelled
   // reading of the same number. The live telebirr screen prints its large signed headline ("-3,006.00 (ETB)") with no label, then
-  // "Service Fee: -6.00 ETB" and no principal or total line; that headline is not an established principal. When it is printed as a
-  // debit (leading minus), a fee is itemised separately and the page prints no total, it is the total that left the payer's account.
-  // Nothing is subtracted and no fee is assumed; otherwise it stays unknown (amount_missing, the existing fallback).
+  // "Service Fee: -6.00 ETB" and no principal or total line; that headline is not an established principal.
+  // 020B (D-125): only on the telebirr transfer-success layout (tbTransfer below: its own printed words, never branding, a sign or the
+  // customer's choice) is a debit-signed headline the total that left the wallet; on any other page it stays unknown (amount_missing).
+  const lines = text.split('\n');
+  const tbTransfer = /\btransfer\s*money\b/i.test(text) && /transaction\s*(?:number|no\b)/i.test(text) && /service\s*fee/i.test(text)
+    && !PROVIDER_EVIDENCE.cbe.test(text) && parsed.provider !== 'cbe' && !CBE_FT_REFERENCE.test(ref ?? '') && !CBE_FT_REFERENCE.test(parsed.reference ?? '');
+  // The service fee as the page prints it on its own line (0 allowed), and agreeing with the model's reading of it; otherwise unknown.
+  const feeLines = lines.filter((l) => /service\s*fee/i.test(l));
+  const feeText = feeLines.length === 1 ? /service\s*fee[^\d\n]*?([-\u2212]?\s*[\d,]+(?:\.\d{2})?)(?![\d,.])/i.exec(feeLines[0])?.[1].replace(/[-\u2212\s]/g, '') : undefined;
+  const pageFee = feeText === undefined ? null : /^0+(?:\.0{2})?$/.test(feeText) ? 0 : parseEtbToMinor(feeText);
+  const feeKnown = pageFee !== null && (fee ?? 0) === pageFee;
   let headlineTotal = null;
   if (out.amountMinor) {
     const label = String(a.principal_label ?? '').replace(/\s+/g, ' ').trim();
@@ -255,7 +263,7 @@ export function annotationToFields(a, ocrText, opts = {}) {
     if (!(parsed.amountMinor === out.amountMinor || (PRINCIPAL_LABEL.test(label) && onPage))) {
       const headline = out.amountMinor;
       delete out.amountMinor;
-      if (/^\s*[-\u2212]/.test(String(a.principal_amount)) && fee && headline > fee && !total && !parsed.totalMinor) {
+      if (tbTransfer && feeKnown && /^\s*[-\u2212]/.test(String(a.principal_amount)) && headline > pageFee && !total && !parsed.totalMinor) {
         headlineTotal = headline;
         notes.push('headline_debit_is_total');
         reasons.add('amount_inconsistent'); // a total in the principal's place: withheld, not a gap for the local engine to fill
@@ -284,6 +292,24 @@ export function annotationToFields(a, ocrText, opts = {}) {
   // 007F: currency as printed AND as visible in the OCR text; anything but ETB withholds the amounts (fields.mjs).
   out.currency = currencyEvidence(ocrText, a.currency);
   if (out.currency && out.currency !== 'ETB') notes.push(`currency_${out.currency}`);
+  // MC-LIVE-CORRECTIONS-020B (D-125): on the telebirr transfer-success layout the service fee is the only charge the screen itemises and
+  // headline = transferred principal + fee (the genuine screens of 020 and 019B, each against its own verified 3,000 merchant credit). So,
+  // when that one fee is known and no other charge is printed (a VAT line only when the fee says it includes VAT), the principal is
+  // derived: total - fee, integer minor units. Never from the price, never from the merchant credit, never on another layout, never over
+  // an explicitly printed principal; any doubt leaves it unknown (the claim still goes ahead and the merchant credit decides).
+  if (tbTransfer && !out.amountMinor && out.totalMinor && feeKnown && out.currency === 'ETB' && !reasons.has('amount_conflict')) {
+    const others = lines.filter((l) => !/service\s*fee/i.test(l) && /\bvat\b|tax|lev(?:y|ies)|commission|charge|\bfees?\b|stamp|discount|penalty/i.test(l));
+    const vatIncluded = /incl/i.test(feeLines[0]) && others.every((l) => /\bvat\b/i.test(l));
+    const modelOthers = !!(a.levy || (a.other_charges?.length ?? 0) || (a.vat && !vatIncluded));
+    if ((others.length && !vatIncluded) || modelOthers) notes.push('principal_not_derived_other_charges');
+    else if (out.totalMinor <= pageFee) notes.push('principal_not_derived_fee_exceeds_total');
+    else {
+      out.amountMinor = out.totalMinor - pageFee;
+      notes.push('principal_derived_total_minus_fee');
+      reasons.delete('amount_inconsistent');
+      reasons.delete('amount_missing');
+    }
+  }
   const fields = readerFields({ ...out, reasons: [...reasons] });
   // An official CBE receipt (merchant enrichment) also gets the CBE reading of the provider's OCR text, like the local reader:
   // FT reference, receipt number, fee and VAT from their own labels (deterministic); names from the text, else as printed.

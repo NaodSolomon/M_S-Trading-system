@@ -27,7 +27,7 @@ export const MISTRAL = {
   maxRetryAfterMs: 5_000,
 };
 /** Everything that changes what a cached extraction means (WO-007E-06): a change here never reuses an older result. */
-export const POLICY_VERSION = 'route-v5'; // 020: an unlabelled headline amount is never the principal; v4 entries (older readings) are never reused
+export const POLICY_VERSION = 'route-v6'; // 020B: telebirr transfer-success principal = total - fee; 020: an unlabelled headline is never the principal; older entries are never reused
 export const PROMPT_HASH = createHash('sha256').update(ANNOTATION_PROMPT).update(JSON.stringify(RECEIPT_SCHEMA)).digest('hex').slice(0, 12);
 /** Upper bound of the configured attempts (timeouts x attempts + waits). Each job is further clamped to its own deadline. */
 export const MANAGED_MAX_MS = 47_000;

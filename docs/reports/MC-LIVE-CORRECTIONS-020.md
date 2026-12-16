@@ -155,7 +155,7 @@ Retry classes, the 8-attempt schedule (about 68.6 h), 7-day retention, final 401
    ```
    SELECT id, amount_minor, status, created_at FROM incoming_credits WHERE provider='telebirr' AND status='available' ORDER BY created_at DESC LIMIT 5
    ```
-   It should be 300000, `available`, and inside 72 h of the payment (until about 19 Dec, 15:26 EAT).
+   It should be 300000 and `available`. **Correction (020B):** the 72-hour window counts from the enrollment's creation (registration), not from the payment: the payment's time must be no earlier than 1 h before the enrollment was created and no later than 73 h after it (see MC-LIVE-CORRECTIONS-020B §10).
 3. In Telebirr, open the same transaction and take a **new** screenshot, or send the original image as a **File**. Do not forward the earlier Telegram photo.
 4. In the bot: Submit Receipt, then Telebirr, then the new screenshot. Expect "Receipt received", then Message A, then approval and the invitation, without typing anything.
 5. If the processor log shows `ok` but the claim is rejected `receipt_principal_mismatch`, the old file was reused: repeat step 3.
