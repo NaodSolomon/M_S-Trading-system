@@ -452,3 +452,68 @@ describe('small corrections found by the audit', () => {
 async function boot2SameDatabase() {
   env = { ...env, ...STAGING, DB: env.DB };
 }
+
+describe('MC-PRODUCTION-FINALIZATION-014: CBE ingestion blocker and retry eligibility', () => {
+  it('a CBE SMS without a recognised official receipt link says so on the candidate; nothing is queued or credited (also two different links)', async () => {
+    await cbeMerchantSms({ link: false });
+    expect(q(`SELECT parse_status, review_reason FROM sms_candidates`)).toEqual({ parse_status: 'review', review_reason: 'reference_missing_or_ambiguous,receipt_link_not_recognized' });
+    await sendEvents(env, phone, [{ eventId: `sms-cbe-two-${++seq}`, type: 'sms_raw', sender: 'CBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: `${cbeSms({ amount: '3,000.00' })} https://mbreciept.cbe.com.et/v2-SYNTHETICTOKEN0009` }]);
+    expect(q<{ review_reason: string }>(`SELECT review_reason FROM sms_candidates ORDER BY rowid DESC LIMIT 1`).review_reason).toContain('receipt_link_not_recognized');
+    await runScheduled(env, '* * * * *');
+    expect([n('merchant_transactions'), money().credits]).toEqual([0, 0]);
+  });
+  it('a retained CBE SMS whose receipt was never queued is queued by the cron; its FT comes from the official receipt and the customer is approved automatically', async () => {
+    const u = '7990300001';
+    await register(u);
+    await cbeMerchantSms();
+    const sc = lastCandidate().id;
+    expect(q<{ review_reason: string }>(`SELECT review_reason FROM sms_candidates`).review_reason).toBe('reference_missing_or_ambiguous'); // expected for CBE: no FT in the SMS
+    db.raw.prepare('DELETE FROM merchant_transactions').run(); // as if captured by a Worker without receipt enrichment
+    await runScheduled(env, '* * * * *');
+    await runScheduled(env, '* * * * *'); // idempotent
+    expect(q(`SELECT sms_candidate_id, enrichment_status FROM merchant_transactions`)).toEqual({ sms_candidate_id: sc, enrichment_status: 'pending' });
+    expect(await readOfficialReceipt()).toBe('done');
+    expect(q(`SELECT reference_norm, account_ref, status FROM incoming_credits`)).toEqual({ reference_norm: 'FT26SYN0001A', account_ref: '2065', status: 'available' });
+    await typeReference(u, 'CBE', 'FT26SYN0001A');
+    expect(q(`SELECT status, decided_by FROM payment_claims`)).toEqual({ status: 'approved', decided_by: 'system' });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    noAdminStep();
+  });
+  it('the cron never queues a retained SMS of a revoked phone, and a conflicting receipt reference still gives no credit', async () => {
+    await cbeMerchantSms();
+    db.raw.prepare('DELETE FROM merchant_transactions').run();
+    db.raw.prepare(`UPDATE devices SET status = 'revoked'`).run();
+    await runScheduled(env, '* * * * *');
+    expect(n('merchant_transactions')).toBe(0);
+    db.raw.prepare(`UPDATE devices SET status = 'active'`).run();
+    await runScheduled(env, '* * * * *');
+    await readOfficialReceipt({ extraReference: 'FT26SYN0099Z' }); // two different FT references on one receipt
+    expect(q(`SELECT verification_status FROM merchant_transactions`)).not.toEqual({ verification_status: 'corroborated' });
+    expect(money().credits).toBe(0);
+  });
+  it('attempts that timed out before the telebirr SMS arrived do not lock the customer out for good: 5 per 24 hours, then the next day the retry is approved', async () => {
+    await linkPhone();
+    const u = '7990300002';
+    await register(u);
+    for (let i = 0; i < 5; i++) {
+      clock.now = () => T0 + i * 120_000;
+      await typeReference(u, 'telebirr', 'QAPAY00014');
+      clock.now = () => T0 + i * 120_000 + 61_000;
+      await poll();
+      await processOutbox(env);
+    }
+    expect(n(`payment_claims WHERE review_reason = 'verification_timeout'`)).toBe(5);
+    await telebirrSms('QAPAY00014'); // the merchant SMS finally arrives
+    await typeReference(u, 'telebirr', 'QAPAY00014');
+    expect(lastReply(u)).toBe(t('en', 'too_many_claims')); // same day: still limited
+    clock.now = () => T0 + 25 * 3600_000;
+    await command(env, u, '/status'); // the way back the next day
+    await typeReference(u, 'telebirr', 'QAPAY00014');
+    expect(q(`SELECT count(*) n FROM payment_claims WHERE status = 'approved' AND decided_by = 'system'`)).toEqual({ n: 1 });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+    noAdminStep();
+  });
+});

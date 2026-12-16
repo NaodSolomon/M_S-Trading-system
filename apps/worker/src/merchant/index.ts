@@ -40,6 +40,26 @@ export async function enrichmentStmt(db: D1Database, c: { candidateId: string; d
     .bind(randomId('mt_'), c.deviceId, c.candidateId, c.sender, c.receivedAt, await sha256Hex(url), now, now, now, c.purgeAfter, c.candidateId);
 }
 
+/**
+ * MC-PRODUCTION-FINALIZATION-014: queues the official receipt of a retained, still pending CBE SMS that has no merchant
+ * transaction yet (captured before enrichment was deployed, or before its link form was recognised). The same statement as at
+ * capture, so it stays idempotent (one transaction per SMS, one per receipt link). Cron, every tick.
+ */
+export async function requeueEnrichment(env: Env): Promise<number> {
+  const rows = await env.DB.prepare(
+    `SELECT id, device_id, sender, occurred_at, body, purge_after FROM sms_candidates s
+     WHERE provider = 'cbe' AND verification_status = 'pending' AND body IS NOT NULL
+       AND device_id IN (SELECT id FROM devices WHERE status = 'active')
+       AND NOT EXISTS (SELECT 1 FROM merchant_transactions m WHERE m.sms_candidate_id = s.id) LIMIT 20`,
+  ).all<{ id: string; device_id: string; sender: string; occurred_at: string; body: string; purge_after: string }>();
+  let n = 0;
+  for (const r of rows.results) {
+    const stmt = await enrichmentStmt(env.DB, { candidateId: r.id, deviceId: r.device_id, sender: r.sender, receivedAt: r.occurred_at, body: r.body, provider: 'cbe', purgeAfter: r.purge_after });
+    if (stmt) n += (await stmt.run()).meta.changes ?? 0;
+  }
+  return n;
+}
+
 const text = (re: RegExp) => z.string().regex(re);
 /** What the processor may post. Strict: unknown fields (raw text, balances, links) are refused. */
 export const enrichmentResult = z.discriminatedUnion('ok', [

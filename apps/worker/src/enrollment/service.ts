@@ -76,7 +76,10 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   }
   const ref = normalizeReference(rawReference);
   if (!ref || isUnresolvedReference(ref)) return { error: 'invalid_reference' };
-  const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ?').bind(e.id).first<{ n: number }>();
+  // MC-PRODUCTION-FINALIZATION-014: attempts are counted per 24 hours (as receipts are). Counting every attempt ever made left a
+  // customer whose attempts timed out before the merchant SMS arrived with no way to pay: no one can approve manually any more.
+  const since = new Date(clock.now() - 86400_000).toISOString();
+  const count = await db.prepare('SELECT count(*) n FROM payment_claims WHERE enrollment_id = ? AND created_at > ?').bind(e.id, since).first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_CLAIMS_PER_ENROLLMENT) return { error: 'too_many_claims' };
   const claimId = randomId('c_');
   try {

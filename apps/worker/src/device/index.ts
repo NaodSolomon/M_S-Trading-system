@@ -178,6 +178,9 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
   const purgeAfter = new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString();
   // MC-CBE-ENRICHMENT-008: a CBE SMS with one official receipt link queues its receipt for retrieval (the SMS row is unchanged).
   const enrich = await enrichmentStmt(db, { candidateId: id, deviceId, sender: ev.sender.trim(), receivedAt: ev.occurredAt, body: ev.body, provider: x.provider, purgeAfter });
+  // MC-PRODUCTION-FINALIZATION-014: a CBE SMS prints no FT reference; it is verified only through its official receipt. Without a
+  // recognised receipt link it can never verify, so say so where the owner looks (/sms_candidates) instead of only "reference missing".
+  if (x.provider === 'cbe' && !enrich) x.reviewReason = [x.reviewReason, 'receipt_link_not_recognized'].filter(Boolean).join(',');
   await db.batch([
     db
       .prepare(
