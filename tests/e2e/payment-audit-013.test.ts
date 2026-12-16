@@ -16,7 +16,7 @@ import { createRoutedReader } from '../../services/receipt-processor/routed.mjs'
 // @ts-expect-error untyped .mjs
 import { createMistralOcr } from '../../services/receipt-processor/mistral.mjs';
 import { createEnrichmentWorker, type Reader, type Retrieved } from '../../services/receipt-processor/cbe-receipt.mjs';
-import { ADMIN, call, command, inviteLinkFor, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
+import { ADMIN, call, command, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
 import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
 import { cbeSms, receiptHtml, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
 import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
@@ -92,13 +92,15 @@ async function register(u: string, how: 'kmoney' | 'direct' = 'kmoney') {
   if (how === 'direct') await tap(env, u, 'M_S Trading');
   await tap(env, u, 'Complete Registration');
 }
-async function sendReceipt(u: string, provider: 'CBE' | 'telebirr') {
+const PDF = new TextEncoder().encode('%PDF-1.7\n% fictional\n');
+async function sendReceipt(u: string, provider: 'CBE' | 'telebirr', bytes: Uint8Array = PNG) {
   await poll(); // the processor is up
   await tap(env, u, lastReply(u) === t('en', 'verification_timeout') || lastReply(u) === t('en', 'claim_rejected') ? BUTTONS.receipt_again.en : BUTTONS.receipt.en);
   await tap(env, u, provider);
   const id = `f-${++seq}`;
-  mockTelegram.files.set(id, new Uint8Array(PNG));
-  await webhook(env, { message: { photo: [{ file_id: id, file_unique_id: id, file_size: PNG.length, width: 900, height: 700 }], chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
+  mockTelegram.files.set(id, new Uint8Array(bytes));
+  const file = bytes === PDF ? { document: { file_id: id, file_unique_id: id, file_size: bytes.length, mime_type: 'application/pdf', file_name: 'receipt.pdf' } } : { photo: [{ file_id: id, file_unique_id: id, file_size: bytes.length, width: 900, height: 700 }] };
+  await webhook(env, { message: { ...file, chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
 }
 async function typeReference(u: string, provider: 'CBE' | 'telebirr', ref: string) {
   // From wherever the conversation is: the first submission, or again after an attempt was ended.
@@ -514,6 +516,43 @@ describe('MC-PRODUCTION-FINALIZATION-014: CBE ingestion blocker and retry eligib
     await processOutbox(env);
     expect(inviteLinkFor(u)).toBeTruthy();
     expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+    noAdminStep();
+  });
+});
+
+// MC-FINAL-E2E-015 (WO-04). The six positive journeys, each from registration to admission into the private channel, under the
+// deployed policy. Mocked: Telegram, the Mistral reply, the official CBE receipt retrieval (assumed HTML layout), the phone's key.
+describe('MC-FINAL-E2E-015: the six payment journeys end in admission, with no administrator', () => {
+  const journeys = (['CBE', 'telebirr'] as const).flatMap((provider) => (['screenshot', 'pdf', 'typed'] as const).map((how) => [provider, how] as const));
+  it.each(journeys)('%s %s', async (provider, how) => {
+    const u = '7990500001';
+    const ref = provider === 'CBE' ? 'FT26SYN0001A' : 'QAPAY15001';
+    if (provider === 'telebirr') await linkPhone(); // one-time setup, before any customer
+    await register(u);
+    if (provider === 'CBE') {
+      expect((await cbeMerchantSms()).json.acks![0]).toMatchObject({ status: 'accepted' });
+      expect(await readOfficialReceipt()).toBe('done');
+    } else expect((await telebirrSms(ref)).json.acks![0]).toMatchObject({ status: 'accepted' });
+    expect(q(`SELECT status, amount_minor FROM incoming_credits WHERE reference_norm = ?`, ref)).toEqual({ status: 'available', amount_minor: 300000 });
+
+    if (how === 'typed') await typeReference(u, provider, ref);
+    else {
+      await sendReceipt(u, provider, how === 'pdf' ? PDF : PNG);
+      expect(await (provider === 'CBE' ? readCustomerReceipts(cbeAnn(), CBE_MD) : readCustomerReceipts(...tb(ref)))).toBe(0);
+    }
+    expect(q(`SELECT status, decided_by, entry_method FROM payment_claims WHERE reference_norm = ?`, ref)).toEqual({ status: 'approved', decided_by: 'system', entry_method: how === 'typed' ? 'manual' : 'receipt' });
+    expect(q(`SELECT status FROM incoming_credits WHERE reference_norm = ?`, ref)).toEqual({ status: 'allocated' });
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
+
+    await processOutbox(env);
+    const link = inviteLinkFor(u);
+    expect(link).toMatch(/^https:\/\/t\.me\/\+mock/);
+    await joinRequest(env, '7990599999', link); // a forwarded link admits nobody else
+    expect(mockTelegram.calls.at(-1)).toMatchObject({ method: 'declineChatJoinRequest' });
+    await joinRequest(env, u, link);
+    expect(mockTelegram.calls.some((x) => x.method === 'approveChatJoinRequest' && x.params.user_id === u)).toBe(true);
+    expect(n('joins')).toBe(1);
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 }); // exactly once
     noAdminStep();
   });
 });
