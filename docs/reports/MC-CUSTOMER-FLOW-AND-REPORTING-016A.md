@@ -234,4 +234,4 @@ For the email demonstration, edit the config and set the secret (section 4) **be
 
 ## 10. Final commit
 
-See section 6 of the handoff; the hash is recorded in the commit after this one.
+Code, tests and report: `b3c9238` on `fix/mc-customer-flow-reporting-016a` (this line was added in the commit after it).
