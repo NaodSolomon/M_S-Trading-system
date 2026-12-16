@@ -201,4 +201,4 @@ Within a minute `/diagnose` shows it enriched (or the precise refusal reason). T
 
 ## 11. Final commit
 
-Recorded in the commit after the implementation commit.
+Implementation, tests and report: `69d209a` on `fix/mc-cbe-json-integration-016` (this line was added in the commit after it).
