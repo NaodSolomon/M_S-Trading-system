@@ -128,6 +128,10 @@ sudo docker compose -p ms-receipts-staging -f /opt/ms-trading/releases/<release>
   has to agree or the customer types it. `provider_without_visible_evidence`: the document does not name the bank in
   text; harmless (the claim's provider is the account the customer chose) but it costs one local read.
 * `post 409`: the result arrived after the 60-second deadline or the job was cancelled.
+* **Since 021 (D-126), `RECEIPT_EXTRACTION_MODE=mistral`:** there is no local read, recovery or reconciliation; `ask_reference`
+  comes from the Mistral reply itself (reasons in the managed OCR checks line) or from a Mistral failure (`managed: <error>`).
+  `/health` shows `extractionMode`, `ocrEngine: none` and the contract; `managed-admin.mjs status` shows usage for documents and
+  merchant SMS. Merchant SMS extraction states: `/diagnose` line 3b and docs/reports/MC-LIVE-CORRECTIONS-021.md section 12.
 * `enrichment <id>... -> html:deterministic fields:N (post 200)` is an official CBE receipt read and stored;
   `-> unreadable`, `unsupported`, `timeout` or `host_not_allowed` is the reason it was not. No `enrichment` line at all
   while CBE SMS arrive means `CBE_RECEIPT_ENRICHMENT` is not `on` (the start-up log says `CBE receipt enrichment ON`).
