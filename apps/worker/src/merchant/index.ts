@@ -65,7 +65,7 @@ const text = (re: RegExp) => z.string().regex(re);
 export const enrichmentResult = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
-    source: z.enum(['html', 'pdf', 'image']),
+    source: z.enum(['json', 'html', 'pdf', 'image']), // json: the official transaction-detail response (MC-CBE-JSON-INTEGRATION-016)
     route: text(/^[a-z_]{2,40}$/).optional(),
     fields: z
       .object({

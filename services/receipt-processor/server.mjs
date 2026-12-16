@@ -22,7 +22,7 @@ import { createPoller } from './poller.mjs';
 import { managedFromEnv } from './mistral.mjs';
 import { ManagedStateError } from './state.mjs';
 import { createRoutedReader } from './routed.mjs';
-import { createEnrichmentWorker, serialReader } from './cbe-receipt.mjs';
+import { createEnrichmentWorker, retrieveTransactionDetail, serialReader } from './cbe-receipt.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -33,6 +33,8 @@ const VARS = arg('--vars', fileURLToPath(new URL('../../apps/worker/.dev.vars', 
 const HEALTH_PORT = Number(arg('--health-port', process.env.RECEIPT_HEALTH_PORT ?? 8790));
 const ONCE = process.argv.includes('--once');
 const ENRICH = process.env.CBE_RECEIPT_ENRICHMENT === 'on';
+// MC-CBE-JSON-INTEGRATION-016: the official transaction-detail JSON first. OFF until the owner probe confirms access from this server.
+const ENRICH_JSON = ENRICH && process.env.CBE_RECEIPT_JSON === 'on';
 const ENRICH_IDLE_MS = 30_000;
 const OCR_ENGINE = arg('--ocr-engine', process.env.OCR_ENGINE ?? 'tesseract');
 if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
@@ -117,7 +119,7 @@ const stop = () => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 async function enrichLoop() {
-  const worker = createEnrichmentWorker({ api, reader, log });
+  const worker = createEnrichmentWorker({ api, reader, detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null, log });
   while (enriching) {
     const r = await worker.runOnce();
     // Idle or failed: wait (a stop wakes it). Retries of a receipt are paced by the Worker, not here.
@@ -126,7 +128,7 @@ async function enrichLoop() {
 }
 
 log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE}${managed ? `, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback}, environment ${managed.store.environment})` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
-if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ON (idle poll ${ENRICH_IDLE_MS / 1000} s)`);
+if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ON (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? 'ON' : 'off'})`);
 const enrichment = enriching ? enrichLoop() : null;
 process.exitCode = await poller.run();
 enriching = false;

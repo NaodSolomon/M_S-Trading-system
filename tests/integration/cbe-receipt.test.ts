@@ -6,6 +6,9 @@ import {
   contentKind,
   enrichReceipt,
   fromReaderResult,
+  fromTransactionDetail,
+  retrieveTransactionDetail,
+  transactionDetailUrl,
   htmlToText,
   httpsGet,
   isApprovedRedirect,
@@ -22,7 +25,7 @@ import { createReader } from '../../services/receipt-processor/reader.mjs';
 import { createRoutedReader } from '../../services/receipt-processor/routed.mjs';
 // @ts-expect-error textPdf is not in fixtures.d.mts (as in receipt-benchmark.test.ts)
 import { textPdf } from '../../services/receipt-processor/fixtures.mjs';
-import { FT, MERCHANT_SUFFIX, RECEIPT_NO, jsRenderedHtml, receiptHtml, receiptLink, receiptRows } from '../fixtures/cbe-enrichment.ts';
+import { FT, MERCHANT_SUFFIX, RECEIPT_NO, jsRenderedHtml, receiptHtml, receiptLink, receiptRows, transactionDetail } from '../fixtures/cbe-enrichment.ts';
 
 const LINK = receiptLink();
 const PDF_MAGIC = Buffer.from('%PDF-1.7\n% fictional\n');
@@ -198,5 +201,67 @@ describe('reading: HTML deterministically, documents through the existing reader
     const s = serialReader(slow);
     await Promise.all([s.read(new Uint8Array(1)), s.read(new Uint8Array(1)), s.read(new Uint8Array(1))]);
     expect(peak).toBe(1);
+  });
+});
+
+// MC-CBE-JSON-INTEGRATION-016: the transaction-detail JSON, mocked network only.
+describe('transaction-detail JSON (off by default; CBE_RECEIPT_JSON=on)', () => {
+  const json = (body: unknown, type = 'application/json; charset=utf-8') => res(200, { 'content-type': type }, typeof body === 'string' ? body : JSON.stringify(body));
+  it('one GET on the fixed official host and path with the token of the validated link; anything else is never requested', async () => {
+    expect(transactionDetailUrl(LINK)).toBe('https://mb.cbe.com.et/api/v1/transactions/public/transaction-detail/v2-SYNTHETICTOKEN0001');
+    const n = net(json(transactionDetail()));
+    expect(await retrieveTransactionDetail(LINK, { get: n.get })).toEqual({ ok: true, data: transactionDetail() });
+    expect(n.seen).toEqual(['https://mb.cbe.com.et/api/v1/transactions/public/transaction-detail/v2-SYNTHETICTOKEN0001']);
+    expect(vi.mocked(n.get).mock.calls[0]![1]).toMatchObject({ accept: 'application/json', maxBytes: 256 * 1024 }); // no browser headers, cookies or keys
+    for (const bad of ['https://evil.example/v2-SYNTHETICTOKEN0001', 'http://mbreciept.cbe.com.et/v2-SYNTHETICTOKEN0001', 'https://mbreciept.cbe.com.et/../x', 'https://mb.cbe.com.et/api/v1/transactions/public/transaction-detail/x']) {
+      const none = net();
+      expect(await retrieveTransactionDetail(bad, { get: none.get })).toEqual({ ok: false, error: 'host_not_allowed' });
+      expect(none.seen).toEqual([]);
+    }
+  });
+  it('redirects are refused (never followed); access refused, unknown, unavailable, timeout, wrong type and malformed JSON fail safely', async () => {
+    const r = net(res(302, { location: 'https://mb.cbe.com.et/elsewhere' }));
+    expect(await retrieveTransactionDetail(LINK, { get: r.get })).toEqual({ ok: false, error: 'redirect_not_allowed', status: 302 });
+    expect(r.seen).toHaveLength(1);
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(401)).get })).toEqual({ ok: false, error: 'http_error', status: 401 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(403)).get })).toEqual({ ok: false, error: 'http_error', status: 403 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(404)).get })).toEqual({ ok: false, error: 'http_error', status: 404 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(503)).get })).toEqual({ ok: false, error: 'unavailable', status: 503 });
+    for (const code of ['timeout', 'too_large', 'private_destination', 'network'] as const) expect(await retrieveTransactionDetail(LINK, { get: net(new RetrievalError(code)).get })).toEqual({ ok: false, error: code });
+    expect(await retrieveTransactionDetail(LINK, { get: net(html()).get })).toEqual({ ok: false, error: 'unsupported', status: 200 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' }, '{}')).get })).toEqual({ ok: false, error: 'unsupported', status: 200 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(json('{"id": "FT26')).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(json([transactionDetail()])).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
+  });
+  it('field mapping: id -> FT, amountCredited -> principal, amountDebited -> total, creditAccountNo -> account, dateTimes -> Addis time, status', () => {
+    expect(fromTransactionDetail(transactionDetail())).toEqual({
+      provider: 'cbe', reference: FT, amountMinor: 300000, totalMinor: 300120, currency: 'ETB', receiverSuffix: MERCHANT_SUFFIX, payerSuffix: '4321',
+      payerName: 'KEBEDE BEKELE', recipientName: 'SAMPLE MERCHANT TRADING', occurredAt: '11/12/2026 11:58:12', status: 'completed',
+    });
+    expect(fromTransactionDetail(transactionDetail({ amountCredited: '3,000.00', amountCreditedWithCurrency: 'ETB 3,000.00' })).amountMinor).toBe(300000);
+  });
+  it('contradictions are a conflict; a non-ETB credit carries no amount; a bad reference, time or status is not used', () => {
+    for (const o of [{ amountCreditedWithCurrency: 'ETB2900.00' }, { amountDebitedWithCurrency: 'USD3001.20' }, { debitAmount: '2900.00' }, { amountDebited: '2999.00', amountDebitedWithCurrency: undefined }, { dateTimes: ['2026-12-11T08:58:12Z', '2026-12-10T08:58:12Z'] }, { status: 'PENDING APPROVAL' }])
+      expect(fromTransactionDetail(transactionDetail(o)), JSON.stringify(o)).toMatchObject({ conflict: true });
+    const usd = fromTransactionDetail(transactionDetail({ creditCurrency: 'USD' }));
+    expect([usd.currency, usd.amountMinor, usd.totalMinor]).toEqual(['USD', undefined, undefined]);
+    expect(fromTransactionDetail(transactionDetail({ id: 'RC26SYN00042' })).reference).toBeUndefined();
+    expect(fromTransactionDetail(transactionDetail({ id: 12345 })).reference).toBeUndefined();
+    expect(fromTransactionDetail(transactionDetail({ dateTimes: ['2026-12-11 08:58:12'] })).occurredAt).toBeUndefined(); // no zone: not guessed
+    expect(fromTransactionDetail(transactionDetail({ status: 'REVERSED' })).status).toBe('reversed'); // the Worker refuses it
+  });
+  it('JSON first and the reader is never called; without the JSON the page path runs, and its "unreadable" gives way to the JSON reason', async () => {
+    const reader = fakeReader(null);
+    const page = vi.fn(async () => ({ ok: true as const, kind: 'html' as const, body: Buffer.from(jsRenderedHtml) }));
+    const ok = await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: true, data: transactionDetail() }) });
+    expect(ok).toMatchObject({ ok: true, source: 'json', route: 'deterministic', fields: { reference: FT, amountMinor: 300000 } });
+    expect(page).not.toHaveBeenCalled();
+    expect(reader.read).not.toHaveBeenCalled();
+    const denied = await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: false, error: 'http_error', status: 403 }) });
+    expect(denied).toEqual({ ok: false, error: 'http_error' });
+    expect(page).toHaveBeenCalledTimes(1);
+    const fallback = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'html', body: Buffer.from(receiptHtml()) }), detail: async () => ({ ok: false, error: 'timeout' }) });
+    expect(fallback).toMatchObject({ ok: true, source: 'html' }); // existing formats still read
+    expect(await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: true, data: { message: 'not found' } }) })).toEqual({ ok: false, error: 'unreadable' });
   });
 });

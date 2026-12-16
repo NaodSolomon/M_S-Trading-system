@@ -22,7 +22,7 @@ import { LIMITS } from './limits.mjs';
 import { sniff } from './sniff.mjs';
 
 const require = createRequire(import.meta.url);
-const { CBE_FT_REFERENCE, RECEIPT_TEXT_MAX, extractCbeReceiptText, isCbeReceiptUrl } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
+const { CBE_FT_REFERENCE, RECEIPT_TEXT_MAX, extractCbeReceiptText, isCbeReceiptUrl, parseEtbToMinor } = await import(pathToFileURL(require.resolve('@mc/domain')).href);
 
 export const RETRIEVAL = { hopMs: 15_000, totalMs: 25_000, maxBytes: LIMITS.maxBytes, maxRedirects: 3 };
 
@@ -88,7 +88,7 @@ export function safeLookup(resolve = dnsLookup) {
 }
 
 /** One HTTPS GET, never following redirects. Resolves { status, headers, body }; throws RetrievalError. */
-export function httpsGet(url, { timeoutMs = RETRIEVAL.hopMs, maxBytes = RETRIEVAL.maxBytes, lookup = safeLookup() } = {}) {
+export function httpsGet(url, { timeoutMs = RETRIEVAL.hopMs, maxBytes = RETRIEVAL.maxBytes, lookup = safeLookup(), accept = 'text/html,application/pdf,image/png,image/jpeg,image/webp' } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     if (isIP(u.hostname.replace(/^\[|\]$/g, ''))) return reject(new RetrievalError('host_not_allowed')); // names only
@@ -96,7 +96,7 @@ export function httpsGet(url, { timeoutMs = RETRIEVAL.hopMs, maxBytes = RETRIEVA
       req.destroy();
       reject(new RetrievalError(code));
     };
-    const req = httpsRequest(u, { method: 'GET', lookup, agent: false, headers: { accept: 'text/html,application/pdf,image/png,image/jpeg,image/webp', 'accept-encoding': 'identity', 'user-agent': 'receipt-processor' } }, (res) => {
+    const req = httpsRequest(u, { method: 'GET', lookup, agent: false, headers: { accept, 'accept-encoding': 'identity', 'user-agent': 'receipt-processor' } }, (res) => {
       const declared = Number(res.headers['content-length'] ?? 0);
       if (declared > maxBytes) return fail('too_large');
       const chunks = [];
@@ -173,6 +173,106 @@ export async function retrieveReceipt(url, { get = httpsGet, now = Date.now, ...
   }
 }
 
+// ---- MC-CBE-JSON-INTEGRATION-016: the receipt page's transaction-detail JSON ----------------------------------------
+// OFF unless CBE_RECEIPT_JSON=on (server.mjs). The receipt page is an empty shell that loads this JSON (founder, browser
+// developer tools). The token is the one in the validated SMS link and nothing else: the JSON URL is built here on one fixed
+// official host and path, no redirect is followed and no URL inside the response (encodedReceipt) is used or compared.
+// No browser header, cookie or credential is sent. UNCONFIRMED: whether CBE serves it to a server without the browser's
+// application headers; the owner probe (scripts/cbe-receipt-probe.mjs) answers that before the switch is turned on.
+const DETAIL_PREFIX = 'https://mb.cbe.com.et/api/v1/transactions/public/transaction-detail/';
+const DETAIL_MAX_BYTES = 256 * 1024;
+
+/** The transaction-detail URL for an exact official receipt link (token unchanged), or null. */
+export function transactionDetailUrl(receiptUrl) {
+  return typeof receiptUrl === 'string' && isCbeReceiptUrl(receiptUrl) ? DETAIL_PREFIX + new URL(receiptUrl).pathname.slice(1) : null;
+}
+
+/** One GET of the transaction detail -> { ok: true, data } | { ok: false, error, status? }. Never throws, never echoes the URL. */
+export async function retrieveTransactionDetail(receiptUrl, { get = httpsGet, hopMs = RETRIEVAL.hopMs } = {}) {
+  const url = transactionDetailUrl(receiptUrl);
+  if (!url) return { ok: false, error: 'host_not_allowed' };
+  let res;
+  try {
+    res = await get(url, { timeoutMs: hopMs, maxBytes: DETAIL_MAX_BYTES, accept: 'application/json' });
+  } catch (e) {
+    return { ok: false, error: e instanceof RetrievalError ? e.code : 'network' };
+  }
+  const status = res.status;
+  try {
+    if (REDIRECT.has(status)) return { ok: false, error: 'redirect_not_allowed', status };
+    if (status === 429 || status >= 500) return { ok: false, error: 'unavailable', status };
+    if (status !== 200) return { ok: false, error: 'http_error', status }; // 401/403: access refused; 404: unknown token
+    const mime = String(res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const encoded = res.headers['content-encoding'] && !/^identity$/i.test(res.headers['content-encoding']);
+    if (encoded || !/^application\/(?:[a-z.-]+\+)?json$/.test(mime)) return { ok: false, error: 'unsupported', status };
+    let data;
+    try {
+      data = JSON.parse(res.body.toString('utf8'));
+    } catch {
+      return { ok: false, error: 'unreadable', status };
+    }
+    return data && typeof data === 'object' && !Array.isArray(data) ? { ok: true, data } : { ok: false, error: 'unreadable', status };
+  } finally {
+    res.body?.fill?.(0);
+  }
+}
+
+const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** "3000.00", "3,000.00" -> minor units (integers only); anything else -> null. */
+const minor = (v) => (str(v) ? parseEtbToMinor(str(v)) : null);
+const ZONED_ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+/** An ISO instant WITH its zone -> the Addis Ababa local time as CBE prints it (DD/MM/YYYY HH:MM:SS); anything else -> null. */
+function addisPrinted(v) {
+  const s = str(v);
+  if (!s || !ZONED_ISO.test(s) || Number.isNaN(Date.parse(s))) return null;
+  const a = new Date(Date.parse(s) + 3 * 3600_000).toISOString(); // Addis Ababa is UTC+3 all year
+  return `${a.slice(8, 10)}/${a.slice(5, 7)}/${a.slice(0, 4)} ${a.slice(11, 19)}`;
+}
+
+/**
+ * Transaction-detail JSON -> receipt facts for the Worker's unchanged cross-validation. id -> FT reference, amountCredited ->
+ * principal, amountDebited -> total debit, creditAccountNo -> receiving account (last 4 digits), creditCurrency -> currency,
+ * dateTimes (exactly one zoned instant) -> time, status -> status. Two values of one fact that disagree (an amount and its
+ * "...WithCurrency" twin, the ETB debit principal, a total below the principal), more than one time, or a status word in an
+ * unexpected shape mark the whole result as a conflict: never credited. Amounts in another currency are not passed.
+ */
+export function fromTransactionDetail(d) {
+  const conflict = [];
+  const principal = minor(d.amountCredited);
+  const total = minor(d.amountDebited);
+  const twin = (withCurrency, value) => {
+    const s = str(withCurrency);
+    if (s === null) return;
+    const m = /^ETB\s*([\d,]+(?:\.\d{2})?)$/.exec(s);
+    if (!m || parseEtbToMinor(m[1]) !== value) conflict.push('amount_twin');
+  };
+  twin(d.amountCreditedWithCurrency, principal);
+  twin(d.amountDebitedWithCurrency, total);
+  if (str(d.debitAmount) !== null && str(d.debitCurrency)?.toUpperCase() === 'ETB' && minor(d.debitAmount) !== principal) conflict.push('debit_principal');
+  if (principal && total && total < principal) conflict.push('total_below_principal');
+  const times = Array.isArray(d.dateTimes) ? d.dateTimes : [];
+  if (times.length > 1 && new Set(times).size > 1) conflict.push('times');
+  const status = str(d.status)?.toLowerCase() ?? null;
+  if (status !== null && !/^[a-z]{3,12}$/.test(status)) conflict.push('status_shape');
+  const currency = str(d.creditCurrency)?.toUpperCase() ?? null;
+  const etb = currency === 'ETB';
+  const reference = str(d.id)?.toUpperCase() ?? null;
+  return enrichmentFields({
+    provider: 'cbe',
+    reference: reference && CBE_FT_REFERENCE.test(reference) ? reference : undefined,
+    amountMinor: etb ? principal : undefined,
+    totalMinor: etb ? total : undefined,
+    currency: currency ?? undefined,
+    receiverSuffix: /(\d{4})$/.exec(str(d.creditAccountNo) ?? '')?.[1],
+    payerSuffix: /(\d{4})$/.exec(str(d.debitAccountNo) ?? '')?.[1],
+    payerName: str(d.debitAccountHolder) ?? undefined,
+    recipientName: str(d.creditAccountHolder) ?? undefined,
+    occurredAt: times.length >= 1 ? addisPrinted(times[0]) : undefined,
+    status: status ?? undefined,
+    conflict: conflict.length > 0,
+  });
+}
+
 // ---- Reading -------------------------------------------------------------------------------------------------------
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Visible text of an HTML page, one block per line. Scripts, styles and comments are dropped; nothing is executed. */
@@ -243,8 +343,24 @@ export function fromReaderResult(r) {
 const READER_ERROR = { unsupported: 'unsupported', too_large: 'too_large', encrypted: 'unsupported', malformed: 'unsupported', unreadable: 'unreadable', timeout: 'timeout' };
 const routeOf = (r, fallback) => (typeof r?.diagnostics?.route === 'string' && /^[a-z_]{2,40}$/.test(r.diagnostics.route) ? r.diagnostics.route : fallback);
 
-/** Retrieves and reads one official receipt -> the result the Worker accepts. Never throws. */
-export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt } = {}) {
+/**
+ * Retrieves and reads one official receipt -> the result the Worker accepts. Never throws. With `detail` (CBE_RECEIPT_JSON=on)
+ * the transaction-detail JSON comes first: a transaction in it is the answer, whatever the cross-validation will make of it (a
+ * contradiction there is never "repaired" by reading the page). Only when the JSON cannot be had does the page path run.
+ */
+export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null } = {}) {
+  let jsonError = null;
+  if (detail) {
+    const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
+    if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
+    jsonError = j.ok ? 'unreadable' : j.error;
+  }
+  const res = await readPage(url, { reader, retrieve });
+  // The page could not be read either: the JSON's reason is the more useful one (and a transient one is retried by the Worker).
+  return !res.ok && res.error === 'unreadable' && jsonError ? { ok: false, error: jsonError } : res;
+}
+
+async function readPage(url, { reader, retrieve }) {
   const got = await retrieve(url);
   if (!got.ok) return { ok: false, error: got.error };
   try {
@@ -282,7 +398,7 @@ export function serialReader(reader) {
  * Lease -> retrieve/read -> post, one receipt per call. Returns 'idle' (nothing due), 'done' or 'error'. Transient
  * failures are the Worker's to retry (bounded attempts with backoff); this never loops on a receipt itself.
  */
-export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, log = () => {} }) {
+export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, detail = null, log = () => {} }) {
   async function runOnce() {
     let job;
     try {
@@ -293,7 +409,7 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
     } catch (e) {
       return log(`enrichment lease failed (${e?.name ?? 'error'})`), 'error';
     }
-    const result = await enrichReceipt(job.url, { reader, retrieve });
+    const result = await enrichReceipt(job.url, { reader, retrieve, detail });
     job.url = null;
     try {
       const res = await api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(result) });

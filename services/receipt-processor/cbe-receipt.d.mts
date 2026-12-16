@@ -9,7 +9,8 @@ export interface HttpResponse {
 }
 export type Getter = (url: string, o: { timeoutMs: number; maxBytes: number }) => Promise<HttpResponse>;
 export type Retrieved = { ok: true; kind: 'html' | 'pdf' | 'image'; body: Buffer } | { ok: false; error: RetrievalErrorCode };
-export type EnrichmentResult = { ok: true; source: 'html' | 'pdf' | 'image'; route: string; fields: CbeReceiptFacts } | { ok: false; error: EnrichmentError };
+export type EnrichmentResult = { ok: true; source: 'json' | 'html' | 'pdf' | 'image'; route: string; fields: CbeReceiptFacts } | { ok: false; error: EnrichmentError };
+export type Detail = { ok: true; data: Record<string, unknown> } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number };
 export interface Reader {
   read(bytes: Uint8Array, opts?: unknown): Promise<unknown>;
   close(): Promise<void>;
@@ -25,17 +26,21 @@ export function isPublicAddress(ip: string): boolean;
 export function safeLookup(
   resolve?: (host: string, o: { all: true }, cb: (err: Error | null, addrs?: { address: string; family: number }[]) => void) => void,
 ): (hostname: string, options: { all?: boolean } | undefined, cb: (err: Error | null, address?: string | { address: string; family: number }[], family?: number) => void) => void;
-export function httpsGet(url: string, o?: { timeoutMs?: number; maxBytes?: number; lookup?: unknown }): Promise<HttpResponse>;
+export function httpsGet(url: string, o?: { timeoutMs?: number; maxBytes?: number; lookup?: unknown; accept?: string }): Promise<HttpResponse>;
+export function transactionDetailUrl(receiptUrl: string): string | null;
+export function retrieveTransactionDetail(receiptUrl: string, o?: { get?: (url: string, o: { timeoutMs: number; maxBytes: number; accept: string }) => Promise<HttpResponse>; hopMs?: number }): Promise<Detail>;
+export function fromTransactionDetail(d: Record<string, unknown>): CbeReceiptFacts;
 export function contentKind(headers: Record<string, unknown>, body: Uint8Array): 'html' | 'pdf' | 'image' | null;
 export function retrieveReceipt(url: string, o?: { get?: Getter; now?: () => number; hopMs?: number; totalMs?: number; maxBytes?: number; maxRedirects?: number }): Promise<Retrieved>;
 export function htmlToText(html: string): string;
 export function enrichmentFields(f: Record<string, unknown>): CbeReceiptFacts;
 export function fromReaderResult(r: { fields?: Record<string, unknown> }): CbeReceiptFacts;
-export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved> }): Promise<EnrichmentResult>;
+export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved>; detail?: ((url: string) => Promise<Detail>) | null }): Promise<EnrichmentResult>;
 export function serialReader<R extends Reader>(reader: R): R;
 export function createEnrichmentWorker(o: {
   api: (path: string, init?: RequestInit) => Promise<Response>;
   reader: Reader;
   retrieve?: (url: string) => Promise<Retrieved>;
+  detail?: ((url: string) => Promise<Detail>) | null;
   log?: (msg: string) => void;
 }): { runOnce(): Promise<'idle' | 'done' | 'error'> };

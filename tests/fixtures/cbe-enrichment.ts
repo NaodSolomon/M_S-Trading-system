@@ -71,3 +71,33 @@ export const receiptHtml = (o: ReceiptOpts = {}) =>
 
 /** A receipt page whose content is drawn by JavaScript: no receipt text in the markup. */
 export const jsRenderedHtml = `<!DOCTYPE html><html><head><script src="/app.js"></script></head><body><div id="root"></div><noscript>Enable JavaScript</noscript></body></html>`;
+
+/** MC-CBE-JSON-INTEGRATION-016: a FICTIONAL transaction-detail response in the structure the founder observed (field names only;
+ *  every value invented). Defaults agree with cbeSms({ amount: '3,000.00' }) and receiptLink(). */
+export function transactionDetail(o: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: FT,
+    transactionType: 'ACNX',
+    debitAccountNo: '1********4321',
+    debitAccountHolder: 'KEBEDE BEKELE',
+    debitCurrency: 'ETB',
+    debitAmount: '3000.00',
+    creditAccountNo: `1********${MERCHANT_SUFFIX}`,
+    creditAccountHolder: 'SAMPLE MERCHANT TRADING',
+    creditCurrency: 'ETB',
+    amountCredited: '3000.00',
+    amountCreditedWithCurrency: 'ETB3000.00',
+    amountDebited: '3001.20',
+    amountDebitedWithCurrency: 'ETB3001.20',
+    totalChargeAmount: '1.20',
+    serviceChargeValue: 'ETB 1.00',
+    vatValue: 'ETB 0.15',
+    drCharge: 'ETB 0.05',
+    dateTimes: ['2026-12-11T08:58:12Z'],
+    processingDate: '2026-12-11',
+    status: 'COMPLETED',
+    encodedReceipt: 'https://example.invalid/not-followed',
+    platformTransactionType: 'A2A',
+    ...o,
+  };
+}

@@ -18,7 +18,7 @@ import { createMistralOcr } from '../../services/receipt-processor/mistral.mjs';
 import { createEnrichmentWorker, type Reader, type Retrieved } from '../../services/receipt-processor/cbe-receipt.mjs';
 import { ADMIN, call, command, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
 import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
-import { cbeSms, receiptHtml, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
+import { cbeSms, receiptHtml, transactionDetail, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
 import { generateDailyReports, mockEmail } from '../../apps/worker/src/reports/daily.ts';
 import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
 
@@ -678,5 +678,67 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer 
     expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
     expect(inviteLinkFor('7990700006')).toBeTruthy();
     expect(mockEmail.sent).toHaveLength(0);
+  });
+});
+
+// MC-CBE-JSON-INTEGRATION-016. The official transaction-detail JSON (mocked: no CBE service is contacted) through the unchanged
+// Worker enrichment, cross-validation, credit and automatic matching.
+describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the existing pipeline', () => {
+  const pageNotUsed = vi.fn(async (): Promise<Retrieved> => {
+    throw new Error('the receipt page must not be fetched when the JSON answers');
+  });
+  const readJson = (o: Record<string, unknown> = {}) => createEnrichmentWorker({ api, reader: noReader, retrieve: pageNotUsed, detail: async () => ({ ok: true, data: transactionDetail(o) }) }).runOnce();
+  it('valid JSON -> corroborated merchant transaction -> credit -> typed FT approved automatically -> invitation -> admission; no OCR, no page, no administrator', async () => {
+    const u = '7990800001';
+    await register(u);
+    await cbeMerchantSms();
+    expect(await readJson()).toBe('done');
+    expect(pageNotUsed).not.toHaveBeenCalled();
+    expect(q(`SELECT enrichment_status, verification_status, extraction_source, reference_norm FROM merchant_transactions`)).toEqual({ enrichment_status: 'enriched', verification_status: 'corroborated', extraction_source: 'json:deterministic', reference_norm: 'FT26SYN0001A' });
+    expect(q(`SELECT amount_minor, account_ref, template_id, status FROM incoming_credits`)).toEqual({ amount_minor: 300000, account_ref: '2065', template_id: 'cbe-receipt-v1', status: 'available' });
+    await typeReference(u, 'CBE', 'FT26SYN0001A');
+    expect(q(`SELECT status, decided_by FROM payment_claims`)).toEqual({ status: 'approved', decided_by: 'system' });
+    await processOutbox(env);
+    const link = inviteLinkFor(u);
+    await joinRequest(env, u, link);
+    expect(n('joins')).toBe(1);
+    expect(money()).toMatchObject({ credits: 1, alloc: 1, ent: 1, paid: 1 });
+    noAdminStep();
+  });
+  it.each([
+    ['wrong receiving account', { creditAccountNo: '1********9999' }],
+    ['principal differs from the SMS', { amountCredited: '2900.00', amountCreditedWithCurrency: 'ETB2900.00', debitAmount: '2900.00', amountDebited: '2901.20', amountDebitedWithCurrency: 'ETB2901.20' }],
+    ['non-ETB credit', { creditCurrency: 'USD' }],
+    ['failed status', { status: 'FAILED' }],
+    ['reversed status', { status: 'REVERSED' }],
+    ['missing reference', { id: undefined }],
+    ['receipt number instead of an FT reference', { id: 'RC26SYN00042' }],
+    ['contradicting amount fields', { amountCreditedWithCurrency: 'ETB3100.00' }],
+    ['missing principal', { amountCredited: undefined, amountCreditedWithCurrency: undefined }],
+  ])('%s: no credit, so the customer is never approved', async (_name, o) => {
+    const u = '7990800002';
+    await register(u);
+    await cbeMerchantSms();
+    expect(await readJson(o)).toBe('done');
+    expect(q<{ v: string }>(`SELECT verification_status v FROM merchant_transactions`).v).not.toBe('corroborated');
+    expect(money().credits).toBe(0);
+    await typeReference(u, 'CBE', 'FT26SYN0001A');
+    clock.now = () => T0 + 61_000;
+    await runScheduled(env, '* * * * *');
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'rejected' });
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+  it('the same FT reference behind two different SMS links never pays twice', async () => {
+    const [a, b] = ['7990800003', '7990800004'];
+    for (const u of [a, b]) await register(u);
+    await cbeMerchantSms();
+    expect(await readJson()).toBe('done');
+    await cbeMerchantSms({ token: 'v2-SYNTHETICTOKEN0002' });
+    expect(await readJson()).toBe('done');
+    expect(n(`incoming_credits WHERE reference_norm = 'FT26SYN0001A'`)).toBeLessThanOrEqual(1);
+    await typeReference(a, 'CBE', 'FT26SYN0001A');
+    await typeReference(b, 'CBE', 'FT26SYN0001A');
+    expect(n('allocations')).toBeLessThanOrEqual(1);
+    expect(n(`payment_claims WHERE status = 'approved'`)).toBeLessThanOrEqual(1);
   });
 });
