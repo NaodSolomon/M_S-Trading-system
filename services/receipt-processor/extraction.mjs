@@ -113,7 +113,8 @@ export function validateAnnotation(raw) {
 /** "ETB 3,000.00", "-3,000.00 Birr", "3000" -> minor units; anything else (3.000,00, 3000.5, words) -> null. */
 export function amountToMinor(printed) {
   if (typeof printed !== 'string') return null;
-  const t = printed.replace(/ETB|Birr|Br\.?|ብር/gi, '').replace(/[\s\u00a0]/g, '').replace(/^[-−+]/, '');
+  // MC-LIVE-CORRECTIONS-019: telebirr prints "-3,000.00 (ETB)": the currency may sit in parentheses (the sign only marks a debit and is ignored).
+  const t = printed.replace(/\(?\s*(?:ETB|Birr|Br\.?|ብር)\s*\)?/gi, '').replace(/[\s\u00a0]/g, '').replace(/^[-−+]/, '');
   return parseEtbToMinor(t);
 }
 

@@ -79,10 +79,10 @@ const noReader: Reader = { read: async () => ({ ok: false, error: 'internal' }),
 /** The enrichment worker with the official receipt retrieval mocked (an HTML page in the assumed layout). */
 const readOfficialReceipt = (o: ReceiptOpts = {}) => createEnrichmentWorker({ api, reader: noReader, retrieve: vi.fn(async (): Promise<Retrieved> => ({ ok: true, kind: 'html', body: Buffer.from(receiptHtml({ amount: '3,000.00', total: '3,005.75', ...o })) })) }).runOnce();
 /** The customer-receipt poller with Mistral-first routing and a mocked provider reply. */
-function readCustomerReceipts(ann: Ann, md: string) {
+function readCustomerReceipts(ann: Ann, md: string, localRead: () => Promise<unknown> = async () => ({ ok: false, error: 'unreadable' })) {
   const now = () => clock.now();
   const managed = createMistralOcr({ apiKey: 'test-mistral-key-NOT-REAL-0123456789', now, sleep: async () => {}, fetchImpl: vi.fn(async () => new Response(JSON.stringify({ model: 'mistral-ocr-4-1', pages: [{ index: 0, markdown: md }], usage_info: { pages_processed: 1 }, document_annotation: JSON.stringify(ann) }), { status: 200 })) });
-  const reader = createRoutedReader({ local: { read: vi.fn(async () => ({ ok: false, error: 'unreadable' })), close: async () => {} }, managed, now });
+  const reader = createRoutedReader({ local: { read: vi.fn(localRead), close: async () => {} }, managed, now });
   return createPoller({ api, reader, now, sleep: async () => {}, once: true }).run();
 }
 const poll = () => call(env, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH);
@@ -847,6 +847,112 @@ describe('MC-LIVE-TESTING-018B: the five-claims allowance (D-115) is per enrollm
     // After 24 hours the oldest attempts leave the window.
     clock.now = () => T0 + 86_400_000 + 60_000;
     expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT008'))).toBe(true);
+  });
+});
+
+// MC-LIVE-CORRECTIONS-019 WO-01. The Telebirr screen prints amounts as "-3,000.00 (ETB)". Mistral's reply carried the amount in that form,
+// the processor could not read it ("(ETB)"), so a result that was complete in every other way counted as INCOMPLETE and the local OCR was
+// started to fill the gap. Its reading of the reference (here a typical O/0-style disagreement) then turned a good reference into a
+// conflict, and the customer was asked to type it. Every engine is mocked; every value is fictional.
+describe('MC-LIVE-CORRECTIONS-019: Telebirr screenshot amounts printed as "-3,000.00 (ETB)"', () => {
+  const shot = (ref: string, over: Ann = {}, fee = '-1.20 (ETB)', principal = '-3,000.00 (ETB)', total = '-3,001.20 (ETB)') =>
+    [
+      tbAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}`, principal_amount: principal, total_debit: total, service_fee: fee, currency: 'ETB', ...over }),
+      ['telebirr', 'Transaction information', `Transaction Number: ${ref}`, 'Transaction Time: 15/12/2026 19:58:21', 'Paid to: SAMPLE MERCHANT (2519****8269)', `Transaction Amount: ${principal}`, `Service Fee: ${fee}`, `Total Paid Amount: ${total}`, 'Transaction Status: Completed'].join('\n'),
+    ] as const;
+  const disagreeing = (ref: string) => async () => ({ ok: true, fields: { provider: 'telebirr', reference: ref.replace('S7', '57'), amountMinor: 300000, reasons: [] } });
+  const claimOf = (ref: string) => q<{ status: string; decided_by: string | null; entry_method: string | null }>(`SELECT status, decided_by, entry_method FROM payment_claims WHERE reference_norm = ?`, ref);
+  it('the screenshot is submitted by itself and approved; the local engine is never needed, so it cannot contradict a good reading', async () => {
+    await linkPhone();
+    const u = '7990930001';
+    await register(u);
+    await telebirrSms('QAS7K2M9PL');
+    await sendReceipt(u, 'telebirr');
+    const local = vi.fn(disagreeing('QAS7K2M9PL'));
+    expect(await readCustomerReceipts(...shot('QAS7K2M9PL'), local)).toBe(0);
+    expect(local).not.toHaveBeenCalled(); // complete without it
+    expect(claimOf('QAS7K2M9PL')).toEqual({ status: 'approved', decided_by: 'system', entry_method: 'receipt' }); // no typing
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+    expect(q(`SELECT amount_minor FROM incoming_credits WHERE reference_norm = 'QAS7K2M9PL'`)).toEqual({ amount_minor: 300000 }); // the merchant's principal, not the debit
+  });
+  it('principal and total debit stay apart: the claim is for the fee, the receipt amounts are evidence', async () => {
+    await linkPhone();
+    const u = '7990930002';
+    await register(u);
+    await telebirrSms('QAS7K2M9PM');
+    await sendReceipt(u, 'telebirr');
+    await readCustomerReceipts(...shot('QAS7K2M9PM'));
+    expect(q(`SELECT amount_minor, receipt_amount_minor FROM payment_claims`)).toEqual({ amount_minor: 300000, receipt_amount_minor: 300000 }); // not 300120
+  });
+  it('a genuinely uncertain or conflicting reading still asks for the reference; the typed reference then completes the payment', async () => {
+    await linkPhone();
+    const u = '7990930003';
+    await register(u);
+    await telebirrSms('QAS7K2M9PN');
+    await sendReceipt(u, 'telebirr');
+    await readCustomerReceipts(...shot('QAS7K2M9PN', { ambiguous_characters: ['reference: S or 5'] }));
+    expect(n('payment_claims')).toBe(0);
+    await processOutbox(env);
+    expect(lastReply(u)).toBe(t('en', 'reference_unreadable'));
+    await command(env, u, 'QAS7K2M9PN');
+    expect(claimOf('QAS7K2M9PN')).toMatchObject({ status: 'approved', decided_by: 'system' }); // typed after a receipt that could not be trusted: receipt_partial
+  });
+  it('a wrong reference on the screenshot, no merchant evidence, and a wrong principal still end without approval', async () => {
+    await linkPhone();
+    const [a, b] = ['7990930004', '7990930005'];
+    await register(a);
+    await register(b);
+    await sendReceipt(a, 'telebirr');
+    await readCustomerReceipts(...shot('QAWRONG001')); // no merchant evidence at all
+    expect(claimOf('QAWRONG001')).toMatchObject({ status: 'pending' });
+    await telebirrSms('QAREAL0001', '3,000.00'); // the merchant received a different reference
+    expect(claimOf('QAWRONG001')).toMatchObject({ status: 'pending' });
+    await telebirrSms('QAPRIN0001', '2,900.00'); // right reference, wrong principal
+    await sendReceipt(b, 'telebirr');
+    await readCustomerReceipts(...shot('QAPRIN0001'));
+    expect(claimOf('QAPRIN0001').status).not.toBe('approved');
+    expect(money()).toMatchObject({ alloc: 0, paid: 0 });
+  });
+});
+
+// MC-LIVE-CORRECTIONS-019 WO-02: the whole Kmoney consequence of a link is the same in Amharic: commission, report after allocation, no change on replay.
+describe('MC-LIVE-CORRECTIONS-019: an Amharic customer from a valid Kmoney link pays; commission and report only after allocation', () => {
+  it('3,000 ETB, 500 ETB commission, one report after the allocation (none before); a later demonstration replay changes nothing', async () => {
+    await boot({ EMAIL_MODE: 'mock', INFLUENCER_REPORT_ENABLED: 'true', INFLUENCER_REPORT_MODE: 'per_payment', EMAIL_TEST_RECIPIENT: 'demo-recipient@mail.test', INFLUENCER_1_EMAIL: 'kmoney@mail.test' });
+    mockEmail.reset();
+    await linkPhone();
+    const u = '7990940001';
+    await startIn(env, u, 'am', 'ref_CREATOR');
+    await tap(env, u, BUTTONS.register.am);
+    await tap(env, u, BUTTONS.complete.am);
+    expect(q(`SELECT price_minor, pricing_basis, (affiliate_id IS NOT NULL) a FROM enrollments`)).toEqual({ price_minor: 300000, pricing_basis: 'influencer1_link', a: 1 });
+    const e = q<{ id: string; status: string; price_minor: number }>(`SELECT id, status, price_minor FROM enrollments`);
+    const claim = await submitClaim(env, e, 'telebirr', 'QAAMH00001', undefined, `tg:${u}`);
+    expect('claimId' in claim).toBe(true);
+    await processOutbox(env);
+    expect(mockEmail.sent).toHaveLength(0); // nothing is reported for a claim that is not paid
+    expect(n('commission_earnings')).toBe(0);
+    await telebirrSms('QAAMH00001');
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'approved' });
+    await processOutbox(env);
+    expect(q(`SELECT commission_minor, company_share_minor, gross_minor FROM commission_earnings`)).toEqual({ commission_minor: 50000, company_share_minor: 250000, gross_minor: 300000 });
+    expect(mockEmail.sent).toHaveLength(1);
+    expect(mockEmail.sent[0]!.to).toBe('demo-recipient@mail.test');
+    expect(inviteLinkFor(u)).toBeTruthy();
+    // Demonstration replay, paid customer, in Amharic: every record stays.
+    const before = { ...money(), outbox: n('outbox'), emails: mockEmail.sent.length, enrollment: q(`SELECT * FROM enrollments`), participant: q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`) };
+    env = { ...env, DEMO_RESET_ON_START: 'true' };
+    for (const payload of ['/start', '/start ref_CREATOR']) {
+      await command(env, u, payload);
+      await tap(env, u, 'አማርኛ');
+      await tap(env, u, BUTTONS.register.am);
+      if (payload === '/start') await tap(env, u, 'Bertemios');
+      await tap(env, u, BUTTONS.complete.am);
+      await processOutbox(env);
+    }
+    expect({ ...money(), outbox: n('outbox'), emails: mockEmail.sent.length, enrollment: q(`SELECT * FROM enrollments`), participant: q(`SELECT acquisition_source, attribution_method, attribution_affiliate_id FROM participants`) }).toEqual(before);
   });
 });
 
