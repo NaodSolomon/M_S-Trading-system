@@ -7,7 +7,7 @@ Date: 2026-12-16. Branch `fix/mc-customer-flow-reporting-016a`, baseline `d2b936
 | WO-01 `/start` showed "verification is taking longer" | **Root cause found and fixed** |
 | WO-02 "Your registration has been completed" before payment | **Fixed** (EN and AM); bot profile text is a BotFather setting (procedure below) |
 | WO-03 Telebirr screenshot failed, typed reference worked | **No code defect reproduced**; cause needs one read-only query on the live database |
-| WO-04 Report email per confirmed influencer payment | **Implemented** behind a switch, off by default; real delivery needs a Resend sender you set up |
+| WO-04 Report email per confirmed influencer payment | **Implemented** behind a switch, off by default; real delivery needs a Resend sender you set up. **Superseded in part by MC-FINAL-INTEGRATION-017: Kmoney only, Bertemios never (D-116 final)** |
 
 ## 1. WO-01: why `/start` said "verification is taking longer"
 
@@ -96,7 +96,7 @@ The genuine payment already allocated by typed reference was not reused in any t
 ## 4. WO-04: temporary report email per confirmed payment
 
 **Behaviour.**
-- With `INFLUENCER_REPORT_MODE=per_payment`, each confirmed and allocated Kmoney or Bertemios payment queues one report email.
+- With `INFLUENCER_REPORT_MODE=per_payment`, each confirmed and allocated Kmoney payment queues one report email (017: Bertemios removed).
 - The email is queued in the same database step as the allocation: it cannot exist without a confirmed payment.
 - It is sent by the existing outbox, only to `EMAIL_TEST_RECIPIENT`, never to the influencer's address.
 
@@ -105,9 +105,7 @@ The genuine payment already allocated by typed reference was not reused in any t
 - A banner and subject mark it as a demonstration.
 - No customer names, references, phone numbers or Telegram IDs.
 
-**Bertemios.**
-- Same layout, titled "Customers who chose Bertemios in the questionnaire", with no commission rows: Bertemios earns none under the pricing decision.
-- This sends a Bertemios report only in demonstration mode and only to the test recipient. The daily commercial policy still sends none to Influencer 2 (D-116).
+**Bertemios.** ~~Same layout, titled "Customers who chose Bertemios in the questionnaire", without commission rows.~~ **Rejected by the founder in MC-FINAL-INTEGRATION-017 (D-116 final): Bertemios never triggers a report, in either mode. The Bertemios layout was removed.**
 
 **What never sends.**
 - M_S Trading customers.
@@ -174,7 +172,7 @@ New tests are in `tests/e2e/payment-audit-013.test.ts`. They cover all fifteen r
 | 7–8 | Release 015's six-journey test: Telebirr screenshot and typed reference, separate fictional transactions |
 | 9 | Release 013/015 negative tests, plus a rejected attempt with someone else's reference in the new email test |
 | 10, 12, 13 | "a confirmed Kmoney payment sends one report, only to the test recipient…; retries never duplicate it" |
-| 11 | "Bertemios gets its own report without commission; M_S Trading, rejected and duplicate attempts send nothing" |
+| 11 | "Bertemios gets its own report without commission; …" (017: replaced by "D-116 final (017): Bertemios, M_S Trading, rejected and duplicate attempts send nothing; an obsolete queued Bertemios job is not delivered") |
 | 14 | "daily mode … switching back restores the midnight report" |
 | 15 | "an email that keeps failing never reverses the payment or blocks the invitation" |
 
@@ -224,7 +222,7 @@ For the email demonstration, edit the config and set the secret (section 4) **be
 2. A fresh account registers: "⏳ Your enrollment is pending payment verification", in English and in Amharic.
 3. A Telebirr payment by screenshot on a new, genuine payment. If it fails, run the section 3 query before doing anything else.
 4. A Telebirr payment by typed reference on another new payment: approved, invitation received.
-5. Email demonstration: a Kmoney-link payment approved, then one email at the test address within about a minute. A Bertemios payment: one email without commission. An M_S Trading payment: none.
+5. Email demonstration: a Kmoney-link payment approved, then one email at the test address within about a minute. A Bertemios payment: none (017). An M_S Trading payment: none.
 6. After the demonstration, switch back to `daily` and redeploy.
 
 ## 9. Rollback

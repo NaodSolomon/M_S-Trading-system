@@ -640,7 +640,7 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer 
     expect(m.idempotencyKey).toMatch(/^influencer-report:a_/);
     expect(await generateDailyReports(env)).toBe(0); // never both modes at once
   });
-  it('Bertemios gets its own report without commission; M_S Trading, rejected and duplicate attempts send nothing', async () => {
+  it('D-116 final (017): Bertemios, M_S Trading, rejected and duplicate attempts send nothing; an obsolete queued Bertemios job is not delivered', async () => {
     await boot(DEMO);
     await linkPhone();
     await pay('7990700002', 'bertemios', 'QAREP00002');
@@ -649,11 +649,12 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer 
     await register('7990700004');
     await typeReference('7990700004', 'telebirr', 'QAREP00002'); // someone else's payment
     expect(q(`SELECT status FROM payment_claims WHERE enrollment_id = (SELECT e.id FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = '7990700004')`)).toEqual({ status: 'rejected' });
+    expect(n(`outbox WHERE kind = 'influencer_report'`)).toBe(0); // refused when the job would be created
+    // A Bertemios job queued by the 016A build before this release: refused again when the job runs.
+    const { id } = q<{ id: string }>(`SELECT a.id FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE e.pricing_basis = 'influencer2'`);
+    db.raw.prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) VALUES ('o_old016a', 'influencer_report', ?, ?, '2000-01-01', '2000-01-01')`).run(`influencer-report:${id}`, JSON.stringify({ allocationId: id }));
     await processOutbox(env);
-    expect(mockEmail.sent).toHaveLength(1);
-    expect(mockEmail.sent[0]!.subject).toMatch(/Bertemios: payment confirmed/);
-    expect(mockEmail.sent[0]!.text).toMatch(/CUSTOMERS WHO CHOSE BERTEMIOS IN THE QUESTIONNAIRE/);
-    expect(mockEmail.sent[0]!.text).not.toMatch(/commission earned/i);
+    expect(mockEmail.sent).toHaveLength(0);
   });
   it('daily mode (the commercial policy) queues no per-payment email; switching back restores the midnight report', async () => {
     await boot({ ...DEMO, INFLUENCER_REPORT_MODE: 'daily' });
@@ -662,6 +663,10 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer 
     expect(n(`outbox WHERE kind = 'influencer_report'`)).toBe(0);
     await processOutbox(env);
     expect(mockEmail.sent).toHaveLength(0);
+    env.INFLUENCER_REPORT_MODE = 'per_payment'; // a payment confirmed before the switch is never reported afterwards
+    await processOutbox(env);
+    expect(mockEmail.sent).toHaveLength(0);
+    env.INFLUENCER_REPORT_MODE = 'daily';
     clock.now = () => T0 + 86400_000; // after the next Addis midnight
     expect(await generateDailyReports(env)).toBeGreaterThan(0);
   });

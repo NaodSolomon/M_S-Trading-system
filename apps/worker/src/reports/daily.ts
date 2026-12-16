@@ -19,8 +19,7 @@ export interface ReportSnapshot {
   campaignName: string;
   periodStartDate: string; // Addis calendar date covered
   generatedAt: string;
-  link: { period: Block; toDate: ToDate }; // validated affiliate-link customers only (WO-055); Bertemios: questionnaire answers (016A demonstration)
-  source?: 'questionnaire'; // 016A: absent = the validated affiliate link
+  link: { period: Block; toDate: ToDate }; // validated affiliate-link customers only (WO-055)
   // Snapshots generated before MC-INTEGRATION-005A also hold a 'selfReported' block; it is never rendered.
 }
 interface Block {
@@ -51,9 +50,8 @@ interface ToDate {
 
 /** Only aggregate counts of Influencer 1's validated-link customers: no names, IDs, references, self-reported
  *  answers, other sources or client-wide totals. */
-export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number, category: 'influencer1_link' | 'influencer2' = 'influencer1_link'): ReportSnapshot {
-  const link = category === 'influencer1_link';
-  const part = () => {
+export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number): ReportSnapshot {
+  const part = (category: 'influencer1_link') => {
     const p = computeAnalytics(ds, day, { categories: [category] }, now);
     const c = computeAnalytics(ds, { start: Math.min(Date.parse(campaign.opens_at), day.start), end: day.end }, { categories: [category] }, now);
     return {
@@ -67,9 +65,10 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
         verifiedRevenueMinor: p.activity.verifiedRevenueMinor,
         registrationRate: p.cohort.registrationRate,
         paymentRate: p.cohort.paymentRate,
-        // Same ledger and function as the dashboard (analytics.affiliate), so the two always reconcile. Bertemios earns no
-        // commission (pricing decision): no commission rows at all.
-        ...(link ? { commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR, commissionMinor: p.affiliate.commissionMinor, companyShareMinor: p.affiliate.companyShareMinor } : {}),
+        // Same ledger and function as the dashboard (analytics.affiliate), so the two always reconcile.
+        commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR,
+        commissionMinor: p.affiliate.commissionMinor,
+        companyShareMinor: p.affiliate.companyShareMinor,
       },
       // Campaign to date, as of the end of the reported day (events after it are not included).
       toDate: {
@@ -79,11 +78,12 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
         paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers),
         registrations: c.activity.registrationCompleted,
         conversion: rate2(c.activity.verifiedPayments, c.activity.registrationCompleted),
-        ...(link ? { commissionMinor: c.affiliate.commissionMinor, companyShareMinor: c.affiliate.companyShareMinor } : {}),
+        commissionMinor: c.affiliate.commissionMinor,
+        companyShareMinor: c.affiliate.companyShareMinor,
       },
     };
   };
-  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part(), ...(link ? {} : { source: 'questionnaire' as const }) };
+  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link') };
 }
 
 const etb = (minor: number) => `${Math.trunc(minor / 100).toLocaleString('en-US')}.${String(Math.abs(minor % 100)).padStart(2, '0')} ETB`;
@@ -127,7 +127,6 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
     ['Conversion to date (verified ÷ users)', pct(t.paymentRate)],
   ];
   const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
-  const section = s.source === 'questionnaire' ? `Customers who chose ${s.influencerName} in the questionnaire` : 'Your affiliate link (validated)';
   const commissionNote = s.link.period.commissionMinor === undefined
     ? 'No commission is calculated in this report.'
     : 'Commission is 500 ETB for each verified paying customer from your link; pending, failed, rejected and duplicate payments earn none. Commission shown is earned, not yet paid; the M_S Trading share is before other expenses.';
@@ -137,7 +136,7 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
     subject,
     `Reporting period: ${period}`,
     '',
-    s.source === 'questionnaire' ? section.toUpperCase() : 'YOUR AFFILIATE LINK (validated)', // the approved daily text, unchanged
+    'YOUR AFFILIATE LINK (validated)',
     ...rows(s.link.period).map(([k, v]) => `- ${k}: ${v}`),
     'Campaign to date:',
     ...toDate(s.link.toDate).map(([k, v]) => `- ${k}: ${v}`),
@@ -154,7 +153,7 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
 ${test ? `<p style="margin:0 0 16px;padding:10px 12px;border-radius:6px;background:#fef3c7;color:#78350f;font-size:13px;font-weight:700">${esc(test.banner)}</p>` : ''}<p style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#0f3d2e;font-weight:700">${BRAND}</p>
 <h1 style="font-size:20px;margin:4px 0 4px;color:#0f172a">Daily report for ${esc(s.influencerName)}</h1>
 <p style="margin:0;font-size:14px;color:#475569">${esc(s.campaignName)} · Reporting period: ${esc(period)}</p>
-${table(section, rows(s.link.period))}${table(s.source === 'questionnaire' ? 'Campaign to date: questionnaire' : 'Campaign to date: affiliate link', toDate(s.link.toDate))}
+${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaign to date: affiliate link', toDate(s.link.toDate))}
 <p style="margin:24px 0 0;font-size:12px;color:#64748b">${esc(disclaimer)}</p></td></tr></table></td></tr></table></body></html>`;
   return { subject, text, html };
 }
@@ -319,7 +318,8 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
 
 /**
  * MC-CUSTOMER-FLOW-AND-REPORTING-016A, TEMPORARY demonstration (INFLUENCER_REPORT_MODE=per_payment): the report for one confirmed,
- * allocated Kmoney or Bertemios payment, sent only to EMAIL_TEST_RECIPIENT. Same snapshot and layout as the daily report, covering
+ * allocated Kmoney (validated affiliate link) payment, sent only to EMAIL_TEST_RECIPIENT. Never Bertemios or M_S Trading (D-116 final,
+ * MC-FINAL-INTEGRATION-017). Same snapshot and layout as the daily report, covering
  * the payment's Addis day up to now (database figures only: allocations, commission ledger). 'skipped' when the mode, the switch,
  * the transport or the recipient is missing; a provider error throws and the outbox retries with the same idempotency key.
  */
@@ -331,14 +331,14 @@ export async function sendPaymentReport(env: Env, allocationId: string): Promise
   const db = env.DB;
   const row = await db.prepare('SELECT a.created_at, e.pricing_basis FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ?').bind(allocationId).first<{ created_at: string; pricing_basis: string }>();
   const camp = await getCampaign(db);
-  if (!row || !camp || (row.pricing_basis !== 'influencer1_link' && row.pricing_basis !== 'influencer2')) return 'skipped';
+  if (!row || !camp || row.pricing_basis !== 'influencer1_link') return 'skipped'; // also stops a Bertemios job queued before 017
   const ds = await loadDataset(db);
   if (!ds) return 'skipped';
   const now = clock.now();
   const start = addisDayStart(addisDate(Date.parse(row.created_at)))!;
   const end = Math.min(start + DAY_MS, Math.max(now, Date.parse(row.created_at)) + 1);
-  const name = row.pricing_basis === 'influencer1_link' ? cfg.influencerNames.influencer1 : cfg.influencerNames.influencer2;
-  const s = buildSnapshot(ds, camp, name, { start, end }, now, row.pricing_basis);
+  const name = cfg.influencerNames.influencer1;
+  const s = buildSnapshot(ds, camp, name, { start, end }, now);
   const upTo = new Date(end - 1 + 3 * 3600_000).toISOString().slice(11, 16);
   const email = renderReportEmail(s, {
     subject: `${BRAND} report for ${name}: payment confirmed, ${s.periodStartDate}`,

@@ -1,4 +1,4 @@
-// OWNER-RUN, read-only (MC-FINAL-E2E-015; transaction-detail JSON added in MC-CBE-JSON-INTEGRATION-016). Shows whether the
+// OWNER-RUN, read-only (MC-FINAL-E2E-015; transaction-detail JSON added in MC-CBE-JSON-INTEGRATION-016, encoding in 017). Shows whether the
 // processor can read an official CBE receipt, without showing the receipt. Makes two requests with the processor's own
 // rules: the receipt page (mbreciept.cbe.com.et) and its transaction-detail JSON (mb.cbe.com.et, the fixed official path).
 // Prints only shapes: kinds, sizes, HTTP status, field NAMES and yes/no answers. No link, token, name, amount, account,
@@ -30,12 +30,22 @@ console.log({
       }
     : r,
 });
-const j = await m.retrieveTransactionDetail(process.env.LINK);
+// The processor's own retrieval and decoding; this wrapper only notes the response's type and encoding headers.
+const seen = {};
+const j = await m.retrieveTransactionDetail(process.env.LINK, {
+  get: async (url, o) => {
+    const res = await m.httpsGet(url, o);
+    seen.contentType = String(res.headers["content-type"] ?? "absent").split(";")[0].trim();
+    seen.contentEncoding = res.headers["content-encoding"] ?? "none";
+    return res;
+  },
+});
 const f = j.ok ? m.fromTransactionDetail(j.data) : null;
 console.log({
   transactionDetail: f
     ? {
         access: "granted (HTTP 200, JSON)",
+        ...seen,
         fieldNames: Object.keys(j.data).sort(),
         referenceIsFT: f.reference !== undefined,
         principal: f.amountMinor !== undefined,
@@ -57,5 +67,6 @@ console.log({
             : "not obtained",
         error: j.error,
         httpStatus: j.status ?? null,
+        ...seen,
       },
 });

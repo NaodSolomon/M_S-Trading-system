@@ -6,7 +6,7 @@
 //   link        exact https://mbreciept.cbe.com.et/<token> (validated again here) ; redirects only to approved CBE hosts
 //   network     DNS answers checked at connect time (no rebinding window): private, loopback, link-local, CGNAT,
 //               multicast, documentation and IPv4-mapped/translated addresses refused ; per-hop and total timeouts ;
-//               response size limit ; identity encoding only ; no cookies, credentials or browser
+//               response size limit ; identity encoding requested (the JSON alone also accepts bounded gzip) ; no cookies, credentials or browser
 //   formats     text/html -> deterministic text extraction (no OCR) ; application/pdf, image/png|jpeg|webp -> the existing
 //               reader (Mistral first when MANAGED_OCR=mistral is enabled, local fallback; local only otherwise)
 //   privacy     links, documents and field values are never logged ; the document buffer is zeroed after reading
@@ -18,6 +18,7 @@ import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { LIMITS } from './limits.mjs';
 import { sniff } from './sniff.mjs';
 
@@ -203,13 +204,24 @@ export async function retrieveTransactionDetail(receiptUrl, { get = httpsGet, ho
     if (status === 429 || status >= 500) return { ok: false, error: 'unavailable', status };
     if (status !== 200) return { ok: false, error: 'http_error', status }; // 401/403: access refused; 404: unknown token
     const mime = String(res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-    const encoded = res.headers['content-encoding'] && !/^identity$/i.test(res.headers['content-encoding']);
-    if (encoded || !/^application\/(?:[a-z.-]+\+)?json$/.test(mime)) return { ok: false, error: 'unsupported', status };
+    const encoding = String(res.headers['content-encoding'] ?? 'identity').trim().toLowerCase();
+    // identity is requested; gzip is still accepted because a server may ignore that (017). No other encoding.
+    if (!/^(?:identity|gzip)$/.test(encoding) || !/^application\/(?:[a-z.-]+\+)?json$/.test(mime)) return { ok: false, error: 'unsupported', status };
+    let body = res.body;
+    if (encoding === 'gzip') {
+      try {
+        body = gunzipSync(res.body, { maxOutputLength: DETAIL_MAX_BYTES }); // compressed size: already capped by httpsGet
+      } catch (e) {
+        return { ok: false, error: e?.code === 'ERR_BUFFER_TOO_LARGE' ? 'too_large' : 'unreadable', status }; // bomb / truncated or corrupt
+      }
+    }
     let data;
     try {
-      data = JSON.parse(res.body.toString('utf8'));
+      data = JSON.parse(body.toString('utf8'));
     } catch {
       return { ok: false, error: 'unreadable', status };
+    } finally {
+      if (body !== res.body) body.fill(0);
     }
     return data && typeof data === 'object' && !Array.isArray(data) ? { ok: true, data } : { ok: false, error: 'unreadable', status };
   } finally {
@@ -346,7 +358,8 @@ const routeOf = (r, fallback) => (typeof r?.diagnostics?.route === 'string' && /
 /**
  * Retrieves and reads one official receipt -> the result the Worker accepts. Never throws. With `detail` (CBE_RECEIPT_JSON=on)
  * the transaction-detail JSON comes first: a transaction in it is the answer, whatever the cross-validation will make of it (a
- * contradiction there is never "repaired" by reading the page). Only when the JSON cannot be had does the page path run.
+ * contradiction there is never "repaired" by reading the page), and neither is a refusal (401/403). Only when the JSON cannot
+ * be had for another reason (timeout, unavailable, not JSON) does the page path run.
  */
 export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null } = {}) {
   let jsonError = null;
@@ -354,6 +367,7 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
+    if (j.status === 401 || j.status === 403) return { ok: false, error: jsonError }; // CBE refused: final, no other route tried (017)
   }
   const res = await readPage(url, { reader, retrieve });
   // The page could not be read either: the JSON's reason is the more useful one (and a transient one is retried by the Worker).

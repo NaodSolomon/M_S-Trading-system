@@ -120,9 +120,11 @@ transactionDetail: { access: 'granted (HTTP 200, JSON)', fieldNames: [...], refe
 | `error: 'unsupported'` | Not JSON (perhaps a block page) | Leave off; send the output |
 | `access: 'granted…'` with a `false` or `conflict: true` | Shape differs from what was seen | Send the output (field names only) |
 
-**Switch on** by adding `CBE_RECEIPT_JSON=on` to `/opt/ms-trading/shared/processor.env`, then recreate the container with the same `docker compose … up -d --no-build --force-recreate` command you use to start it. The startup log then says `transaction-detail JSON ON`.
+**Switch on** by adding `CBE_RECEIPT_JSON=on` to `/opt/ms-trading/shared/processor.staging.env` (017 correction), then recreate the container with the same `docker compose … up -d --no-build --force-recreate` command you use to start it. The startup log then says `transaction-detail JSON ON`.
 
 ## 7. Deployment (changed components only)
+
+> **Superseded by `docs/reports/MC-FINAL-INTEGRATION-017.md` section 13.** Deploy the combined 017 release instead. The processor commands below name `processor.env` and the hybrid Compose file; the staging processor uses `processor.staging.env`, project `ms-receipts-staging` and the default image, as in section 13 of the 017 report.
 
 | Component | Needed? |
 | --- | --- |

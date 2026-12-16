@@ -139,7 +139,7 @@ export async function allocate(
           db
             .prepare(
               `INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) SELECT ?, 'influencer_report', ?, ?, ?, ?
-               FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ? AND e.pricing_basis IN ('influencer1_link', 'influencer2')`,
+               FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ? AND e.pricing_basis = 'influencer1_link'`,
             )
             .bind(randomId('o_'), `influencer-report:${allocationId}`, JSON.stringify({ allocationId }), now, now, allocationId),
         ]

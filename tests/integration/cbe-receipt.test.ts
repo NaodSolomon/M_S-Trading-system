@@ -1,5 +1,7 @@
 // MC-CBE-ENRICHMENT-008: official CBE receipt retrieval (SSRF rules, redirects, limits, formats) and reading, with MOCKED
 // HTTP and fake DNS only. No live CBE service, receipt link or managed OCR request is ever contacted.
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import {
   RetrievalError,
@@ -229,9 +231,26 @@ describe('transaction-detail JSON (off by default; CBE_RECEIPT_JSON=on)', () => 
     expect(await retrieveTransactionDetail(LINK, { get: net(res(503)).get })).toEqual({ ok: false, error: 'unavailable', status: 503 });
     for (const code of ['timeout', 'too_large', 'private_destination', 'network'] as const) expect(await retrieveTransactionDetail(LINK, { get: net(new RetrievalError(code)).get })).toEqual({ ok: false, error: code });
     expect(await retrieveTransactionDetail(LINK, { get: net(html()).get })).toEqual({ ok: false, error: 'unsupported', status: 200 });
-    expect(await retrieveTransactionDetail(LINK, { get: net(res(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' }, '{}')).get })).toEqual({ ok: false, error: 'unsupported', status: 200 });
     expect(await retrieveTransactionDetail(LINK, { get: net(json('{"id": "FT26')).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
     expect(await retrieveTransactionDetail(LINK, { get: net(json([transactionDetail()])).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
+  });
+  it('017: disabled by default: only CBE_RECEIPT_JSON=on (with enrichment on) passes a JSON reader; the shipped template leaves it off', () => {
+    const server = readFileSync('services/receipt-processor/server.mjs', 'utf8');
+    expect(server).toContain("const ENRICH_JSON = ENRICH && process.env.CBE_RECEIPT_JSON === 'on';");
+    expect(server).toContain('detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null');
+    expect(readFileSync('deploy/receipt-processor/processor.env.example', 'utf8')).not.toMatch(/^\s*CBE_RECEIPT_JSON\s*=\s*on/m);
+  });
+  it('017: gzip JSON (a server may ignore "identity") is decoded within bounds; corrupt, truncated, bombs and other encodings are refused', async () => {
+    const gz = (body: Buffer | Record<string, unknown>, enc = 'gzip') => res(200, { 'content-type': 'application/json', 'content-encoding': enc }, Buffer.isBuffer(body) ? (body as Buffer) : gzipSync(JSON.stringify(body)));
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(transactionDetail())).get })).toEqual({ ok: true, data: transactionDetail() });
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(transactionDetail(), 'GZIP')).get })).toEqual({ ok: true, data: transactionDetail() });
+    const whole = gzipSync(JSON.stringify(transactionDetail()));
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(whole.subarray(0, whole.length - 12))).get })).toEqual({ ok: false, error: 'unreadable', status: 200 }); // truncated
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(Buffer.from('not gzip at all'))).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(gzipSync('{"a":"' + 'x'.repeat(300 * 1024) + '"}'))).get })).toEqual({ ok: false, error: 'too_large', status: 200 }); // 300 KiB out of a ~1 KiB body
+    expect(await retrieveTransactionDetail(LINK, { get: net(gz(gzipSync('[1]'))).get })).toEqual({ ok: false, error: 'unreadable', status: 200 });
+    for (const enc of ['br', 'deflate', 'gzip, br', 'x-gzip']) expect(await retrieveTransactionDetail(LINK, { get: net(gz(transactionDetail(), enc)).get }), enc).toEqual({ ok: false, error: 'unsupported', status: 200 });
+    expect(await retrieveTransactionDetail(LINK, { get: net(res(200, { 'content-type': 'application/json', 'content-encoding': 'identity' }, JSON.stringify(transactionDetail()))).get })).toEqual({ ok: true, data: transactionDetail() });
   });
   it('field mapping: id -> FT, amountCredited -> principal, amountDebited -> total, creditAccountNo -> account, dateTimes -> Addis time, status', () => {
     expect(fromTransactionDetail(transactionDetail())).toEqual({
@@ -259,7 +278,10 @@ describe('transaction-detail JSON (off by default; CBE_RECEIPT_JSON=on)', () => 
     expect(reader.read).not.toHaveBeenCalled();
     const denied = await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: false, error: 'http_error', status: 403 }) });
     expect(denied).toEqual({ ok: false, error: 'http_error' });
-    expect(page).toHaveBeenCalledTimes(1);
+    expect(await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: false, error: 'http_error', status: 401 }) })).toEqual({ ok: false, error: 'http_error' });
+    expect(page).not.toHaveBeenCalled(); // 017: a refusal by CBE is final, no other route is tried
+    expect(await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: false, error: 'http_error', status: 404 }) })).toEqual({ ok: false, error: 'http_error' });
+    expect(page).toHaveBeenCalledTimes(1); // anything else (here: unknown token) still lets the page path try
     const fallback = await enrichReceipt(LINK, { reader, retrieve: async () => ({ ok: true, kind: 'html', body: Buffer.from(receiptHtml()) }), detail: async () => ({ ok: false, error: 'timeout' }) });
     expect(fallback).toMatchObject({ ok: true, source: 'html' }); // existing formats still read
     expect(await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: true, data: { message: 'not found' } }) })).toEqual({ ok: false, error: 'unreadable' });
