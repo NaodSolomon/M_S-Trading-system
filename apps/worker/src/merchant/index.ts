@@ -51,9 +51,12 @@ export async function enrichmentStmt(db: D1Database, c: { candidateId: string; d
  * capture, so it stays idempotent (one transaction per SMS, one per receipt link). Cron, every tick.
  */
 export async function requeueEnrichment(env: Env): Promise<number> {
+  // MC-LIVE-CORRECTIONS-021: with Mistral SMS extraction only a candidate whose link the model identified and the Worker verified
+  // (extraction done, no receipt_link_* doubt) may be queued; a candidate still waiting for extraction is not.
+  const mistral = config(env).smsExtraction === 'mistral' ? `AND extraction_status = 'done' AND coalesce(review_reason, '') NOT LIKE '%receipt_link_%'` : '';
   const rows = await env.DB.prepare(
     `SELECT id, device_id, sender, occurred_at, body, purge_after FROM sms_candidates s
-     WHERE provider = 'cbe' AND verification_status = 'pending' AND body IS NOT NULL
+     WHERE provider = 'cbe' AND verification_status = 'pending' AND body IS NOT NULL ${mistral}
        AND device_id IN (SELECT id FROM devices WHERE status = 'active')
        AND NOT EXISTS (SELECT 1 FROM merchant_transactions m WHERE m.sms_candidate_id = s.id) LIMIT 20`,
   ).all<{ id: string; device_id: string; sender: string; occurred_at: string; body: string; purge_after: string }>();

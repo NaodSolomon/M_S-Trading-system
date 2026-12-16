@@ -133,9 +133,11 @@ function timer() {
  * @param {'local'|'none'} [o.fallback]
  * @param {{ get(k): any, set(k, v): void, stats?(): object }} [o.cache]  persistent cache (state.mjs); in-memory map if absent
  */
-export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now }) {
+export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now, mode = 'legacy' }) {
+  // MC-LIVE-CORRECTIONS-021: the Mistral-led mode has no second engine; a configuration that would run one is refused here too.
+  if (mode === 'mistral' && fallback !== 'none') throw new Error('RECEIPT_EXTRACTION_MODE=mistral runs no local engine (fallback must be none)');
   const routes = { managed: 0, managed_cached: 0, quality_recovery: 0, local_native_fallback: 0, local_ocr_fallback: 0, manual_review: 0 };
-  const counts = { managedComplete: 0, managedIncomplete: 0, managedConflict: 0, managedFailed: 0, recoveryAttempted: 0, recoverySkippedNoTime: 0, singleflightJoined: 0, cacheErrors: 0 };
+  const counts = { managedComplete: 0, managedIncomplete: 0, managedConflict: 0, managedFailed: 0, recoveryAttempted: 0, recoverySkippedNoTime: 0, singleflightJoined: 0, cacheErrors: 0, localReads: 0 };
   const actions = { submit_reference: 0, ask_reference: 0, file_unsupported: 0, processing_unavailable: 0 };
   const t = { managed: timer(), fallback: timer(), total: timer() };
   const inflight = new Map(); // identical bytes processed concurrently share one managed request
@@ -182,6 +184,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
   /** Enough time left before this job's end for a local read worth starting. */
   const timeForLocal = (end) => end - now() >= LOCAL_MIN_MS;
   async function localRead(bytes, opts, end) {
+    counts.localReads++; // a real local reading (text layer or OCR); always 0 in the Mistral-led mode
     const t0 = now();
     const r = await local.read(bytes, { ...opts, deadline: end });
     t.fallback.add(now() - t0);
@@ -295,6 +298,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
     close: () => local.close(),
     /** Privacy-safe metrics (WO-007E-07): routes, outcome counts, failure categories, circuit, usage, cache, latency. */
     health: () => ({
+      extractionMode: mode,
       routes: { ...routes },
       outcomes: { ...counts },
       workerActions: { ...actions },
@@ -305,6 +309,14 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
     pid: () => local.pid?.() ?? null,
     usage: () => local.usage?.() ?? null,
   };
+}
+
+/**
+ * MC-LIVE-CORRECTIONS-021: the local engine of the Mistral-led mode. It never reads a document: called only for a file that is
+ * not sent to Mistral at all (unknown type or over the size limit), it returns the reason, exactly as the isolated reader would.
+ */
+export function noLocalEngine() {
+  return { read: async (bytes) => ({ ok: false, error: bytes.length > LIMITS.maxBytes ? 'too_large' : 'unsupported' }), close: async () => {}, pid: () => null, usage: () => null };
 }
 
 /** In-memory cache with the persistent cache's interface (tests, benchmark). */

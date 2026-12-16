@@ -4,25 +4,29 @@
 //
 //   node scripts/receipt-benchmark.mjs --dir <receipts> --init-truth           (writes a truth template)
 //   node scripts/receipt-benchmark.mjs --dir <receipts> --truth <manifest.json> \
-//        [--engines native,tesseract,paddle,hybrid,mistral,routed] [--local-engine tesseract] [--out <private dir>] \
+//        [--engines native,tesseract,paddle,hybrid,mistral,routed,mistral-led] [--local-engine tesseract] [--out <private dir>] \
 //        [--allow-paid --max-requests 30 --max-spend 0.50 --max-pages 3] [--estimate-only]
 //
 // Detailed results (field values) go to a private, git-ignored folder (default private-qa/benchmark-results/<time>);
 // summary.json / summary.md hold counts and rates only, with documents named D01, D02... (no file names, no values).
 // Paid engines (mistral, routed) run only with --allow-paid, MISTRAL_API_KEY in the environment, and an estimated
 // cost within --max-spend; the estimate is printed first. Application counters are not provider billing limits.
+// MC-LIVE-CORRECTIONS-021: `routed` = route-v6 (legacy contract, Mistral first then local recovery/fallback, row A); `mistral-led` = the
+// receipt-v2 contract on the Mistral-only route (row C). Each mistral-led request also yields row `mistral-raw` (row B: the annotation's
+// values before any check) at no extra cost.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createMistralOcr, MISTRAL } from '../services/receipt-processor/mistral.mjs';
+import { CONTRACTS, createMistralOcr, MISTRAL } from '../services/receipt-processor/mistral.mjs';
+import { annotationAsRead } from '../services/receipt-processor/contract.mjs';
 import { memoryBudget } from '../services/receipt-processor/state.mjs';
-import { createRoutedReader } from '../services/receipt-processor/routed.mjs';
+import { createRoutedReader, noLocalEngine } from '../services/receipt-processor/routed.mjs';
 import { sniff } from '../services/receipt-processor/sniff.mjs';
 
 const REPO = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const ENGINES = ['native', 'tesseract', 'paddle', 'hybrid', 'mistral', 'routed'];
-const PAID = new Set(['mistral', 'routed']);
+const ENGINES = ['native', 'tesseract', 'paddle', 'hybrid', 'mistral', 'routed', 'mistral-led'];
+const PAID = new Set(['mistral', 'routed', 'mistral-led']);
 const argv = process.argv.slice(2);
 const arg = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
 const flag = (n) => argv.includes(n);
@@ -221,6 +225,7 @@ async function main() {
   const budget = memoryBudget({ maxRequests, maxSpendUsd: maxSpend, pricePer1000Pages: price });
   const run = () => budget.snapshot().run;
   const mistral = paid.length ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, budget, log: (m) => console.log(`  ${m}`) }) : null;
+  const led = engines.includes('mistral-led') ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, budget, contract: CONTRACTS.mistral, log: (m) => console.log(`  ${m}`) }) : null;
   const { createReader } = await import('../services/receipt-processor/reader.mjs'); // after the paid checks: loading OCR takes a moment
   const local = {};
   const readerFor = async (engine) => (local[engine] ??= await createReader({ engine }));
@@ -242,6 +247,13 @@ async function main() {
         const routed = createRoutedReader({ local: lr, managed: mistral, cache: { get: () => undefined, set() {} } });
         r = await routed.read(d.bytes);
         route = r.diagnostics?.route;
+      } else if (engine === 'mistral-led') {
+        let last = null; // the one Mistral reply, kept for row B
+        const managed = { ...led, read: async (...a) => (last = await led.read(...a)) };
+        r = await createRoutedReader({ local: noLocalEngine(), managed, fallback: 'none', mode: 'mistral', cache: { get: () => undefined, set() {} } }).read(d.bytes);
+        route = r.diagnostics?.route;
+        r = { ...r, annotation: last?.annotation };
+        if (last?.annotation) rows.push({ id: d.id, file: d.file, transaction: d.transaction, kind: d.kind, engine: 'mistral-raw', ok: true, ms: Date.now() - started, fields: annotationAsRead(last.annotation), score: score(annotationAsRead(last.annotation), d.expected) });
       } else r = await (await readerFor(engine)).read(d.bytes);
       const ms = Date.now() - started;
       const ok = r.ok;

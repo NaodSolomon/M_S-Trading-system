@@ -13,7 +13,8 @@
 // Money: an application-side counter, NOT a provider billing limit (state.mjs). A timed-out request may have been
 // billed: it is never retried and stays counted.
 import { createHash } from 'node:crypto';
-import { annotationToFields, ANNOTATION_PROMPT, markdownText, RECEIPT_SCHEMA, SCHEMA_VERSION, validateAnnotation } from './extraction.mjs';
+import { annotationToFields, ANNOTATION_PROMPT, markdownText, RECEIPT_SCHEMA, SCHEMA_VERSION, validateAgainst } from './extraction.mjs';
+import { CONTRACT_PROMPT, CONTRACT_SCHEMA, CONTRACT_VERSION, contractFields } from './contract.mjs';
 import { memoryBudget, openState } from './state.mjs';
 
 export const MISTRAL = {
@@ -28,7 +29,17 @@ export const MISTRAL = {
 };
 /** Everything that changes what a cached extraction means (WO-007E-06): a change here never reuses an older result. */
 export const POLICY_VERSION = 'route-v6'; // 020B: telebirr transfer-success principal = total - fee; 020: an unlabelled headline is never the principal; older entries are never reused
-export const PROMPT_HASH = createHash('sha256').update(ANNOTATION_PROMPT).update(JSON.stringify(RECEIPT_SCHEMA)).digest('hex').slice(0, 12);
+const promptHash = (prompt, schema) => createHash('sha256').update(prompt).update(JSON.stringify(schema)).digest('hex').slice(0, 12);
+export const PROMPT_HASH = promptHash(ANNOTATION_PROMPT, RECEIPT_SCHEMA);
+/**
+ * What a reply means (schema + prompt + interpretation). MC-LIVE-CORRECTIONS-021 (D-126): `mistral` is the Mistral-led contract
+ * (contract.mjs, receipt-v2, policy mistral-led-v1); `legacy` is route-v6 (extraction.mjs), kept for rollback only. Each has its
+ * own cache tag, so a result of one is never reused by the other.
+ */
+export const CONTRACTS = {
+  legacy: { name: 'legacy', version: SCHEMA_VERSION, schema: RECEIPT_SCHEMA, prompt: ANNOTATION_PROMPT, policy: POLICY_VERSION, interpret: (a, text, opts) => annotationToFields(a, text, opts) },
+  mistral: { name: 'mistral', version: CONTRACT_VERSION, schema: CONTRACT_SCHEMA, prompt: CONTRACT_PROMPT, policy: 'mistral-led-v1', interpret: (a, text) => contractFields(a, text) },
+};
 /** Upper bound of the configured attempts (timeouts x attempts + waits). Each job is further clamped to its own deadline. */
 export const MANAGED_MAX_MS = 47_000;
 /** MC-FINAL-RELEASE-012 (WO-06): no request (first or retry) is started with less time than this before the job's deadline. */
@@ -112,6 +123,7 @@ export function createMistralOcr({
   sleep = sleepFor,
   log = () => {},
   now = Date.now,
+  contract = CONTRACTS.legacy,
 } = {}) {
   if (!PINNED_MODEL.test(model)) throw new Error('MISTRAL_OCR_MODEL must be a pinned OCR model id (for example mistral-ocr-4-1), not an alias');
   const url = new URL(endpoint);
@@ -186,8 +198,8 @@ export function createMistralOcr({
         document,
         ...(type === 'pdf' ? { pages: Array.from({ length: maxPages }, (_, i) => i) } : {}),
         include_image_base64: false,
-        document_annotation_format: { type: 'json_schema', json_schema: { name: SCHEMA_VERSION.replace(/-/g, '_'), schema: RECEIPT_SCHEMA, strict: true } },
-        document_annotation_prompt: ANNOTATION_PROMPT,
+        document_annotation_format: { type: 'json_schema', json_schema: { name: contract.version.replace(/-/g, '_'), schema: contract.schema, strict: true } },
+        document_annotation_prompt: contract.prompt,
       });
       let r;
       let attempts = 0;
@@ -221,13 +233,13 @@ export function createMistralOcr({
       }
       breaker.success(); // the provider answered: it is available, whatever the content
       const ocrPages = Array.isArray(r.json.pages) ? r.json.pages.filter((p) => p && typeof p.markdown === 'string') : [];
-      const v = r.json.document_annotation == null ? { ok: false, errors: ['annotation missing'] } : validateAnnotation(r.json.document_annotation);
+      const v = r.json.document_annotation == null ? { ok: false, errors: ['annotation missing'] } : validateAgainst(contract.schema, r.json.document_annotation);
       if (!ocrPages.length || !v.ok) {
         fail('invalid_response');
         log(`managed OCR reply rejected: ${ocrPages.length ? v.errors.join('; ') : 'no page text'}`);
         return { ok: false, error: 'invalid_response', attempts, responded: true };
       }
-      const { fields, notes } = annotationToFields(v.value, markdownText(ocrPages), { profile: opts.profile });
+      const { fields, notes } = contract.interpret(v.value, markdownText(ocrPages), { profile: opts.profile });
       state.validated++;
       // `annotation` (validated, may hold names) is for the private benchmark only; the router forwards `fields` alone.
       return { ok: true, fields, notes, annotation: v.value, pages: r.json.usage_info?.pages_processed ?? null, attempts, ms: now() - started };
@@ -239,11 +251,12 @@ export function createMistralOcr({
   return {
     read,
     /** Cache keys include everything that changes a result's meaning (WO-007E-06). */
-    cacheTag: `${model}|${SCHEMA_VERSION}|${PROMPT_HASH}|${POLICY_VERSION}|p${maxPages}`,
+    cacheTag: `${model}|${contract.version}|${promptHash(contract.prompt, contract.schema)}|${contract.policy}|p${maxPages}`,
     /** Field-free status for /health and the benchmark. */
     health: () => ({
       provider: 'mistral',
       model,
+      contract: `${contract.version}/${contract.policy}`,
       adminDisabled: (() => {
         try {
           return adminDisabled();
@@ -289,6 +302,17 @@ export function budgetSettings(env) {
 }
 
 /**
+ * MC-LIVE-CORRECTIONS-021: RECEIPT_EXTRACTION_MODE. 'mistral' (the default whenever MANAGED_OCR=mistral): Mistral is the only engine
+ * that reads a customer receipt; no local OCR, no native-PDF reading, no recovery, no reconciliation (a failure asks the customer for
+ * the reference). 'legacy': the route-v6 layered reading, for rollback only. Null when it is not set and managed OCR is off.
+ */
+export function extractionModeFromEnv(env) {
+  const raw = (env.RECEIPT_EXTRACTION_MODE ?? '').trim().toLowerCase();
+  if (raw && !['mistral', 'legacy'].includes(raw)) throw new Error('RECEIPT_EXTRACTION_MODE must be mistral or legacy');
+  return raw || null;
+}
+
+/**
  * Processor configuration from the environment. Null (managed OCR off) unless MANAGED_OCR=mistral. Throws on an
  * unsafe or malformed setting so the processor refuses to start rather than run with a silent surprise.
  */
@@ -298,8 +322,12 @@ export function managedFromEnv(env, { log, fetchImpl, now } = {}) {
   if (mode !== 'mistral') throw new Error('MANAGED_OCR must be off or mistral');
   if (!env.MISTRAL_API_KEY) throw new Error('MANAGED_OCR=mistral needs MISTRAL_API_KEY in the processor environment');
   const num = numberFrom(env);
-  const fallback = (env.MANAGED_OCR_FALLBACK ?? 'local').trim().toLowerCase();
-  if (!['local', 'none'].includes(fallback)) throw new Error('MANAGED_OCR_FALLBACK must be local or none');
+  const configured = (env.MANAGED_OCR_FALLBACK ?? 'local').trim().toLowerCase();
+  if (!['local', 'none'].includes(configured)) throw new Error('MANAGED_OCR_FALLBACK must be local or none');
+  const extraction = extractionModeFromEnv(env) ?? 'mistral';
+  // The Mistral-led mode has no second engine, whatever MANAGED_OCR_FALLBACK says (reported, never silently honoured).
+  const fallback = extraction === 'mistral' ? 'none' : configured;
+  if (extraction === 'mistral' && configured === 'local' && env.MANAGED_OCR_FALLBACK) log?.('MANAGED_OCR_FALLBACK=local is ignored in RECEIPT_EXTRACTION_MODE=mistral (no local engine runs)');
   const settings = budgetSettings(env);
   let ledger; // opened after every setting is validated: a bad setting stops the processor, a bad ledger only managed OCR
   const client = createMistralOcr({
@@ -314,6 +342,7 @@ export function managedFromEnv(env, { log, fetchImpl, now } = {}) {
     adminDisabled: () => store.flag(ADMIN_FLAG) === '1',
     budget: { reserve: (p) => ledger.reserve(p), settle: (id, n) => ledger.settle(id, n), release: (id) => ledger.release(id), snapshot: () => ledger.snapshot() },
     log,
+    contract: CONTRACTS[extraction],
     ...(fetchImpl ? { fetchImpl } : {}),
   });
   const cacheHours = num('MANAGED_OCR_CACHE_HOURS', 24);
@@ -321,5 +350,5 @@ export function managedFromEnv(env, { log, fetchImpl, now } = {}) {
   const store = openState({ dir: env.MANAGED_OCR_STATE_DIR, environment: (env.MANAGED_OCR_ENVIRONMENT ?? '').trim(), ...(now ? { now } : {}) });
   ledger = store.budget(settings);
   const cache = store.cache({ ttlMs: cacheHours * 3_600_000 });
-  return { client, fallback, cache, store };
+  return { client, fallback, cache, store, mode: extraction };
 }

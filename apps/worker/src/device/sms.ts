@@ -5,9 +5,9 @@ import { extractReceipt, isUnresolvedReference, normalizeReference, parseMerchan
 
 /** Never captured, never stored: one-time codes and account-security messages. Mirrors the phone-side screen. */
 export const NEVER_CAPTURE = /\b(otp|one[- ]?time|verification|verify|passcode|password|pin|code is|login|log[- ]in|sign[- ]in|reset|authenticat\w*|security code)\b/i;
-const INCOMING = /\b(?:received|credited|deposited)\b/i;
-const OUTGOING = /\b(?:debited|sent|paid|transferred|withdrawn|withdrawal|purchase|airtime)\b/i;
-const OK_STATUS = /^(complete|completed|success|successful)$/;
+export const INCOMING = /\b(?:received|credited|deposited)\b/i;
+export const OUTGOING = /\b(?:debited|sent|paid|transferred|withdrawn|withdrawal|purchase|airtime)\b/i;
+export const OK_STATUS = /^(complete|completed|success|successful)$/;
 
 export interface SmsExtraction {
   parseStatus: 'extracted' | 'review';

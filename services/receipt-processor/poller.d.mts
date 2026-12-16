@@ -27,4 +27,5 @@ export function createPoller(o: {
   log?: (msg: string) => void;
   once?: boolean;
   onEnrichmentDue?: () => void;
+  onSmsDue?: () => void;
 }): { run(): Promise<number>; stop(): void; health(): ProcessorHealth; state: Omit<ProcessorHealth, 'ok' | 'alive' | 'ready'> };

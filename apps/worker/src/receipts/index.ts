@@ -11,6 +11,7 @@ import { downloadFile, FileTooLargeError } from '../telegram/client.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { onReceiptFinished } from '../telegram/customer.ts'; // cycle is fine: used only inside functions
 import { expireClaimAttempts } from '../payments/index.ts';
+import { smsExtractionDue } from '../merchant/sms-extraction.ts';
 
 const MB = 1024 * 1024;
 export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000 } as const;
@@ -200,6 +201,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     // MC-CRITICAL-PAYMENT-AUDIT-013: an official CBE receipt waiting to be read is announced on this 2-second poll, so the
     // processor reads it at once instead of on its own 30-second timer (too slow inside a customer's verification deadline).
     if (await db.prepare(`SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'pending' AND next_attempt_at <= ? LIMIT 1`).bind(now).first()) c.header('x-enrichment-due', '1');
+    if (await smsExtractionDue(c.env)) c.header('x-sms-extraction-due', '1'); // MC-LIVE-CORRECTIONS-021: same for a merchant SMS awaiting Mistral
     const job = await db
       .prepare(`SELECT id, kind, provider, created_at FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
       .bind(now, MAX_ATTEMPTS, new Date(clock.now() - ATTEMPT_DEADLINE_MS + MIN_LEASE_MS).toISOString())

@@ -362,7 +362,10 @@ const routeOf = (r, fallback) => (typeof r?.diagnostics?.route === 'string' && /
  * contradiction there is never "repaired" by reading the page), and neither is a refusal (401/403). Only when the JSON cannot
  * be had for another reason (timeout, unavailable, not JSON) does the page path run.
  */
-export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null, trace = null } = {}) {
+export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, detail = null, trace = null, pageFallback = true } = {}) {
+  // MC-LIVE-CORRECTIONS-021 (D-126): in the Mistral-led mode the transaction-detail JSON is the ONLY automatic retrieval. No page, PDF or
+  // image is fetched or read; a JSON failure is reported as it is (timeout/unavailable/network retried by the Worker, the rest final).
+  if (!pageFallback && !detail) return { ok: false, error: 'unavailable' }; // JSON switched off: nothing is retrieved, the evidence waits
   let jsonError = null;
   if (detail) {
     const t0 = Date.now();
@@ -371,6 +374,7 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
     if (j.status === 401 || j.status === 403) return { ok: false, error: jsonError }; // CBE refused: final, no other route tried (017)
+    if (!pageFallback) return { ok: false, error: jsonError };
   }
   const res = await readPage(url, { reader, retrieve, trace });
   // The page could not be read either: the JSON's reason is the more useful one (and a transient one is retried by the Worker).
@@ -432,7 +436,7 @@ export function serialReader(reader) {
  * Lease -> retrieve/read -> post, one receipt per call. Returns 'idle' (nothing due), 'done' or 'error'. Transient
  * failures are the Worker's to retry (bounded attempts with backoff); this never loops on a receipt itself.
  */
-export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, detail = null, log = () => {} }) {
+export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, detail = null, log = () => {}, pageFallback = true }) {
   async function runOnce() {
     let job;
     try {
@@ -444,7 +448,7 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
       return log(`enrichment lease failed (${e?.name ?? 'error'})`), 'error';
     }
     const trace = [];
-    const result = await enrichReceipt(job.url, { reader, retrieve, detail, trace });
+    const result = await enrichReceipt(job.url, { reader, retrieve, detail, trace, pageFallback });
     job.url = null;
     try {
       const res = await api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(result) });

@@ -12,7 +12,8 @@ describe('0012 and 0013 on an existing database', () => {
     const d = createD1();
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const at = files.findIndex((f) => f.startsWith('0012_'));
-    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014']); // 0014 (MC-LIVE-TESTING-018B, triggers only) is the only later migration; no duplicate number
+    // 0014 (MC-LIVE-TESTING-018B, triggers only) and 0015 (MC-LIVE-CORRECTIONS-021, added sms_candidates columns) are the later ones; no duplicate number
+    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014', '0015']);
     expect(new Set(files.map((f) => f.slice(0, 4))).size).toBe(files.length);
     for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     seed(d);
@@ -32,7 +33,13 @@ describe('0012 and 0013 on an existing database', () => {
     const snapshot = () => Object.fromEntries(TABLES.map((t) => [t, d.raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]));
     const before = snapshot();
     for (const f of files.slice(at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
-    expect(snapshot()).toEqual(before);
+    const after = snapshot();
+    // 0015 only ADDS columns to sms_candidates: every existing value is unchanged and the new columns are empty (NULL, attempts 0).
+    const added = ['extraction_status', 'extraction_attempts', 'extraction_next_at', 'extraction_lease', 'extraction_lease_expires_at', 'extraction_error'];
+    const sc = after.sms_candidates as Record<string, unknown>[];
+    expect(sc.map((r) => added.map((k) => r[k]))).toEqual([[null, 0, null, null, null, null]]);
+    for (const r of sc) for (const k of added) delete r[k];
+    expect(after).toEqual(before);
     // 0014 replaced two triggers only: the paid enrollment above is still immutable, with or without any authorization row.
     expect(() => x(`UPDATE enrollments SET price_minor = 1 WHERE id = 'e_mig1'`)).toThrow(/immutable/);
     x(`INSERT INTO settings (key, value) VALUES ('enrollment_reselect:e_mig1', '1')`);

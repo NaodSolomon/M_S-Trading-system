@@ -59,7 +59,7 @@ const short = (id) => String(id).slice(0, 6) + '...';
  * @param {(msg: string) => void} [o.log]
  * @param {boolean} [o.once]  exit when the queue is empty (or on a configuration error)
  */
-export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false, onEnrichmentDue = () => {} }) {
+export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false, onEnrichmentDue = () => {}, onSmsDue = () => {} }) {
   const ac = new AbortController();
   const iso = () => new Date(now()).toISOString();
   const s = {
@@ -206,6 +206,8 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
       const { res, err } = await request('/receipts/jobs/lease', { method: 'POST' });
       // The Worker says an official CBE receipt is waiting: wake the enrichment loop now (server.mjs), not on its timer.
       if (!err && res.headers?.get?.('x-enrichment-due') === '1') onEnrichmentDue();
+      // MC-LIVE-CORRECTIONS-021: a merchant SMS waits for Mistral text extraction (MERCHANT_SMS_EXTRACTION=mistral): wake that loop now.
+      if (!err && res.headers?.get?.('x-sms-extraction-due') === '1') onSmsDue();
       if (!err && res.status === 200) {
         pollOk();
         let job;

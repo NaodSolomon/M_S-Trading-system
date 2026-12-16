@@ -356,8 +356,15 @@ describe('configuration (processor environment)', () => {
     } catch (e) {
       expect(String((e as Error).message)).not.toContain(KEY);
     }
-    const m = managedFromEnv(base());
-    expect(m.fallback).toBe('local');
+    // MC-LIVE-CORRECTIONS-021 (D-126): the Mistral-led contract and no second engine by default, whatever MANAGED_OCR_FALLBACK says.
+    expect(() => managedFromEnv({ ...base(), RECEIPT_EXTRACTION_MODE: 'tesseract' })).toThrow(/mistral or legacy/);
+    const led = managedFromEnv({ ...base(), MANAGED_OCR_FALLBACK: 'local' });
+    expect([led.mode, led.fallback, led.client.health().contract]).toEqual(['mistral', 'none', 'receipt-v2/mistral-led-v1']);
+    expect(led.client.cacheTag).toContain('mistral-led-v1');
+    led.store.close();
+    const m = managedFromEnv({ ...base(), RECEIPT_EXTRACTION_MODE: 'legacy' }); // rollback: route-v6, local fallback as before
+    expect([m.mode, m.fallback, m.client.health().contract]).toEqual(['legacy', 'local', 'receipt-v1/route-v6']);
+    expect(m.client.cacheTag).toContain('route-v6');
     expect(m.client.health()).toMatchObject({ model: 'mistral-ocr-4-1', disabled: null, circuit: { state: 'closed' }, budget: { day: { limits: { requests: 400, pages: 400, usd: 2 } }, month: { limits: { requests: 2000, pages: 2000, usd: 10 } } } });
     expect(JSON.stringify(m.client.health())).not.toContain(KEY);
     m.store.close();

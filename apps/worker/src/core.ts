@@ -18,6 +18,10 @@ export interface Env {
   ALLOWED_TEMPLATES?: string;
   MERCHANT_SMS_SENDERS?: string; // verified CBE/telebirr sender ids the receiver may capture from (empty = capture off)
   SMS_CANDIDATE_RETENTION_DAYS?: string; // unverified SMS candidates are deleted after this many days (default 7)
+  // MC-LIVE-CORRECTIONS-021 (D-126): 'mistral' = merchant SMS fields come from Mistral text extraction in the receipt processor (needs
+  // migration 0015 and MANAGED_SMS=mistral there), every value checked against the original SMS here. Anything else (default):
+  // the deterministic extraction at capture. Off until the founder confirms merchant authorization and privacy approval.
+  MERCHANT_SMS_EXTRACTION?: string;
   ALLOW_SYNTHETIC_EVENTS?: string;
   PAYMENT_FLOW_ENABLED?: string;
   AUTO_MATCH_CBE_ENABLED?: string;
@@ -85,6 +89,7 @@ export function config(env: Env) {
     allowedTemplates: list(env.ALLOWED_TEMPLATES).filter((t) => devLike || !t.startsWith('synthetic-')),
     // "ID" or "ID:cbe" / "ID:telebirr" (the provider the owner verified for that sender). Empty by default: capture off.
     merchantSenders: Object.fromEntries(list(env.MERCHANT_SMS_SENDERS).map((e) => e.split(':').map((x) => x.trim())).filter(([id]) => /^[A-Za-z0-9+._ -]{2,20}$/.test(id ?? '')).map(([id, pv]) => [id!.toUpperCase(), pv === 'cbe' || pv === 'telebirr' ? pv : null])) as Record<string, 'cbe' | 'telebirr' | null>,
+    smsExtraction: env.MERCHANT_SMS_EXTRACTION === 'mistral' ? ('mistral' as const) : ('deterministic' as const),
     smsRetentionDays: Math.min(Math.max(Number(env.SMS_CANDIDATE_RETENTION_DAYS) || 7, 1), 30),
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',

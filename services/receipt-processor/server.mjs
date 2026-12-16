@@ -19,9 +19,10 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createIsolatedReader } from './isolated.mjs';
 import { createPoller } from './poller.mjs';
-import { managedFromEnv } from './mistral.mjs';
+import { extractionModeFromEnv, managedFromEnv } from './mistral.mjs';
 import { ManagedStateError } from './state.mjs';
-import { createRoutedReader } from './routed.mjs';
+import { createRoutedReader, noLocalEngine } from './routed.mjs';
+import { createSmsWorker, smsFromEnv } from './sms-extraction.mjs';
 import { createEnrichmentWorker, retrieveTransactionDetail, serialReader } from './cbe-receipt.mjs';
 
 const arg = (name, dflt) => {
@@ -43,6 +44,21 @@ if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
 }
 process.env.OCR_ENGINE = OCR_ENGINE; // inherited by the reader child (isolated.mjs strips only secrets)
 const log = (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
+// MC-LIVE-CORRECTIONS-021 (D-126): RECEIPT_EXTRACTION_MODE=mistral (default with MANAGED_OCR=mistral): Mistral alone reads customer
+// receipts and CBE receipts come only from the transaction-detail JSON. legacy: the route-v6 layered reading (rollback). Without
+// managed OCR (local development) the local reader runs as before; asking for mistral without it is a configuration error.
+const wantsManaged = (process.env.MANAGED_OCR ?? 'off').trim().toLowerCase() === 'mistral';
+let MODE;
+try {
+  MODE = extractionModeFromEnv(process.env) ?? (wantsManaged ? 'mistral' : 'local');
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+if (MODE === 'mistral' && !wantsManaged) {
+  console.error('RECEIPT_EXTRACTION_MODE=mistral needs MANAGED_OCR=mistral and MISTRAL_API_KEY');
+  process.exit(2);
+}
 let managed = null;
 let managedOff = { enabled: false };
 try {
@@ -59,6 +75,16 @@ try {
   }
 }
 const REQUEST_MS = 30_000;
+let sms = null;
+try {
+  sms = smsFromEnv(process.env, { store: managed?.store });
+} catch (e) {
+  if (!managedOff.reason) {
+    console.error(`Merchant SMS extraction configuration: ${e.message}`);
+    process.exit(2);
+  }
+  log(`MERCHANT SMS EXTRACTION OFF: the usage ledger is unavailable (${managedOff.reason})`);
+}
 
 
 function readToken() {
@@ -92,7 +118,7 @@ let poller; // set below; the health port is bound first because it is the singl
 const health = createServer((req, res) => {
   // /health: liveness (always 200 while the process runs; the container health check uses it).
   // /ready: 200 only when polling the Worker works, 503 while reconnecting, disconnected or misconfigured.
-  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), ocrEngine: OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff };
+  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), extractionMode: MODE, ocrEngine: MODE === 'mistral' ? 'none' : OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff, merchantSms: sms?.health() ?? { enabled: false } };
   if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   if (req.url === '/ready') return void res.writeHead(h.ready ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   res.writeHead(404).end();
@@ -105,21 +131,36 @@ await new Promise((resolve) => {
   health.listen(HEALTH_PORT, '127.0.0.1', resolve);
 });
 
-const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
-reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log }) : isolated;
-if (ENRICH) reader = serialReader(reader); // customer receipts and CBE receipts share one reader, one document at a time
+if (MODE === 'mistral') {
+  // No local engine is created at all. A lost or corrupt ledger means no reading: every customer is asked for the reference.
+  reader = managed
+    ? createRoutedReader({ local: noLocalEngine(), managed: managed.client, fallback: 'none', cache: managed.cache, log, mode: 'mistral' })
+    : { read: async () => ({ ok: false, error: 'unreadable' }), close: async () => {}, health: () => ({ extractionMode: 'mistral', ...managedOff }) };
+} else {
+  const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
+  reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log, mode: 'legacy' }) : isolated;
+  if (ENRICH) reader = serialReader(reader); // customer receipts and CBE receipts share one reader, one document at a time
+}
 let wake = () => {};
-poller = createPoller({ api, reader, log, once: ONCE, onEnrichmentDue: () => wake() });
-let enriching = ENRICH && !ONCE;
+let wakeSms = () => {};
+poller = createPoller({ api, reader, log, once: ONCE, onEnrichmentDue: () => wake(), onSmsDue: () => wakeSms() });
+// In the Mistral-led mode the official CBE receipt is the transaction-detail JSON or nothing: without CBE_RECEIPT_JSON=on no
+// retrieval runs and the queued receipts wait (no page, PDF or image is fetched).
+const jsonOnly = MODE === 'mistral';
+if (ENRICH && jsonOnly && !ENRICH_JSON) log('CBE receipt enrichment needs CBE_RECEIPT_JSON=on in RECEIPT_EXTRACTION_MODE=mistral: not started, queued receipts wait');
+let enriching = ENRICH && !ONCE && (!jsonOnly || ENRICH_JSON);
+let smsRunning = !!sms && !ONCE;
 const stop = () => {
   enriching = false;
+  smsRunning = false;
   wake();
+  wakeSms();
   poller.stop();
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 async function enrichLoop() {
-  const worker = createEnrichmentWorker({ api, reader, detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null, log });
+  const worker = createEnrichmentWorker({ api, reader, detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null, log, pageFallback: !jsonOnly });
   while (enriching) {
     const r = await worker.runOnce();
     // Idle or failed: wait (a stop wakes it). Retries of a receipt are paced by the Worker, not here.
@@ -127,13 +168,27 @@ async function enrichLoop() {
   }
 }
 
-log(`receipt processor polling ${WORKER.origin} with OCR engine ${OCR_ENGINE}${managed ? `, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback}, environment ${managed.store.environment})` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
-if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ON (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? 'ON' : 'off'})`);
+async function smsLoop() {
+  const worker = createSmsWorker({ api, extractor: sms, log });
+  while (smsRunning) {
+    const r = await worker.runOnce();
+    if (r !== 'done' && smsRunning) await new Promise((res) => ((wakeSms = res), setTimeout(res, ENRICH_IDLE_MS).unref()));
+  }
+}
+
+const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, no local engine` : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
+log(`receipt processor polling ${WORKER.origin} with ${engine}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
+if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? 'ON' : 'off'}; page fallback ${jsonOnly ? 'off' : 'on'})`);
+if (sms) log(ONCE ? 'merchant SMS extraction: not run with --once' : `merchant SMS extraction ON (${sms.health().model})`);
 const enrichment = enriching ? enrichLoop() : null;
+const smsWork = smsRunning ? smsLoop() : null;
 process.exitCode = await poller.run();
 enriching = false;
+smsRunning = false;
 wake();
+wakeSms();
 await enrichment;
+await smsWork;
 await reader.close();
 managed?.store.close();
 await new Promise((r) => health.close(r));

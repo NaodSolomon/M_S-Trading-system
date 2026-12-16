@@ -95,6 +95,8 @@ export async function diagnose(env: Env): Promise<string> {
     `2 Merchant phones:${deviceLines.length ? '' : ' none paired (/paircode)'}`,
     ...deviceLines,
     `3 Merchant SMS received by the server: ${await groups(`SELECT coalesce(provider, 'unknown') || ' ' || parse_status || ' ' || verification_status k, count(*) n FROM sms_candidates WHERE received_at >= ? GROUP BY k`, since)}`,
+    // MC-LIVE-CORRECTIONS-021: where the SMS fields came from (deterministic at capture, or Mistral text extraction and its state).
+    `3b Merchant SMS extraction: ${config(env).smsExtraction === 'mistral' ? `mistral, ${await groups(`SELECT coalesce(extraction_status, 'at_capture') || coalesce(' ' || extraction_error, '') k, count(*) n FROM sms_candidates WHERE received_at >= ? GROUP BY k`, since)}` : 'deterministic at capture'}`,
     `4 CBE official receipts: ${await groups(`SELECT enrichment_status || '/' || verification_status || coalesce(' ' || last_error, '') || coalesce(' ' || review_reason, '') k, count(*) n FROM merchant_transactions WHERE created_at >= ? GROUP BY k`, since)}`,
     `5 Merchant credits: ${await groups(`SELECT provider || ' ' || status || ' ' || coalesce(template_id, '?') k, count(*) n FROM incoming_credits WHERE received_at >= ? GROUP BY k`, since)}`,
     `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(`SELECT status || coalesce(' ' || error, '') k, count(*) n FROM receipt_jobs WHERE created_at >= ? GROUP BY k`, since)}`,

@@ -93,8 +93,8 @@ export function openState({ dir, environment, now = Date.now }) {
       throw e;
     }
   };
-  const totals = (col, key) =>
-    db.prepare(`SELECT count(*) AS requests, coalesce(sum(CASE WHEN status != 'unbilled' THEN coalesce(actual_pages, reserved_pages) ELSE 0 END), 0) AS pages, coalesce(sum(micro_usd), 0) AS micro FROM usage WHERE env = ? AND ${col} = ?`).get(environment, key);
+  const totals = (col, key, ledger = environment) =>
+    db.prepare(`SELECT count(*) AS requests, coalesce(sum(CASE WHEN status != 'unbilled' THEN coalesce(actual_pages, reserved_pages) ELSE 0 END), 0) AS pages, coalesce(sum(micro_usd), 0) AS micro FROM usage WHERE env = ? AND ${col} = ?`).get(ledger, key);
 
   if (!existsSync(marker)) writeFileSync(marker, JSON.stringify({ environment, created: new Date(now()).toISOString() }) + '\n', { mode: 0o600 });
 
@@ -106,8 +106,11 @@ export function openState({ dir, environment, now = Date.now }) {
     /**
      * @param limits {{ day: {requests, pages, usd}, month: {requests, pages, usd} }}
      * reserve(pages) -> { id } | { refused: 'daily_requests' | 'daily_pages' | ... }
+     * scope (MC-LIVE-CORRECTIONS-021): a separately counted ledger in the same file, e.g. 'sms' for merchant SMS text extraction
+     * (one unit per request); document OCR keeps the unscoped ledger and its pages.
      */
-    budget({ limits, pricePer1000Pages }) {
+    budget({ limits, pricePer1000Pages, scope = null }) {
+      const ledger = scope ? `${environment}:${scope}` : environment;
       const microPerPage = Math.round((pricePer1000Pages / 1000) * MICRO);
       const check = (t, lim, scope, pages) =>
         t.requests + 1 > lim.requests ? `${scope}_requests` : t.pages + pages > lim.pages ? `${scope}_pages` : t.micro + pages * microPerPage > Math.round(lim.usd * MICRO) ? `${scope}_spend` : null;
@@ -115,9 +118,9 @@ export function openState({ dir, environment, now = Date.now }) {
         reserve(pages) {
           const p = periodOf(now());
           return tx(() => {
-            const refused = check(totals('day', p.day), limits.day, 'daily', pages) ?? check(totals('month', p.month), limits.month, 'monthly', pages);
+            const refused = check(totals('day', p.day, ledger), limits.day, 'daily', pages) ?? check(totals('month', p.month, ledger), limits.month, 'monthly', pages);
             if (refused) return { refused };
-            const r = db.prepare('INSERT INTO usage (env, at, day, month, reserved_pages, micro_usd, status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(environment, now(), p.day, p.month, pages, pages * microPerPage, 'reserved');
+            const r = db.prepare('INSERT INTO usage (env, at, day, month, reserved_pages, micro_usd, status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(ledger, now(), p.day, p.month, pages, pages * microPerPage, 'reserved');
             return { id: Number(r.lastInsertRowid) };
           });
         },
@@ -133,8 +136,8 @@ export function openState({ dir, environment, now = Date.now }) {
         snapshot() {
           const p = periodOf(now());
           const fmt = (t, lim) => ({ requests: t.requests, pages: t.pages, estimatedUsd: t.micro / MICRO, limits: lim });
-          const open = db.prepare(`SELECT count(*) AS n FROM usage WHERE env = ? AND status = 'reserved' AND at < ?`).get(environment, now() - 10 * 60_000).n;
-          return { day: { period: p.day, ...fmt(totals('day', p.day), limits.day) }, month: { period: p.month, ...fmt(totals('month', p.month), limits.month) }, staleReservations: open, pricePer1000Pages };
+          const open = db.prepare(`SELECT count(*) AS n FROM usage WHERE env = ? AND status = 'reserved' AND at < ?`).get(ledger, now() - 10 * 60_000).n;
+          return { ...(scope ? { scope } : {}), day: { period: p.day, ...fmt(totals('day', p.day, ledger), limits.day) }, month: { period: p.month, ...fmt(totals('month', p.month, ledger), limits.month) }, staleReservations: open, pricePer1000Pages };
         },
       };
     },
@@ -168,7 +171,7 @@ export function openState({ dir, environment, now = Date.now }) {
       else db.prepare('INSERT INTO flags (name, value, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value, at = excluded.at').run(name, String(value), now());
     },
     /** Usage rows older than `days` (kept 400 days by default: a year of monthly reconciliation plus a margin). */
-    pruneUsage: (days = 400) => Number(db.prepare('DELETE FROM usage WHERE env = ? AND at < ?').run(environment, now() - days * 86_400_000).changes),
+    pruneUsage: (days = 400) => Number(db.prepare('DELETE FROM usage WHERE (env = ? OR env LIKE ?) AND at < ?').run(environment, `${environment}:%`, now() - days * 86_400_000).changes),
     close: () => db.close(),
   };
 }

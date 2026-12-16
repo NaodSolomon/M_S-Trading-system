@@ -11,6 +11,7 @@ import { recognizeCandidates } from '../merchant/candidates.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { NEVER_CAPTURE, extractSms } from './sms.ts';
 import { enrichmentStmt } from '../merchant/index.ts';
+import { pendingCandidateStmt } from '../merchant/sms-extraction.ts';
 
 const MAX_BODY = 64 * 1024;
 const FRESHNESS_MS = 5 * 60_000;
@@ -172,6 +173,21 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
   if (!Object.hasOwn(cfg.merchantSenders, senderKey)) return { eventId: ev.eventId, status: 'rejected', reason: 'sender_not_authorized' };
   if (NEVER_CAPTURE.test(ev.body)) return { eventId: ev.eventId, status: 'rejected', reason: 'not_payment_message' };
   if (await db.prepare('SELECT 1 FROM sms_candidates WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) return { eventId: ev.eventId, status: 'duplicate' };
+  if (cfg.smsExtraction === 'mistral') {
+    // MC-LIVE-CORRECTIONS-021 (D-126): no field is read here. The candidate waits for Mistral text extraction in the receipt processor;
+    // its answer is checked against this original SMS (merchant/sms-extraction.ts) before anything continues. A sender whose provider
+    // the owner has not verified is kept for review only: nothing is extracted from it.
+    const provider = cfg.merchantSenders[senderKey] ?? null;
+    const id = randomId('sc_');
+    const purgeAfter = new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString();
+    const insert = provider
+      ? pendingCandidateStmt(db, { id, deviceId, eventId: ev.eventId, sender: ev.sender.trim(), body: ev.body, occurredAt: ev.occurredAt, provider, purgeAfter })
+      : db
+          .prepare(`INSERT OR IGNORE INTO sms_candidates (id, device_id, event_id, sender, body, occurred_at, received_at, parse_status, review_reason, purge_after) VALUES (?, ?, ?, ?, ?, ?, ?, 'review', 'sender_provider_not_configured', ?)`)
+          .bind(id, deviceId, ev.eventId, ev.sender.trim(), ev.body, ev.occurredAt, nowIso(), purgeAfter);
+    await db.batch([insert, auditStmt(db, `device:${deviceId}`, 'sms_candidate_captured', id, { parse_status: provider ? 'extraction_pending' : 'review', provider })]);
+    return { eventId: ev.eventId, status: 'accepted' };
+  }
   const x = extractSms(ev.body, cfg.merchantSenders[senderKey] ?? null);
   const id = randomId('sc_');
   const now = nowIso();

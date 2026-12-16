@@ -29,7 +29,7 @@ COPY --from=deps /app/node_modules /app/node_modules
 COPY packages/domain/package.json /app/packages/domain/
 COPY packages/domain/src /app/packages/domain/src
 COPY services/receipt-processor/package.json /app/services/receipt-processor/
-COPY services/receipt-processor/server.mjs services/receipt-processor/poller.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/paddle.mjs services/receipt-processor/fields.mjs services/receipt-processor/extraction.mjs services/receipt-processor/mistral.mjs services/receipt-processor/routed.mjs services/receipt-processor/state.mjs services/receipt-processor/managed-admin.mjs services/receipt-processor/cbe-receipt.mjs /app/services/receipt-processor/
+COPY services/receipt-processor/server.mjs services/receipt-processor/poller.mjs services/receipt-processor/isolated.mjs services/receipt-processor/reader-child.mjs services/receipt-processor/reader.mjs services/receipt-processor/limits.mjs services/receipt-processor/sniff.mjs services/receipt-processor/paddle.mjs services/receipt-processor/fields.mjs services/receipt-processor/extraction.mjs services/receipt-processor/mistral.mjs services/receipt-processor/routed.mjs services/receipt-processor/state.mjs services/receipt-processor/managed-admin.mjs services/receipt-processor/cbe-receipt.mjs services/receipt-processor/contract.mjs services/receipt-processor/sms-extraction.mjs /app/services/receipt-processor/
 
 # ---- PaddleOCR image (--target paddle) ----
 FROM python:3.13.7-slim-bookworm AS pybase

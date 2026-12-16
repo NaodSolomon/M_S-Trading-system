@@ -36,7 +36,7 @@ export function retrieveReceipt(url: string, o?: { get?: Getter; now?: () => num
 export function htmlToText(html: string): string;
 export function enrichmentFields(f: Record<string, unknown>): CbeReceiptFacts;
 export function fromReaderResult(r: { fields?: Record<string, unknown> }): CbeReceiptFacts;
-export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved>; detail?: ((url: string) => Promise<Detail>) | null; trace?: EnrichmentStep[] | null }): Promise<EnrichmentResult>;
+export function enrichReceipt(url: string, o: { reader: Reader; retrieve?: (url: string) => Promise<Retrieved>; detail?: ((url: string) => Promise<Detail>) | null; trace?: EnrichmentStep[] | null; pageFallback?: boolean }): Promise<EnrichmentResult>;
 export function describeEnrichment(jobId: string, trace: EnrichmentStep[], result: EnrichmentResult, workerStatus: number): string;
 export function serialReader<R extends Reader>(reader: R): R;
 export function createEnrichmentWorker(o: {
@@ -45,4 +45,5 @@ export function createEnrichmentWorker(o: {
   retrieve?: (url: string) => Promise<Retrieved>;
   detail?: ((url: string) => Promise<Detail>) | null;
   log?: (msg: string) => void;
+  pageFallback?: boolean;
 }): { runOnce(): Promise<'idle' | 'done' | 'error'> };

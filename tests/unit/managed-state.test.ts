@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error untyped .mjs
 import { ManagedStateError, openState, periodOf } from '../../services/receipt-processor/state.mjs';
 // @ts-expect-error untyped .mjs
@@ -164,21 +164,33 @@ describe('operational budget path and state failures (007F)', () => {
   const localOk = { read: async () => ({ ok: true, fields: { reference: 'FT26SYN1001A' } }), close: async () => {} };
   const reader = (m: { client: unknown; fallback: string; cache: unknown }) => createRoutedReader({ local: localOk, managed: m.client, fallback: m.fallback, cache: m.cache });
 
-  it('daily request limit through the real processor path, still enforced after a restart; then local reading', async () => {
+  it('daily request limit through the real processor path, still enforced after a restart; then local reading (legacy mode)', async () => {
     const d = dir();
     let calls = 0;
     const fetchImpl = async () => (calls++, ok());
-    let m = managedFromEnv(envFor(d), { fetchImpl, now: () => D1 });
+    const legacy = { RECEIPT_EXTRACTION_MODE: 'legacy' };
+    let m = managedFromEnv(envFor(d, legacy), { fetchImpl, now: () => D1 });
     expect(m.store.initialized).toBe('first');
     expect((await reader(m).read(PNG)).diagnostics.route).toBe('managed');
     expect((await reader(m).read(PNG.slice().fill(1, 20))).diagnostics.route).toBe('managed');
     m.store.close();
-    m = managedFromEnv(envFor(d), { fetchImpl, now: () => D1 }); // restart
+    m = managedFromEnv(envFor(d, legacy), { fetchImpl, now: () => D1 }); // restart
     expect(m.store.initialized).toBe('existing');
     const third = await reader(m).read(PNG.slice().fill(2, 20));
     expect(third.diagnostics).toMatchObject({ route: 'local_ocr_fallback', managed: { error: 'budget_exhausted', attempted: false } });
     expect(calls).toBe(2);
     expect(m.client.health().budget.day).toMatchObject({ requests: 2, pages: 2 });
+    m.store.close();
+  });
+
+  it('MC-LIVE-CORRECTIONS-021: in the Mistral-led mode an exhausted budget means no reading at all (the customer types the reference), never local OCR', async () => {
+    let calls = 0;
+    const m = managedFromEnv(envFor(dir(), { MANAGED_OCR_DAILY_MAX_REQUESTS: '0' }), { fetchImpl: async () => (calls++, ok()), now: () => D1 });
+    const local = { read: vi.fn(localOk.read), close: async () => {} };
+    const r = createRoutedReader({ local, managed: m.client, fallback: m.fallback, cache: m.cache, mode: m.mode });
+    const out = await r.read(PNG);
+    expect([out.ok, out.diagnostics.route, out.diagnostics.workerAction, out.diagnostics.managed.error]).toEqual([false, 'manual_review', 'ask_reference', 'budget_exhausted']);
+    expect([calls, local.read.mock.calls.length, r.health().outcomes.localReads, r.health().extractionMode]).toEqual([0, 0, 0, 'mistral']);
     m.store.close();
   });
 
@@ -248,7 +260,7 @@ describe('operational budget path and state failures (007F)', () => {
     s2.close();
   });
 
-  it('the processor starts with a corrupt ledger: managed OCR off (reason in /health), local reading only', async () => {
+  it.each(['legacy', 'mistral'])('the processor starts with a corrupt ledger: managed OCR off (reason in /health); %s mode', async (mode) => {
     const d = dir();
     writeFileSync(join(d, 'managed-ocr-staging.sqlite'), 'not a database '.repeat(400));
     const port = await new Promise<number>((res) => {
@@ -258,17 +270,19 @@ describe('operational budget path and state failures (007F)', () => {
       });
     });
     const child = spawn(process.execPath, ['--no-warnings', 'services/receipt-processor/server.mjs', '--worker', 'http://127.0.0.1:9', '--health-port', String(port)], {
-      env: { ...process.env, ...envFor(d), RECEIPT_PROCESSOR_TOKEN: 'synthetic-receipt-processor-token-0123456789' },
+      env: { ...process.env, ...envFor(d, { RECEIPT_EXTRACTION_MODE: mode }), RECEIPT_PROCESSOR_TOKEN: 'synthetic-receipt-processor-token-0123456789' },
     });
     let out = '';
     child.stdout.on('data', (b) => (out += b));
     try {
-      let health: { managedOcr?: { enabled: boolean; reason?: string } } | null = null;
+      let health: { managedOcr?: { enabled: boolean; reason?: string }; extractionMode?: string; ocrEngine?: string } | null = null;
       for (let i = 0; i < 100 && !health?.managedOcr; i++) {
         await new Promise((r) => setTimeout(r, 100));
         health = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.json(), () => null);
       }
-      expect(health?.managedOcr).toEqual({ enabled: false, reason: 'state_corrupt' });
+      // legacy: local reading continues; mistral (MC-LIVE-CORRECTIONS-021): no engine at all, customers type the reference.
+      expect(health?.managedOcr).toEqual(mode === 'legacy' ? { enabled: false, reason: 'state_corrupt' } : { extractionMode: 'mistral', enabled: false, reason: 'state_corrupt' });
+      expect([health?.extractionMode, health?.ocrEngine]).toEqual(mode === 'legacy' ? ['legacy', 'tesseract'] : ['mistral', 'none']);
       expect(out).toMatch(/MANAGED OCR OFF/);
       expect(out).not.toContain('test-key-not-real');
     } finally {

@@ -95,8 +95,8 @@ function check(v, s, path, errs) {
     for (const [k, sub] of Object.entries(s.properties)) if (Object.hasOwn(v, k)) check(v[k], sub, `${path}.${k}`, errs);
   }
 }
-/** -> { ok: true, value } | { ok: false, errors } (error texts name paths only, never values). */
-export function validateAnnotation(raw) {
+/** -> { ok: true, value } | { ok: false, errors } (error texts name paths only, never values). Any strict schema of this shape. */
+export function validateAgainst(schema, raw) {
   let value = raw;
   if (typeof raw === 'string') {
     try {
@@ -106,9 +106,10 @@ export function validateAnnotation(raw) {
     }
   }
   const errors = [];
-  check(value, RECEIPT_SCHEMA, '$', errors);
+  check(value, schema, '$', errors);
   return errors.length ? { ok: false, errors } : { ok: true, value };
 }
+export const validateAnnotation = (raw) => validateAgainst(RECEIPT_SCHEMA, raw);
 
 // ---- Deterministic normalization ----------------------------------------------------------------------------------
 /** "ETB 3,000.00", "-3,000.00 Birr", "3000" -> minor units; anything else (3.000,00, 3000.5, words) -> null. */
