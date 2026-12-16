@@ -14,7 +14,7 @@ export const RETRY_INTERVAL_MS = 4_000;
 export const IDLE_MS = 2_000; // empty healthy queue: unchanged from before
 export const MAX_RETRY_AFTER_MS = 5 * 60_000;
 export const LEASE_MARGIN_MS = 5_000; // stop retrying a job this long before its lease ends
-// MC-FINAL-RELEASE-012 (WO-06): the Worker's lease ends at the customer's 60-second deadline, so a job leased late has a short
+// MC-FINAL-RELEASE-012 (WO-06): the Worker's lease ends at the customer's verification deadline (120 s since 019C), so a job leased late has a short
 // lease. Reading must end this long before the poller's lease end, leaving time to post the result.
 export const POST_RESERVE_MS = 2_000;
 export const DISCONNECTED_AFTER = 15; // failed polls in a row (about 1 min) before "reconnecting" becomes "disconnected"

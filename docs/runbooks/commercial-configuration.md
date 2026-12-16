@@ -34,7 +34,7 @@ Owner-operated. Nothing here was run. Every value marked **OWNER** is supplied b
 | `EMAIL_TEST_RECIPIENT` | the founder's own address (only for a live email test) | **absent** | fixed |
 | `EMAIL_MODE`, `EMAIL_LIVE_ENABLED`, `RESEND_API_KEY`, `EMAIL_FROM` | `mock` / `false` | `resend` / `true`, key (secret), a sender on a domain verified in Resend | OWNER |
 | `INFLUENCER_REPORT_ENABLED` | `false` | `true` | fixed |
-| Cron triggers | none | `* * * * *` (every minute: 60-second attempt deadline, outbox) and `5 21 * * *` (daily report 00:05 Addis time) | in the production template |
+| Cron triggers | none | `* * * * *` (every minute: 120-second attempt deadline, outbox) and `5 21 * * *` (daily report 00:05 Addis time) | in the production template |
 | `REFERENCE_REDEMPTION`, `MANUAL_APPROVAL_OVERRIDE` | `false`, `false` | `false`, `false` until the genuine acceptance in `automatic-payment-approval.md`; then `true`, `false` | Automatic approval switches (MC-FINAL-OCR-011B); the override is emergency-only |
 
 Commercial hygiene: `/health` lists "Remove staging-only settings" if `EMAIL_TEST_RECIPIENT`, `DEMO_RESET_ON_START=true` or `ALLOW_SYNTHETIC_EVENTS=true` are left in a production Worker (they are ignored there, but should not be present). Mock email shows as "Disabled (simulation only)" in `/health` and "Simulated" in the dashboard Operations, never as sent.

@@ -34,13 +34,13 @@ Totals: 68 messages, 26 buttons, 17 entries awaiting owner review.
 | `reference_unreadable` | EN-20 | approved (spec) | — | ⚠️ We could not read the transaction reference from your receipt. Please enter the transaction reference, transaction number or transaction ID. |
 | `enter_reference` | EN-21/EN-22 | approved (spec) | — | ✏️ Enter the transaction reference, transaction number or transaction ID from your payment receipt or payment notification. |
 | `invalid_reference` | EN-23 | approved (spec) | — | ⚠️ Please enter a valid transaction reference, transaction number or transaction ID and try again. |
-| `claim_received` | EN-24 | approved (spec) | — | ⌛ We have received your payment details. Your payment is being verified. |
+| `claim_received` | EN-24 | approved (spec) | — | ⏳ <b>Verifying Your Payment</b><br><br>We are currently verifying your transaction. This may take up to 2 minutes.<br><br>Please wait while we complete the verification. You do not need to submit another receipt or make another payment. |
 | `claim_open` | EN-25 | approved (spec) | — | ⌛ Your payment details are already being checked. |
 | `status_awaiting_credit` | EN-26 | approved (spec) | — | ⌛ We have received your payment details and are waiting to confirm the transaction. |
 | `status_review` | EN-27 | approved (spec) | — | ⌛ Your payment is under review. We will notify you when the review is complete. |
 | `amount_discrepancy` | EN-28 | approved (spec) | — | ⚠️ The payment amount does not match your enrollment fee. Please contact support so we can review your payment. |
 | `claim_rejected` | EN-29 | approved (spec) | — | ⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support. |
-| `verification_timeout` | D-109 | approved (spec) | — | Payment verification is taking longer than expected. Please try again later. |
+| `verification_timeout` | D-109 | approved (spec) | — | ⚠️ <b>Payment Verification Delayed</b><br><br>We could not complete your payment verification within 2 minutes.<br><br>If you have already transferred the money, please do not make another payment.<br><br>Try submitting your existing transaction reference again later or contact our support team for assistance. |
 | `payment_used` | EN-30 | approved (spec) | — | ⚠️ This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake. |
 | `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | 🎉 Your payment has been verified. Welcome to <b>2027 The Elite Circle Masterclass</b>!<br><br>Open your personal invitation and select <b>Request to join</b>.<br><br>Your invitation expires on <b>{expiry_date_time_EAT}</b> (Addis Ababa time). |
 | `invite_existing` | EN-32 | approved (spec) | — | 🎟 Your payment has been verified. Open your personal invitation and select <b>Request to join</b>. |

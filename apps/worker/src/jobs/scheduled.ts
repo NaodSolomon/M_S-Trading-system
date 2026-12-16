@@ -7,7 +7,7 @@ import { requeueEnrichment } from '../merchant/index.ts';
 import { sweepReceiptJobs } from '../receipts/index.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
-  // MC-FINAL-OCR-011B: the 60-second customer attempt deadline and automatic Telebirr credit recognition are enforced every tick (every minute).
+  // MC-FINAL-OCR-011B: the customer attempt deadline (120 s) and automatic Telebirr credit recognition are enforced every tick (every minute).
   await recognizeCandidates(env);
   await requeueEnrichment(env); // retained CBE SMS whose official receipt was never queued
   await expireClaimAttempts(env);

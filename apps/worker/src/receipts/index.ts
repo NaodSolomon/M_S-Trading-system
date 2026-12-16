@@ -16,7 +16,7 @@ const MB = 1024 * 1024;
 export const RECEIPT_LIMITS = { imageBytes: 10 * MB, pdfBytes: 10 * MB, maxSidePx: 10_000 } as const;
 const LEASE_MS = 2 * 60_000;
 const MAX_ATTEMPTS = 2;
-// MC-FINAL-OCR-011B: a receipt job lives ATTEMPT_DEADLINE_MS (60 s) from its creation, queued or being read. After that it is
+// MC-FINAL-OCR-011B: a receipt job lives ATTEMPT_DEADLINE_MS (120 s since 019C) from its creation, queued or being read. After that it is
 // failed ('timeout'), the customer is told to retry or type the reference, and a late result is refused.
 const deadlineCutoff = () => new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
 // MC-FINAL-RELEASE-012 (WO-06/07): a lease ends at the job's deadline, never later, so a job leased late gets only what is
@@ -141,7 +141,7 @@ export function outcomeOf(r: ReceiptResult): ReceiptOutcome {
   return r.error === 'unreadable' ? 'unreadable' : 'unavailable';
 }
 
-/** Times out jobs older than the 60-second attempt deadline or that exhausted their leases; deletes old rows. */
+/** Times out jobs older than the attempt deadline (120 s) or that exhausted their leases; deletes old rows. */
 export async function sweepReceiptJobs(env: Env) {
   const db = env.DB;
   const now = nowIso();
@@ -186,7 +186,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const seen = await getSetting(db, 'receipt_processor_seen_at');
     if (!seen || clock.now() - Date.parse(seen) > 30_000) await setSetting(db, 'receipt_processor_seen_at', nowIso());
     // MC-REC-004: timed-out customers are told within a poll or two, not at the cron's 25 messages per 5 minutes.
-    // MC-FINAL-RELEASE-012 (WO-07): claims whose 60 seconds are over are ended on the same poll (about every 2 s while the
+    // MC-FINAL-RELEASE-012 (WO-07): claims whose deadline (120 s) is over are ended on the same poll (about every 2 s while the
     // processor runs); the minute cron is the fallback when no processor polls.
     const expired = (await sweepReceiptJobs(c.env)) + (await expireClaimAttempts(c.env));
     if (expired) {
@@ -198,7 +198,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     }
     const now = nowIso();
     // MC-CRITICAL-PAYMENT-AUDIT-013: an official CBE receipt waiting to be read is announced on this 2-second poll, so the
-    // processor reads it at once instead of on its own 30-second timer (too slow inside a customer's 60 seconds).
+    // processor reads it at once instead of on its own 30-second timer (too slow inside a customer's verification deadline).
     if (await db.prepare(`SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'pending' AND next_attempt_at <= ? LIMIT 1`).bind(now).first()) c.header('x-enrichment-due', '1');
     const job = await db
       .prepare(`SELECT id, kind, provider, created_at FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
@@ -240,7 +240,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const lease = c.req.header('x-receipt-lease') ?? '';
     // WO-120: an expired lease cannot post, even if nobody has re-leased the job yet.
     const now = nowIso();
-    // MC-FINAL-OCR-011B: nor after the 60-second attempt deadline; the sweep fails the job and tells the customer.
+    // MC-FINAL-OCR-011B: nor after the attempt deadline (120 s); the sweep fails the job and tells the customer.
     const job = await db.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing' AND lease_token = ? AND lease_expires_at > ? AND created_at >= ?`).bind(id, lease, now, deadlineCutoff()).first<{ telegram_user_id: string }>();
     if (!job) {
       if (await sweepReceiptJobs(c.env)) {

@@ -4,7 +4,7 @@
 // off (the shipped default). FICTIONAL evidence, in-memory database, mock Telegram, synthetic device: nothing live.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
-import { clock, type Env } from '../../apps/worker/src/core.ts';
+import { ATTEMPT_DEADLINE_MS, clock, type Env } from '../../apps/worker/src/core.ts';
 import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
 import { reverseCredit, recordRefund } from '../../apps/worker/src/payments/index.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
@@ -192,7 +192,7 @@ describe.each(['cbe', 'telebirr'] as const)('automatic approval: %s', (provider)
     await credit(provider, REF);
     const wrong = (await claim(u, provider, `${REF}Z`)) as { claimId: string };
     expect(claimOf(wrong.claimId).status).toBe('pending');
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(claimOf(wrong.claimId)).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout', decided_by: 'system' });
     await processOutbox(env);
@@ -205,7 +205,7 @@ describe.each(['cbe', 'telebirr'] as const)('automatic approval: %s', (provider)
     const u = '7971000007';
     await kmoney(u);
     const first = (await claim(u, provider, REF)) as { claimId: string };
-    clock.now = () => T0 + 90_000; // the sweep has not run yet
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 30_000; // the sweep has not run yet
     await credit(provider, REF);
     expect(claimOf(first.claimId)).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
     expect(safe()).toMatchObject({ credits: 1, alloc: 0, paid: 0 });
@@ -356,7 +356,7 @@ describe('Telebirr credits are recognized automatically under an active associat
     return id;
   };
   beforeEach(() => {
-    clock.now = () => Date.parse(AT) + 60_000;
+    clock.now = () => Date.parse(AT) + 60_000; // the SMS is one minute old; not the attempt deadline
   });
 
   it('with an active association the SMS becomes a credit by itself (no /sms_accept), and the claim is approved with no administrator', async () => {
@@ -381,7 +381,7 @@ describe('Telebirr credits are recognized automatically under an active associat
     const u = '7973000002';
     await kmoney(u);
     const c = (await claim(u, 'telebirr', REF)) as { claimId: string };
-    clock.now = () => Date.parse(AT) + 130_000;
+    clock.now = () => Date.parse(AT) + 60_000 + ATTEMPT_DEADLINE_MS + 10_000;
     await runScheduled(env, '* * * * *');
     expect(claimOf(c.claimId).review_reason).toBe('verification_timeout');
     activate(cand);
@@ -455,7 +455,7 @@ describe('CBE: the original SMS and the official receipt are the evidence', () =
     await capture();
     await enrichOnce(serving({ amount: '3,200.00', total: '3,205.75' }));
     expect(n('incoming_credits')).toBe(0);
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(claimOf(c.claimId).review_reason).toBe('verification_timeout');
     expect(safe()).toMatchObject({ alloc: 0, paid: 0 });
@@ -466,7 +466,7 @@ describe('CBE: the original SMS and the official receipt are the evidence', () =
     await capture();
     await enrichOnce(vi.fn(async (): Promise<Retrieved> => ({ ok: false, error: 'unsupported' })));
     const r = (await claim(u, 'cbe', FT, receiptJob(u, { amountMinor: KMONEY, reference: FT }))) as { claimId: string };
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(claimOf(r.claimId).status).toBe('rejected');
     expect(safe()).toMatchObject({ credits: 0, alloc: 0, ent: 0, paid: 0 });
@@ -500,7 +500,7 @@ describe('the 60-second deadline never undoes a verified payment', () => {
     const u = '7975000002';
     await kmoney(u);
     const r = (await claim(u, 'cbe', 'FT26WAIT001A')) as { claimId: string };
-    clock.now = () => T0 + 59_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS - 1_000;
     await runScheduled(env, '* * * * *');
     expect(claimOf(r.claimId).status).toBe('pending');
   });
@@ -508,7 +508,7 @@ describe('the 60-second deadline never undoes a verified payment', () => {
     const u = '7975000003';
     await kmoney(u);
     const r = (await claim(u, 'cbe', 'FT26WAIT002A')) as { claimId: string };
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     mockTelegram.fail = (m) => (m === 'sendMessage' ? new Error('telegram unreachable') : undefined);
     await runScheduled(env, '* * * * *');
     mockTelegram.fail = null;

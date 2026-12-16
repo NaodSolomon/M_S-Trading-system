@@ -65,7 +65,7 @@ Then in Telegram: `/health`. Each "Automatic ... verification" line now says `En
 ## 4. Receipt processor (CLOUD; needed for prompt CBE verification)
 
 The Worker now tells the processor at once when an official CBE receipt is waiting; a processor from before this
-release still works but only looks every 30 seconds, which can use up half of a customer's 60 seconds.
+release still works but only looks every 30 seconds, which can use up a quarter of a customer's 120 seconds.
 Follow `release-012-deployment.md` sections 6 and 7 with these names:
 
 ```powershell
@@ -112,7 +112,7 @@ Telebirr (mode 3)
 3. [ ] Within a minute: confirmation and a personal invitation, with no administrator command.
 4. [ ] `/diagnose`: line 3 `telebirr extracted accepted`, line 5 `telebirr allocated backend-sms-v1`, line 8 `approved`, line 9 invitation `sent`.
 5. [ ] The same reference from a second account: refused, with a Submit Receipt Again button.
-6. [ ] A reference never paid: the timeout message at about 60 s; the customer can submit again.
+6. [ ] A reference never paid: the timeout message at about 120 s; the customer can submit again.
 
 CBE (mode 2)
 1. [ ] Pay 3,000 ETB to the CBE account. `/diagnose` line 4 goes `pending` then `enriched/corroborated` within seconds.

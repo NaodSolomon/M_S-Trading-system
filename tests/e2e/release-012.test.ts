@@ -5,7 +5,7 @@
 // FICTIONAL evidence, in-memory database, mock Telegram, synthetic merchant device, no key and nothing billed.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
-import { clock, type Env } from '../../apps/worker/src/core.ts';
+import { ATTEMPT_DEADLINE_MS, clock, type Env } from '../../apps/worker/src/core.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { createPoller } from '../../services/receipt-processor/poller.mjs';
 // @ts-expect-error untyped .mjs
@@ -107,13 +107,13 @@ describe('mocked Mistral -> processor -> Worker -> automatic approval -> invitat
     expect(await processor(cbeAnn(), CBE_MD).run()).toBe(0);
     expect(safe()).toMatchObject({ alloc: 1, paid: 1 });
   });
-  it('no merchant evidence: the receipt is read, the claim waits, and the attempt ends at 60 s FROM THE RECEIPT, on a processor poll, with the timeout message once', async () => {
+  it('no merchant evidence: the receipt is read, the claim waits, and the attempt ends at the deadline FROM THE RECEIPT, on a processor poll, with the timeout message once', async () => {
     const u = '7980100005';
     await receipt(u, 'CBE');
     clock.now = () => T0 + 45_000; // a slow queue: the reading starts 45 s in
     expect(await processor(cbeAnn(), CBE_MD).run()).toBe(0);
     expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
-    clock.now = () => T0 + 61_000; // 61 s after the receipt, 16 s after the claim: the absolute deadline counts
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // 61 s after the receipt, 16 s after the claim: the absolute deadline counts
     await lease(); // the processor's next poll (no cron needed)
     await lease();
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
@@ -130,12 +130,12 @@ describe('mocked Mistral -> processor -> Worker -> automatic approval -> invitat
 });
 
 describe('the absolute deadline across the queue, leases, results and restarts', () => {
-  it('queue waiting: a job with less than 15 s left is never handed out; at 60 s it fails and the customer gets the timeout message once', async () => {
+  it('queue waiting: a job with less than 15 s left is never handed out; at the deadline (120 s) it fails and the customer gets the timeout message once', async () => {
     const u = '7980200001';
     await receipt(u, 'CBE');
-    clock.now = () => T0 + 46_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS - 14_000;
     expect((await lease()).status).toBe(204);
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     expect((await lease()).status).toBe(204);
     expect((await lease()).status).toBe(204);
     expect(q(`SELECT status, error FROM receipt_jobs`)).toEqual({ status: 'failed', error: 'timeout' });
@@ -146,10 +146,10 @@ describe('the absolute deadline across the queue, leases, results and restarts',
   });
   it('a job acquired late gets no fresh allowance: its lease ends at the deadline', async () => {
     await receipt('7980200002', 'CBE');
-    clock.now = () => T0 + 40_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS - 20_000;
     const r = await lease();
     expect(r.json).toMatchObject({ leaseMs: 20_000 });
-    expect(q(`SELECT lease_expires_at FROM receipt_jobs`)).toEqual({ lease_expires_at: new Date(T0 + 60_000).toISOString() });
+    expect(q(`SELECT lease_expires_at FROM receipt_jobs`)).toEqual({ lease_expires_at: new Date(T0 + ATTEMPT_DEADLINE_MS).toISOString() });
   });
   it('a result that lands after the deadline is refused and creates nothing, even with merchant evidence present', async () => {
     const u = '7980200003';
@@ -160,7 +160,7 @@ describe('the absolute deadline across the queue, leases, results and restarts',
     const managedRead = p.reader.read.bind(p.reader);
     p.reader.read = async (b: Uint8Array, o: object) => {
       const r = await managedRead(b, o);
-      clock.now = () => T0 + 61_000; // the read finished after the deadline
+      clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // the read finished after the deadline
       return r;
     };
     expect(await p.run()).toBe(0);
@@ -177,7 +177,7 @@ describe('the absolute deadline across the queue, leases, results and restarts',
     clock.now = () => T0 + 30_000;
     expect((await lease()).status).toBe(204); // the restarted processor gets nothing: the lease runs to the deadline
     const restarted = { ...env }; // a fresh Worker instance: no in-memory state is involved
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     expect((await call(restarted, 'POST', '/receipts/jobs/lease', undefined, undefined, AUTH)).status).toBe(204);
     expect(q(`SELECT status, error FROM receipt_jobs`)).toEqual({ status: 'failed', error: 'timeout' });
     await processOutbox(env);

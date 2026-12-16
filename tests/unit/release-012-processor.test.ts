@@ -8,6 +8,7 @@ import { combine } from '../../services/receipt-processor/reader.mjs';
 import { annotationToFields, markdownText } from '../../services/receipt-processor/extraction.mjs';
 // @ts-expect-error untyped .mjs
 import { createMistralOcr, MIN_ATTEMPT_MS } from '../../services/receipt-processor/mistral.mjs';
+import { ATTEMPT_DEADLINE_MS } from '../../apps/worker/src/core.ts';
 // @ts-expect-error untyped .mjs
 import { createRoutedReader, LOCAL_MIN_MS, TOTAL_BUDGET_MS } from '../../services/receipt-processor/routed.mjs';
 import { createPoller, LEASE_MARGIN_MS, POST_RESERVE_MS } from '../../services/receipt-processor/poller.mjs';
@@ -143,7 +144,17 @@ describe('WO-06: one absolute deadline (Mistral, router, poller, isolated child)
     expect(local.read.mock.calls[0]![1]).toMatchObject({ deadline: 30_000 });
     await createRoutedReader({ local, managed, now }).read(PNG, { deadline: 10 * 60_000 }); // a generous deadline is capped
     expect(managed.read.mock.calls[1]![2]).toMatchObject({ deadline: TOTAL_BUDGET_MS - LOCAL_MIN_MS });
-    expect(TOTAL_BUDGET_MS).toBeLessThanOrEqual(50_000);
+    expect(TOTAL_BUDGET_MS).toBeLessThanOrEqual(ATTEMPT_DEADLINE_MS - 10_000); // leaves 10 s inside the customer deadline for the evidence match
+  });
+  it('019C: inside a 120-second lease, Mistral and the local fallback share one budget (110 s ceiling, the lease end first): no second allowance for the fallback', async () => {
+    const leaseEnd = ATTEMPT_DEADLINE_MS - LEASE_MARGIN_MS - POST_RESERVE_MS; // what the poller passes for a job leased at its creation
+    let t = 0;
+    const managed = { read: vi.fn(async (_b: Uint8Array, _t: string, o: { deadline: number }) => ((t = o.deadline), { ok: false, error: 'timeout' })), health: () => ({}), cacheTag: 't' };
+    const local = { read: vi.fn(async (_b: Uint8Array, o: { deadline: number }) => ({ ok: true, fields: { reference: 'FT26SYN0001A', amountMinor: 300000, provider: 'cbe' }, _deadline: o.deadline })), close: async () => {} };
+    await createRoutedReader({ local, managed, now: () => t }).read(PNG, { deadline: leaseEnd });
+    expect(managed.read.mock.calls[0]![2]).toMatchObject({ deadline: Math.min(TOTAL_BUDGET_MS, leaseEnd) - LOCAL_MIN_MS });
+    expect(local.read.mock.calls[0]![1]).toMatchObject({ deadline: Math.min(TOTAL_BUDGET_MS, leaseEnd) });
+    expect(Math.min(TOTAL_BUDGET_MS, leaseEnd)).toBeLessThanOrEqual(ATTEMPT_DEADLINE_MS - 10_000); // never past the attempt deadline, whatever engine ran
   });
   it('router: with too little time for both, Mistral (the primary route) gets all of it and no fallback is attempted', async () => {
     let t = 0;

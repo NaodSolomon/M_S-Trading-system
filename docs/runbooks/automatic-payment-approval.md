@@ -47,8 +47,8 @@ Customers should be told not to share receipts. This is a founder-accepted risk,
 | Situation | Result |
 |---|---|
 | Exact merchant evidence, all conditions met | Approved, invitation sent |
-| No merchant evidence within 60 seconds | Attempt ends (`verification_timeout`), customer told, may retry |
-| Evidence arrives after the 60 seconds | Not used for that attempt; the customer's retry is approved at once |
+| No merchant evidence within 120 seconds (019C; was 60) | Attempt ends (`verification_timeout`), customer told, may retry |
+| Evidence arrives after the 120 seconds | Not used for that attempt; the customer's retry is approved at once |
 | Wrong reference (no evidence for it) | Same as no evidence |
 | Merchant principal not the price (under or over) | Rejected (`amount_mismatch`); evidence untouched |
 | Receipt total above price + 100 ETB, or an explicit principal that is not the price | Rejected (`receipt_total_out_of_tolerance`, `receipt_principal_mismatch`) |
@@ -75,14 +75,14 @@ An explicit principal on the receipt that differs from the price is never reinte
 that prints only a total is accepted within the range only because the merchant evidence confirms the exact principal
 and reference. Fees, service charges and VAT are not revenue and not commission (commission is computed from the price).
 
-### The 60-second deadline (absolute, coordinated in MC-FINAL-RELEASE-012)
+### The 120-second deadline (absolute, coordinated in MC-FINAL-RELEASE-012; 60 s until MC-LIVE-CORRECTIONS-019C, D-121)
 
 * It counts from acceptance of the attempt: the receipt's arrival, or the typed reference. A claim created by the
-  receipt reader inherits the receipt's start, so reading and the evidence wait share one 60 seconds.
+  receipt reader inherits the receipt's start, so reading and the evidence wait share one 120 seconds.
 * Worker: a receipt job is handed to the processor only with 15 s or more left, and its lease ends at the deadline, so
   a job taken late never gets a fresh allowance. After the deadline the job fails (`timeout`) and a late result is
   refused (409); a waiting claim is rejected (`verification_timeout`). Both send the timeout message once.
-* Processor: reading gets at most 50 s and never past the lease end minus 7 s (download and posting margins). Mistral
+* Processor: reading gets at most 110 s (50 s until 019C) and never past the lease end minus 7 s (download and posting margins). Mistral
   gets that window minus 10 s kept for a local fallback (all of it when the window is shorter than 15 s); each request
   and retry is cut to the window; a local read starts only with 10 s left and is stopped at the deadline. No fallback or
   retry starts without the time to finish.
@@ -90,7 +90,7 @@ and reference. Fees, service charges and VAT are not revenue and not commission 
   connection cannot extend them.
 * **When the customer is told** (no new infrastructure was added for this): the deadline is decided exactly, but the
   notice goes out when something next looks. While the processor runs it polls every 2 s and each poll ends overdue
-  jobs and claims, so the message normally arrives 2-5 s after the 60 s. With the processor down, the minute cron does
+  jobs and claims, so the message normally arrives 2-5 s after the 120 s. With the processor down, the minute cron does
   it: up to about 60 s late, plus outbox delivery. A notice is never sent early, never twice, and never changes a result.
 * Never undone by a delay: an approved claim, its allocation, entitlement and invitation are untouched however old,
   and a notice that cannot be delivered is retried by the outbox without changing the decision.
@@ -180,8 +180,8 @@ Telebirr
 4. [ ] Within the minute: approved, invitation arrives, **no administrator command was typed**.
 5. [ ] `/stats`: revenue 3,000 and commission 500 once. The fee is in neither.
 6. [ ] A second account submits the same reference: refused. The payer submits it again: refused (already used).
-7. [ ] Submit a reference that was never paid: the attempt ends at 60 s with a notice; retry works.
-8. [ ] Pay, then send the number *before* the SMS arrives (airplane mode on the phone for a minute): ends at 60 s, retry after the SMS is approved at once.
+7. [ ] Submit a reference that was never paid: the attempt ends at 120 s with a notice; retry works.
+8. [ ] Pay, then send the number *before* the SMS arrives (airplane mode on the phone for a minute): ends at 120 s, retry after the SMS is approved at once.
 9. [ ] Revoke the association: a new payment is not recorded and not approved.
 
 CBE
@@ -194,8 +194,8 @@ Shut-down drill: `/automatch off`, submit a claim (refused with the existing mes
 
 ## 7. Blockers and what is not proven
 
-* **B-1 Processor read budget vs the 60-second deadline: RESOLVED in MC-FINAL-RELEASE-012** (50 s budget, lease-derived
-  deadline, clamped requests; see "The 60-second deadline" above). Takes effect when the processor is redeployed.
+* **B-1 Processor read budget vs the attempt deadline: RESOLVED in MC-FINAL-RELEASE-012** (50 s budget of 60; 110 s of 120 since 019C, lease-derived
+  deadline, clamped requests; see "The 120-second deadline" above). Takes effect when the processor is redeployed.
 * **B-2 No genuine CBE or Telebirr evidence** has been used: parsing, the receipt layout, the fee fields and the
   Telebirr association have only been tested with fictional fixtures.
 * **B-6 Telebirr has one source of evidence: the SMS.** CBE is cross-checked against its official receipt page; a

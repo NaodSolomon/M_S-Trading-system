@@ -131,7 +131,10 @@ export const MESSAGES = {
   },
 
   // ---- 05 Payment verification ----
-  claim_received: { ids: 'EN-24', approved: true, en: '⌛ We have received your payment details. Your payment is being verified.', am: '⌛ የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው።' },
+  // MC-LIVE-CORRECTIONS-019C (D-121): Message A, founder-approved wording, both languages, verbatim (bold = Telegram HTML like every message). It is the
+  // answer when a submission ENTERS verification: at once for a typed reference, and for a receipt as soon as it has been read and the claim made
+  // (after the short file acknowledgement above, which is a different message: no duplicate).
+  claim_received: { ids: 'EN-24', approved: true, en: '⏳ <b>Verifying Your Payment</b>\n\nWe are currently verifying your transaction. This may take up to 2 minutes.\n\nPlease wait while we complete the verification. You do not need to submit another receipt or make another payment.', am: '⏳ <b>ክፍያዎ በመረጋገጥ ላይ ነው</b>\n\nግብይትዎን በአሁኑ ጊዜ እያረጋገጥን ነው። ይህ እስከ 2 ደቂቃ ድረስ ሊወስድ ይችላል።\n\nማረጋገጫውን እስክንጨርስ እባክዎ ይጠብቁ። ሌላ ደረሰኝ ማስገባት ወይም ሌላ ክፍያ መፈጸም አያስፈልግዎትም።' },
   claim_open: { ids: 'EN-25', approved: true, en: '⌛ Your payment details are already being checked.', am: '⌛ የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው።' },
   status_awaiting_credit: { ids: 'EN-26', approved: true, en: '⌛ We have received your payment details and are waiting to confirm the transaction.', am: '⌛ የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው።' },
   status_review: { ids: 'EN-27', approved: true, en: '⌛ Your payment is under review. We will notify you when the review is complete.', am: '⌛ ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን።' },
@@ -151,8 +154,9 @@ export const MESSAGES = {
   verification_timeout: {
     ids: 'D-109',
     approved: true,
-    en: 'Payment verification is taking longer than expected. Please try again later.',
-    am: 'የክፍያ ማረጋገጫው ከተጠበቀው በላይ ጊዜ እየወሰደ ነው። እባክዎ ቆይተው እንደገና ይሞክሩ።',
+    // 019C (D-121): founder-approved wording for an attempt that reached the 2-minute deadline. Never for a definite rejection (EN-28/29/30).
+    en: '⚠️ <b>Payment Verification Delayed</b>\n\nWe could not complete your payment verification within 2 minutes.\n\nIf you have already transferred the money, please do not make another payment.\n\nTry submitting your existing transaction reference again later or contact our support team for assistance.',
+    am: '⚠️ <b>የክፍያ ማረጋገጫ ዘግይቷል</b>\n\nየክፍያዎን ማረጋገጫ በ2 ደቂቃ ውስጥ ማጠናቀቅ አልቻልንም።\n\nገንዘቡን አስቀድመው አስተላልፈው ከሆነ፣ እባክዎ ሌላ ክፍያ አይፈጽሙ።\n\nያለዎትን የግብይት ማጣቀሻ (Transaction Reference) በኋላ ላይ እንደገና ለማስገባት ይሞክሩ ወይም ለእርዳታ የድጋፍ ቡድናችንን ያነጋግሩ።',
   },
   payment_used: {
     ids: 'EN-30',

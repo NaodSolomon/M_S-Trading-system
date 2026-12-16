@@ -12,7 +12,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error untyped .mjs
-import { createRoutedReader, memoryCache, mergeRecovery } from '../../services/receipt-processor/routed.mjs';
+import { createRoutedReader, memoryCache, mergeRecovery, TOTAL_BUDGET_MS } from '../../services/receipt-processor/routed.mjs';
 // @ts-expect-error untyped .mjs
 import { workerResult } from '../../services/receipt-processor/fields.mjs';
 
@@ -458,7 +458,7 @@ describe('Mistral-first routing (fake local reader, fake managed client)', () =>
 
   it('lease guard: no local read is started when it could not finish before the Worker lease ends', async () => {
     let t = 0;
-    const s = setup({ managedRes: async () => ((t += 50_000), { ok: false, error: 'timeout' }), localFull: { ok: true, fields: full }, now: () => t });
+    const s = setup({ managedRes: async () => ((t += TOTAL_BUDGET_MS - 5_000), { ok: false, error: 'timeout' }), localFull: { ok: true, fields: full }, now: () => t });
     const out = await s.r.read(PNG);
     expect(workerResult(out)).toEqual({ ok: false, error: 'unreadable' });
     expect(out.diagnostics.fallback).toMatchObject({ attempted: true, skipped: 'no_time_in_lease' });

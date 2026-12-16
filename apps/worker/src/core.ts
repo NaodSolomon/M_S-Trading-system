@@ -130,8 +130,14 @@ export function supportStaff(env: Env) {
   return [...new Set([...cfg.admins, ...Object.keys(cfg.dashboardRoles)])].filter((id) => can(env, id, 'support'));
 }
 
-/** MC-FINAL-OCR-011B: one customer verification attempt (receipt reading, or waiting for merchant evidence) may take this long. */
-export const ATTEMPT_DEADLINE_MS = 60_000;
+/**
+ * MC-FINAL-OCR-011B: one customer verification attempt (receipt reading, or waiting for merchant evidence) may take this long.
+ * MC-LIVE-CORRECTIONS-019C (D-121): 120 seconds, approved by the founder (was 60). The ONE clock for the whole attempt: the receipt job
+ * lives this long from its creation, its lease ends at it, a claim made from the receipt inherits the job's start, and a claim typed by
+ * hand starts its own. Nothing restarts it. The scheduler ends an overdue attempt within a minute of the deadline; the deadline itself is
+ * checked again whenever the claim is evaluated, so a late scheduler or a late message never lets an expired attempt be allocated.
+ */
+export const ATTEMPT_DEADLINE_MS = 120_000;
 
 /** Test seam: override in tests to control time. */
 export const clock = { now: () => Date.now() };

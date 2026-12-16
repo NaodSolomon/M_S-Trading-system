@@ -12,7 +12,7 @@
 //     PDF with a text layer -> local_native_fallback; otherwise          -> local_ocr_fallback (MANAGED_OCR_FALLBACK=local)
 //   nothing usable / no time left before the job's deadline             -> manual_review (the customer types the reference)
 //
-// MC-FINAL-RELEASE-012 (WO-06): one absolute deadline per job. The Worker's lease ends at the customer's 60-second deadline;
+// MC-FINAL-RELEASE-012 (WO-06): one absolute deadline per job. The Worker's lease ends at the customer's verification deadline (120 s);
 // the poller passes `deadline` (lease end minus its margins); this router never spends more than TOTAL_BUDGET_MS and never
 // past that deadline. Mistral gets the time minus LOCAL_MIN_MS (room for a fallback), each request clamped (mistral.mjs);
 // a local read starts only with LOCAL_MIN_MS left and is stopped at the deadline (isolated.mjs). Nothing gets a fresh allowance.
@@ -28,8 +28,12 @@ import { LIMITS } from './limits.mjs';
 import { sniff } from './sniff.mjs';
 import { createHash } from 'node:crypto';
 
-/** The most one receipt may take here, whatever time the job has left (inside the 60-second customer deadline). */
-export const TOTAL_BUDGET_MS = 50_000;
+/**
+ * The most one receipt may take here, whatever time the job has left. MC-LIVE-CORRECTIONS-019C: 110 s inside the Worker's 120-second
+ * customer deadline (ATTEMPT_DEADLINE_MS), keeping the same 10 s for the merchant-evidence match as before (50 of 60). It is a ceiling,
+ * not a wait: a job ends as soon as it is read, and the real limit is always the lease the Worker hands out.
+ */
+export const TOTAL_BUDGET_MS = 110_000;
 /** A local read (text layer or OCR) is started only with at least this much time left; it is cut off at the deadline. */
 export const LOCAL_MIN_MS = 10_000;
 /** Below LOCAL_MIN_MS + this, Mistral gets all the remaining time instead of sharing it with a fallback. */

@@ -35,7 +35,7 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
   await tap(env, user, provider);
   await tap(env, user, 'Enter Reference Manually');
   await say(user, reference);
-  expect(lastReply(user)).toBe('⌛ We have received your payment details. Your payment is being verified.'); // EN-24, no payer digits asked
+  expect(lastReply(user)).toBe(t('en', 'claim_received')); // EN-24, no payer digits asked
   return q<{ id: string; amount_minor: number; payer_hint: string | null; status: string }>(
     `SELECT c.id, c.amount_minor, c.payer_hint, c.status FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`,
     user,

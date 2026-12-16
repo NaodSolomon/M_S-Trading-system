@@ -1,4 +1,4 @@
-// WO-112 / MC-REC-004 / MC-FINAL-OCR-011B: receipt queue orchestration under a backlog (every job lives 60 s from creation), through the real bot flow and /receipts/* routes.
+// WO-112 / MC-REC-004 / MC-FINAL-OCR-011B: receipt queue orchestration under a backlog (every job lives the 120-second deadline from creation), through the real bot flow and /receipts/* routes.
 // The READER IS MOCKED: each job "takes" a simulated time (the clock is advanced), so these numbers are queue
 // behaviour, not OCR throughput. Default run: 100 jobs. Full staged run (100/250/500): QUEUE_SCALE=1.
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -6,7 +6,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { T0, call, clock, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
-import type { Env } from '../../apps/worker/src/core.ts';
+import { ATTEMPT_DEADLINE_MS, type Env } from '../../apps/worker/src/core.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -85,7 +85,7 @@ async function drain(simMs: number) {
 describe('receipt queue orchestration (mock reader, simulated reading time)', () => {
   for (const n of STAGES)
     for (const simMs of SPEEDS)
-      it(`${n} queued receipts at ${simMs} ms each: every job lives 60 s from creation; nothing read twice; every customer told the truth`, async () => {
+      it(`${n} queued receipts at ${simMs} ms each: every job lives the 120-second deadline from creation; nothing read twice; every customer told the truth`, async () => {
         const users = await queueBacklog(n);
         const { workerMs, leases, late, idlePolls, simEndS, firstDone } = await drain(simMs);
         const byStatus = Object.fromEntries(rows(`SELECT status || coalesce(':' || error, '') s, count(*) n FROM receipt_jobs GROUP BY s`).map((r) => [r.s, r.n]));
@@ -93,8 +93,8 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         const timedOut = Number(byStatus['failed:timeout'] ?? 0);
         // Job k is leased at (k-1)*simMs, only while at least 15 s of its 60 s are left (MC-FINAL-RELEASE-012), and its result
         // lands at k*simMs, accepted only by 60 s. A job leased in time whose result lands after its deadline is refused (409).
-        const leasedUpTo = Math.min(n - 1, Math.floor(45_000 / simMs) + 1);
-        const keptUpTo = Math.min(leasedUpTo, Math.floor(60_000 / simMs));
+        const leasedUpTo = Math.min(n - 1, Math.floor((ATTEMPT_DEADLINE_MS - 15_000) / simMs) + 1);
+        const keptUpTo = Math.min(leasedUpTo, Math.floor(ATTEMPT_DEADLINE_MS / simMs));
         const tenMinuteRuleWouldKeep = Math.min(n - 1, Math.floor(600_000 / simMs) + 1);
         // One job (customer #2) was cancelled while waiting.
         expect(byStatus.cancelled).toBe(1);
@@ -117,32 +117,32 @@ describe('receipt queue orchestration (mock reader, simulated reading time)', ()
         console.log(`QUEUE_RESULT ${JSON.stringify({ queued: n, simulatedMsPerJob: simMs, done, timedOut, cancelled: 1, simulatedSecondsUntilEveryoneTold: simEndS, idlePollsToNotifyTimedOut: idlePolls, previousTenMinuteRuleWouldHaveRead: tenMinuteRuleWouldKeep, lateResultsRefused: late, measuredWorkerMsTotal: Math.round(workerMs), measuredWorkerMsPerJob: +(workerMs / Math.max(1, leases)).toFixed(2) })}`);
       }, 300_000);
 
-  it('processor down: waiting jobs fail after 60 seconds with a notice (cron tick), and new receipts are not queued at all', async () => {
+  it('processor down: waiting jobs fail after the deadline with a notice (cron tick), and new receipts are not queued at all', async () => {
     const users = await queueBacklog(20);
-    clock.now = () => T0 + 61_000; // no lease poll: the processor is down and the 60-second deadline has passed
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // no lease poll: the processor is down and the deadline has passed
     await runScheduled(env, '*/5 * * * *');
     await processOutbox(env);
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status = 'failed' AND error = 'timeout'`)[0]!.n).toBe(19);
     expect(lastReply(users[5]!)).toBe(t('en', 'verification_timeout'));
   });
 
-  it('a job waiting longer than 60 seconds is failed and never leased; one inside the window is leased', async () => {
+  it('a job waiting longer than the deadline is failed and never leased; one inside the window is leased', async () => {
     await queueBacklog(3); // two live jobs (#2 cancels)
-    clock.now = () => T0 + 30_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS / 2;
     expect((await lease()).status).toBe(200); // inside the window: leased
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     expect((await lease()).status).toBe(204); // the sweep failed both (queued and mid-read) and nothing expired is handed out
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status = 'failed' AND error = 'timeout'`)[0]!.n).toBe(2);
     expect(rows(`SELECT count(*) n FROM receipt_jobs WHERE status IN ('queued', 'processing')`)[0]!.n).toBe(0);
   });
 
-  it('MC-FINAL-OCR-011B: a result after the 60-second deadline is refused (409) and the customer told; a wrong lease token never posts', async () => {
+  it('MC-FINAL-OCR-011B: a result after the deadline is refused (409) and the customer told; a wrong lease token never posts', async () => {
     const [u] = await queueBacklog(2); // #2 cancels (helper), #1 is leased
     const r = await lease();
     const { id, lease: l } = r.json as { id: string; lease: string };
     const ok = { ok: true, fields: { provider: 'cbe', reference: 'FT26SYN1001A', amountMinor: 330000 } };
     expect((await post(id, 'not-the-lease-token', ok)).status).toBe(409);
-    clock.now = () => T0 + 61_000; // deadline passed (the lease itself runs 2 minutes)
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // deadline passed (the lease itself runs 2 minutes)
     expect((await post(id, l, ok)).status).toBe(409); // late result refused
     expect(rows(`SELECT status, error FROM receipt_jobs WHERE telegram_user_id = '${u}'`)).toEqual([{ status: 'failed', error: 'timeout' }]);
     await processOutbox(env);

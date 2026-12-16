@@ -8,8 +8,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
 import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
-import { clock, type Env } from '../../apps/worker/src/core.ts';
-import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
+import { ATTEMPT_DEADLINE_MS, clock, type Env } from '../../apps/worker/src/core.ts';
+import { BUTTONS, MESSAGES, t } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { createPoller } from '../../services/receipt-processor/poller.mjs';
 // @ts-expect-error untyped .mjs
@@ -176,7 +176,7 @@ describe('Test A: CBE, from the merchant SMS to the invitation', () => {
     await readOfficialReceipt({ amount: '3,300.00', total: '3,305.75', reference: 'FT26SYN0002B' });
     expect(money().credits).toBe(0);
     await typeReference(u, 'CBE', 'FT26SYN0001A');
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await poll();
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
     await processOutbox(env);
@@ -233,7 +233,7 @@ describe('Test B: telebirr, from the merchant SMS to the invitation', () => {
     await command(env, ADMIN, '/health');
     expect(lastReply(ADMIN)).toContain('Automatic Telebirr verification: Enabled, NOT READY (the merchant phone is not linked to the telebirr account: /associate)');
     await typeReference(u, 'telebirr', 'QAPAY00005');
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await poll();
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
     // The one-time link later records the waiting message; the customer's retry is then approved at once.
@@ -275,12 +275,12 @@ describe('required decisions with evidence that came through the real ingestion 
     expect(q<{ review_reason: string }>(`SELECT review_reason FROM payment_claims ORDER BY rowid DESC LIMIT 1`).review_reason).toContain('amount_mismatch');
     expect(lastReply(u)).toBe(t('en', 'amount_discrepancy'));
     await typeReference(u, 'telebirr', 'QANOTPAID1'); // never paid: no evidence
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await poll();
     await processOutbox(env);
     expect(lastReply(u)).toBe(t('en', 'verification_timeout'));
     expect(q(`SELECT status FROM enrollments`)).toEqual({ status: 'pending_payment' });
-    clock.now = () => T0 + 70_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 10_000;
     await telebirrSms('QAPAY10002');
     await typeReference(u, 'telebirr', 'QAPAY10002');
     expect(money()).toMatchObject({ alloc: 1, paid: 1 });
@@ -333,7 +333,7 @@ describe('required decisions with evidence that came through the real ingestion 
     await register(a);
     await telebirrSms('QAPAY50001');
     await sendReceipt(a, 'telebirr');
-    clock.now = () => T0 + 61_000; // the processor only gets to it after the deadline
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // the processor only gets to it after the deadline
     await readCustomerReceipts(...tb('QAPAY50001'));
     expect(n('payment_claims')).toBe(0);
     await processOutbox(env);
@@ -421,7 +421,7 @@ describe('/diagnose shows where the pipeline stops, without payment content', ()
     await register(u);
     await telebirrSms('QAPAY80001'); // captured, but the phone is not linked
     await typeReference(u, 'telebirr', 'QAPAY80001');
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await poll();
     await command(env, ADMIN, '/diagnose');
     const out = lastReply(ADMIN);
@@ -501,9 +501,9 @@ describe('MC-PRODUCTION-FINALIZATION-014: CBE ingestion blocker and retry eligib
     const u = '7990300002';
     await register(u);
     for (let i = 0; i < 5; i++) {
-      clock.now = () => T0 + i * 120_000;
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 60_000);
       await typeReference(u, 'telebirr', 'QAPAY00014');
-      clock.now = () => T0 + i * 120_000 + 61_000;
+      clock.now = () => T0 + i * (ATTEMPT_DEADLINE_MS + 60_000) + ATTEMPT_DEADLINE_MS + 1_000;
       await poll();
       await processOutbox(env);
     }
@@ -578,7 +578,7 @@ describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: /start reflects the current state
 
     await linkPhone();
     await typeReference(u, 'telebirr', 'QAOLD00001'); // no merchant payment with this reference
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
     await processOutbox(env);
@@ -772,7 +772,7 @@ describe('MC-LIVE-TESTING-018B: unpaid re-selection beside real claims', () => {
     await typeReference(u, 'telebirr', 'QARESEL001'); // no merchant evidence: waits, then ends by the deadline
     const old = () => q(`SELECT id, status, amount_minor, review_reason, reference_norm FROM payment_claims`);
     expect(old()).toMatchObject({ status: 'pending', amount_minor: 315000 });
-    clock.now = () => T0 + 120_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     const ended = old();
     expect(ended).toMatchObject({ status: 'rejected', amount_minor: 315000, review_reason: 'verification_timeout' });
@@ -1072,7 +1072,7 @@ describe('MC-LIVE-CORRECTIONS-019B: Telebirr principal versus total, provider an
     await register(a);
     await shot(a, 'QAS6NOEV01', screen('QAS6NOEV01', ['Amount: 3,000.00 (ETB)'], { principal_amount: '3,000.00 (ETB)' }));
     expect(claim('QAS6NOEV01')).toMatchObject({ status: 'pending' });
-    clock.now = () => T0 + 120_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(claim('QAS6NOEV01')).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
     await telebirrSms('QAS6DUP001');
@@ -1097,7 +1097,7 @@ describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
     await typeReference(u, 'CBE', 'FT26SYN0001A'); // the customer has paid and typed the FT reference
     expect(await run(async () => ({ ok: false, error: 'network' }))).toBe('done'); // e.g. the receipt host did not resolve
     expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 1, last_error: 'network' });
-    clock.now = () => T0 + 120_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
     expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('idle'); // not before the backoff
@@ -1155,6 +1155,185 @@ describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
   });
 });
 
+// MC-LIVE-CORRECTIONS-019C WO-01/02/06. ONE 120-second deadline per attempt (ATTEMPT_DEADLINE_MS, D-121), counted from acceptance and never
+// restarted. A fake clock moves time; nothing waits. The bank and Mistral are mocked.
+describe('MC-LIVE-CORRECTIONS-019C: the 120-second verification deadline and the two approved messages', () => {
+  const D = ATTEMPT_DEADLINE_MS;
+  const claimBy = (ref: string) => q<{ status: string; review_reason: string | null }>(`SELECT status, review_reason FROM payment_claims WHERE reference_norm = ? ORDER BY rowid DESC LIMIT 1`, ref);
+  const told = (u: string, text: string) => mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u && c.params.text === text).length;
+  const at = (ms: number) => {
+    clock.now = () => T0 + ms;
+  };
+  it('the constant is 120 s; the lease, the job and the claim are all counted from the same start', () => {
+    expect(D).toBe(120_000);
+  });
+
+  it('verified at once is approved at once (no waiting out the deadline); evidence 60-120 s later still approves; at 119 s nothing is rejected; just after 120 s it is', async () => {
+    await linkPhone();
+    const [a, b, c] = ['7990980001', '7990980002', '7990980003'];
+    for (const u of [a, b, c]) await register(u);
+    await telebirrSms('QADL000001');
+    at(0);
+    await typeReference(a, 'telebirr', 'QADL000001');
+    expect(claimBy('QADL000001').status).toBe('approved'); // evidence already there: immediately
+    at(0);
+    await typeReference(b, 'telebirr', 'QADL000002'); // no evidence yet
+    expect(claimBy('QADL000002').status).toBe('pending');
+    at(D - 1_000);
+    await runScheduled(env, '* * * * *');
+    expect(claimBy('QADL000002').status).toBe('pending'); // 119 s: still open
+    at(D);
+    await runScheduled(env, '* * * * *');
+    expect(claimBy('QADL000002').status).toBe('pending'); // the boundary itself belongs to the attempt
+    at(90_000);
+    await telebirrSms('QADL000002'); // evidence 90 s in: between 60 and 120
+    expect(claimBy('QADL000002').status).toBe('approved');
+    at(0);
+    await typeReference(c, 'telebirr', 'QADL000003');
+    at(D + 1_000);
+    await runScheduled(env, '* * * * *');
+    expect(claimBy('QADL000003')).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    await telebirrSms('QADL000003'); // evidence after the expiry: a credit, never an allocation to the expired claim
+    expect(claimBy('QADL000003').status).toBe('rejected');
+    expect(q(`SELECT count(*) n FROM allocations WHERE claim_id = (SELECT id FROM payment_claims WHERE reference_norm = 'QADL000003')`)).toEqual({ n: 0 });
+    expect(q(`SELECT status FROM incoming_credits WHERE reference_norm = 'QADL000003'`)).toEqual({ status: 'available' });
+  });
+
+  it('reading and evidence share ONE deadline: a screenshot read at 50 s with evidence at 100 s is approved; evidence at 125 s after the receipt is not; Check Status moves nothing', async () => {
+    await linkPhone();
+    const [a, b] = ['7990980004', '7990980005'];
+    await register(a);
+    await register(b);
+    at(0);
+    await sendReceipt(a, 'telebirr'); // the job is queued at 0 s
+    at(50_000);
+    await readCustomerReceipts(...tb('QADL000004')); // read 50 s in; the claim inherits the job's start, not its own
+    expect(claimBy('QADL000004').status).toBe('pending');
+    at(100_000);
+    await command(env, a, '/status'); // looking restarts nothing
+    expect(lastReply(a)).toBe(t('en', 'status_awaiting_credit'));
+    await telebirrSms('QADL000004'); // 100 s after the receipt (50 s after the claim): inside the one deadline
+    expect(claimBy('QADL000004').status).toBe('approved');
+    const base = 200_000; // a second customer, later in the same test
+    at(base);
+    await sendReceipt(b, 'telebirr');
+    at(base + 55_000);
+    await readCustomerReceipts(...tb('QADL000005'));
+    expect(claimBy('QADL000005').status).toBe('pending');
+    at(base + D + 5_000); // 65 s after the claim, 125 s after the receipt: expired although the claim itself is young
+    await command(env, b, '/status');
+    await runScheduled(env, '* * * * *');
+    expect(claimBy('QADL000005')).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    await telebirrSms('QADL000005');
+    expect(claimBy('QADL000005').status).toBe('rejected');
+  });
+
+  it('a processor lease taken late ends at the same deadline, and a job retried or re-leased never gets a fresh 120 s', async () => {
+    await linkPhone();
+    const u = '7990980006';
+    await register(u);
+    at(0);
+    await sendReceipt(u, 'telebirr'); // leased once, at 0 s, then the processor "dies"
+    at(100_000);
+    const again = await poll(); // re-leased by a restarted processor 100 s in: only what is left
+    expect((again.json as { leaseMs: number }).leaseMs).toBe(D - 100_000);
+    at(D + 1_000);
+    expect((await poll()).status).toBe(204); // nothing is handed out after the deadline
+    await runScheduled(env, '* * * * *');
+    expect(q(`SELECT status, error FROM receipt_jobs`)).toEqual({ status: 'failed', error: 'timeout' });
+  });
+
+  it('Message A when a receipt or a typed reference is accepted; Message B once at the deadline (EN and AM); never after an allocation; /start and Status do not repeat it', async () => {
+    await linkPhone();
+    // English: receipt, then typed reference.
+    const e = '7990980007';
+    await register(e);
+    at(0);
+    await sendReceipt(e, 'telebirr');
+    expect(lastReply(e)).toBe(t('en', 'receipt_received')); // the short file acknowledgement
+    expect(lastReply(e)).not.toBe(A.en);
+    await readCustomerReceipts(...tb('QADL000007')); // claim pending (no evidence)
+    await processOutbox(env);
+    expect(lastReply(e)).toBe(A.en); // Message A when the receipt has been read and verification is under way, once
+    expect(told(e, A.en)).toBe(1);
+    at(D + 1_000);
+    await runScheduled(env, '* * * * *');
+    await processOutbox(env);
+    expect(lastReply(e)).toBe(B.en);
+    expect(told(e, B.en)).toBe(1);
+    expect(labelsOf(e)).toEqual([BUTTONS.receipt_again.en, BUTTONS.support.en]);
+    await command(env, e, '/start');
+    await command(env, e, '/status');
+    await processOutbox(env);
+    await runScheduled(env, '* * * * *');
+    await processOutbox(env);
+    expect(told(e, B.en)).toBe(1); // told once, when it ended (016A)
+    // Amharic: typed reference.
+    const am = '7990980008';
+    await startIn(env, am, 'am');
+    await tap(env, am, BUTTONS.register.am);
+    await tap(env, am, 'M_S Trading');
+    await tap(env, am, BUTTONS.complete.am);
+    await poll();
+    at(200_000);
+    await tap(env, am, BUTTONS.receipt.am);
+    await tap(env, am, 'telebirr');
+    await command(env, am, 'QADL000008');
+    expect(lastReply(am)).toBe(A.am);
+    at(200_000 + D + 1_000);
+    await runScheduled(env, '* * * * *');
+    await processOutbox(env);
+    expect(lastReply(am)).toBe(B.am);
+    expect(told(am, B.am)).toBe(1);
+    // No timeout message after a successful allocation.
+    const ok = '7990980009';
+    await register(ok);
+    await telebirrSms('QADL000009');
+    await typeReference(ok, 'telebirr', 'QADL000009');
+    await processOutbox(env);
+    at(2 * D);
+    await runScheduled(env, '* * * * *');
+    await processOutbox(env);
+    expect(told(ok, B.en)).toBe(0);
+    expect(claimBy('QADL000009').status).toBe('approved');
+  });
+
+  it('definite rejections keep their own messages: a used reference and a wrong principal are not "delayed"', async () => {
+    await linkPhone();
+    const [a, b] = ['7990980010', '7990980011'];
+    await register(a);
+    await register(b);
+    await telebirrSms('QADL000010');
+    await typeReference(a, 'telebirr', 'QADL000010');
+    await processOutbox(env);
+    await typeReference(b, 'telebirr', 'QADL000010'); // someone else's paid reference
+    await processOutbox(env);
+    expect(lastReply(b)).toBe(t('en', 'payment_used'));
+    expect(told(b, B.en)).toBe(0);
+    at(5_000);
+    await telebirrSms('QADL000011', '2,900.00');
+    await typeReference(b, 'telebirr', 'QADL000011');
+    await processOutbox(env);
+    expect(lastReply(b)).toBe(t('en', 'amount_discrepancy'));
+    expect(told(b, B.en)).toBe(0);
+  });
+
+  it('the approved wording is exact, in both languages: bold through Telegram HTML, no literal Markdown, no Message 1', () => {
+    expect(A.en).toBe('⏳ <b>Verifying Your Payment</b>\n\nWe are currently verifying your transaction. This may take up to 2 minutes.\n\nPlease wait while we complete the verification. You do not need to submit another receipt or make another payment.');
+    expect(B.en).toBe('⚠️ <b>Payment Verification Delayed</b>\n\nWe could not complete your payment verification within 2 minutes.\n\nIf you have already transferred the money, please do not make another payment.\n\nTry submitting your existing transaction reference again later or contact our support team for assistance.');
+    expect(A.am).toBe('⏳ <b>ክፍያዎ በመረጋገጥ ላይ ነው</b>\n\nግብይትዎን በአሁኑ ጊዜ እያረጋገጥን ነው። ይህ እስከ 2 ደቂቃ ድረስ ሊወስድ ይችላል።\n\nማረጋገጫውን እስክንጨርስ እባክዎ ይጠብቁ። ሌላ ደረሰኝ ማስገባት ወይም ሌላ ክፍያ መፈጸም አያስፈልግዎትም።');
+    expect(B.am).toBe('⚠️ <b>የክፍያ ማረጋገጫ ዘግይቷል</b>\n\nየክፍያዎን ማረጋገጫ በ2 ደቂቃ ውስጥ ማጠናቀቅ አልቻልንም።\n\nገንዘቡን አስቀድመው አስተላልፈው ከሆነ፣ እባክዎ ሌላ ክፍያ አይፈጽሙ።\n\nያለዎትን የግብይት ማጣቀሻ (Transaction Reference) በኋላ ላይ እንደገና ለማስገባት ይሞክሩ ወይም ለእርዳታ የድጋፍ ቡድናችንን ያነጋግሩ።');
+    for (const m of [A.en, A.am, B.en, B.am]) expect(m).not.toMatch(/\*\*|__|#/);
+    expect(t('en', 'verification_timeout')).toBe(B.en);
+    expect(t('am', 'claim_received')).toBe(A.am);
+    expect(t('en', 'receipt_received')).toBe('✔️ Receipt received. We are checking your payment details.'); // the file acknowledgement is unchanged
+    // The rejected pre-payment warning ("Message 1") is not anywhere in the catalogue or on the payment screens.
+    expect(JSON.stringify(MESSAGES)).not.toMatch(/before you (pay|make a payment)|transfer.*2 minutes|ከመክፈልዎ በፊት/i);
+  });
+});
+const A = { en: t('en', 'claim_received'), am: t('am', 'claim_received') };
+const B = { en: t('en', 'verification_timeout'), am: t('am', 'verification_timeout') };
+
 // MC-CBE-JSON-INTEGRATION-016. The official transaction-detail JSON (mocked: no CBE service is contacted) through the unchanged
 // Worker enrichment, cross-validation, credit and automatic matching.
 describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the existing pipeline', () => {
@@ -1197,7 +1376,7 @@ describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the e
     expect(q<{ v: string }>(`SELECT verification_status v FROM merchant_transactions`).v).not.toBe('corroborated');
     expect(money().credits).toBe(0);
     await typeReference(u, 'CBE', 'FT26SYN0001A');
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'rejected' });
     expect(money()).toMatchObject({ alloc: 0, paid: 0 });

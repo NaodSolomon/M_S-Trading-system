@@ -7,7 +7,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { t } from '../../apps/worker/src/telegram/messages.ts';
 import { receiptImage } from '../../services/receipt-processor/fixtures.mjs';
 import { T0, clock, lastReply, makeEnv, mockTelegram, processOutbox, startIn, tap, webhook } from '../helpers/env.ts';
-import type { Env } from '../../apps/worker/src/core.ts';
+import { ATTEMPT_DEADLINE_MS, type Env } from '../../apps/worker/src/core.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 let servers: Server[] = [];
@@ -120,7 +120,7 @@ describe('receipt processor service', () => {
     expect(db.raw.prepare('SELECT count(*) n, min(reference_norm) r FROM payment_claims').get()).toEqual({ n: 1, r: 'FT26SYN0001A' });
   }, 90_000);
 
-  it('WO-088 / MC-FINAL-OCR-011B: a processor killed mid-job: the job fails at its 60-second deadline, the customer is told once, nothing is read twice', async () => {
+  it('WO-088 / MC-FINAL-OCR-011B: a processor killed mid-job: the job fails at its deadline, the customer is told once, nothing is read twice', async () => {
     const { env, db } = makeEnv({ RECEIPT_PROCESSOR_TOKEN: TOKEN });
     const U = '7900000003';
     await queuedReceipt(env, U);
@@ -132,7 +132,7 @@ describe('receipt processor service', () => {
     first.p.kill('SIGKILL');
     await first.done;
     expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'processing', attempts: 1 });
-    clock.now = () => T0 + 61_000; // the 60-second attempt deadline has passed (the lease itself runs 2 minutes)
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000; // the attempt deadline (120 s) has passed
     expect((await runProcessor(await forwarder(env), TOKEN, '--once')).code).toBe(0); // the restarted processor's poll fails the expired job; nothing to read
     expect(db.raw.prepare('SELECT status, attempts FROM receipt_jobs').get()).toEqual({ status: 'failed', attempts: 1 });
     await processOutbox(env);

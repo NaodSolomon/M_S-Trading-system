@@ -34,13 +34,13 @@ Totals: 68 messages, 26 buttons, 17 entries awaiting owner review.
 | `reference_unreadable` | EN-20 | approved (spec) | — | ⚠️ ከደረሰኝዎ ላይ የግብይት ማጣቀሻ ቁጥሩን (Transaction reference) ማንበብ አልቻልንም። እባክዎ የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) በጽሑፍ ያስገቡ። |
 | `enter_reference` | EN-21/EN-22 | approved (spec) | — | ✏️ ከክፍያ ደረሰኝዎ ወይም ከክፍያ ማሳወቂያ መልዕክትዎ ላይ ያለውን የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡ። |
 | `invalid_reference` | EN-23 | approved (spec) | — | ⚠️ እባክዎ ትክክለኛ የግብይት ማጣቀሻ ቁጥር (Transaction reference / Transaction number / Transaction ID) ያስገቡና እንደገና ይሞክሩ። |
-| `claim_received` | EN-24 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ደርሶናል። ክፍያዎ እየተረጋገጠ ነው። |
+| `claim_received` | EN-24 | approved (spec) | — | ⏳ <b>ክፍያዎ በመረጋገጥ ላይ ነው</b><br><br>ግብይትዎን በአሁኑ ጊዜ እያረጋገጥን ነው። ይህ እስከ 2 ደቂቃ ድረስ ሊወስድ ይችላል።<br><br>ማረጋገጫውን እስክንጨርስ እባክዎ ይጠብቁ። ሌላ ደረሰኝ ማስገባት ወይም ሌላ ክፍያ መፈጸም አያስፈልግዎትም። |
 | `claim_open` | EN-25 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ቀድሞውኑ እየተረጋገጠ ነው። |
 | `status_awaiting_credit` | EN-26 | approved (spec) | — | ⌛ የክፍያ ዝርዝርዎ ደርሶናል፤ ግብይቱን ለማረጋገጥ እየጠበቅን ነው። |
 | `status_review` | EN-27 | approved (spec) | — | ⌛ ክፍያዎ በመገምገም ላይ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን። |
 | `amount_discrepancy` | EN-28 | approved (spec) | — | ⚠️ የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
 | `claim_rejected` | EN-29 | approved (spec) | — | ⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ። |
-| `verification_timeout` | D-109 | approved (spec) | — | የክፍያ ማረጋገጫው ከተጠበቀው በላይ ጊዜ እየወሰደ ነው። እባክዎ ቆይተው እንደገና ይሞክሩ። |
+| `verification_timeout` | D-109 | approved (spec) | — | ⚠️ <b>የክፍያ ማረጋገጫ ዘግይቷል</b><br><br>የክፍያዎን ማረጋገጫ በ2 ደቂቃ ውስጥ ማጠናቀቅ አልቻልንም።<br><br>ገንዘቡን አስቀድመው አስተላልፈው ከሆነ፣ እባክዎ ሌላ ክፍያ አይፈጽሙ።<br><br>ያለዎትን የግብይት ማጣቀሻ (Transaction Reference) በኋላ ላይ እንደገና ለማስገባት ይሞክሩ ወይም ለእርዳታ የድጋፍ ቡድናችንን ያነጋግሩ። |
 | `payment_used` | EN-30 | approved (spec) | — | ⚠️ ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ። |
 | `access_granted` | EN-31 | approved (spec) | expiry_date_time_EAT | 🎉 ክፍያዎ ተረጋግጧል። እንኳን ወደ <b>2027 The Elite Circle Masterclass</b> በደህና መጡ!<br><br>የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ።<br><br>መጋበዣዎ በ <b>{expiry_date_time_EAT}</b> (በአዲስ አበባ ሰዓት አቆጣጠር) ያበቃል። |
 | `invite_existing` | EN-32 | approved (spec) | — | 🎟 ክፍያዎ ተረጋግጧል። የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ። |

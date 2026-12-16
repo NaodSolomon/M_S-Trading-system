@@ -11,7 +11,7 @@ import { createReader } from '../../services/receipt-processor/reader.mjs';
 import { workerResult } from '../../services/receipt-processor/fields.mjs';
 import { receiptImage, receiptPdf } from '../../services/receipt-processor/fixtures.mjs';
 import { ADMIN, BOT_TOKEN, T0, call, clock, command, lastButtons, lastReply, makeEnv, mockTelegram, press, processOutbox, startIn, tap, webhook, WEBHOOK_SECRET } from '../helpers/env.ts';
-import type { Env } from '../../apps/worker/src/core.ts';
+import { ATTEMPT_DEADLINE_MS, type Env } from '../../apps/worker/src/core.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -438,7 +438,7 @@ describe('native receipt conversation (WO-071..076, final EN-16..EN-24 flow)', (
     await tap(env, U, 'Send Another Receipt');
     await sendFile(U, await receiptImage({ provider: 'cbe' }), 'photo', 'second');
     await processor.lease();
-    clock.now = () => T0 + 61_000;
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     await processOutbox(env);
     expect(q(`SELECT status, lease_token FROM receipt_jobs WHERE file_unique_id = 'second'`)).toEqual({ status: 'failed', lease_token: null });

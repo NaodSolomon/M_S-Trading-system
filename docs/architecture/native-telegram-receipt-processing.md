@@ -49,7 +49,7 @@ Why not inside the Worker: OCR needs about 0.3–3 s of CPU per receipt and abou
 | Size | 10 MB (declared size, streamed download cap in the Worker and again in the processor) |
 | Dimensions | Photo sizes over 10,000 px are skipped. The processor reads image headers and refuses over 10,000 px a side or 25 MP before decoding (lowered from 40 MP in MC-OVERNIGHT-002 after load testing) (decompression bombs) |
 | PDF | More than 10 pages refused; first 3 pages read. Encrypted PDFs give `encrypted`, malformed ones `malformed`. `isEvalSupported:false`, no XFA, no font loading, no auto-fetch: embedded content is never executed |
-| Time | Job limit 60 s in the processor. On timeout the OCR worker is replaced, and the abandoned job is stopped before its next step. Lease 2 min, 2 attempts. A job not picked up within 3 min fails as `timeout` and the customer is told |
+| Time | Job limit 60 s in the processor (a local read only; the customer's whole attempt is 120 s since 019C). On timeout the OCR worker is replaced, and the abandoned job is stopped before its next step. Lease 2 min, 2 attempts. A job not picked up within 3 min fails as `timeout` and the customer is told |
 | Duplicates | Unique (enrollment, Telegram `file_unique_id`). The same file while reading gets "still reading". After reading, the stored result is reused. One open job per user |
 | Rate limit | None per customer since MC-LIVE-TESTING-018 (D-118): one active job per customer, the same file once per enrollment |
 | Concurrency | One job at a time per processor. The lease update is atomic, so several processors could share the queue (not needed at this volume) |

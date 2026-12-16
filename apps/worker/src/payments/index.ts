@@ -207,7 +207,7 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
   const manual = cfg.manualApprovalOverride;
 
   if (!manual) {
-    // 60-second deadline: the attempt expires whether or not evidence turns up later (late results are rejected); the
+    // 120-second deadline (ATTEMPT_DEADLINE_MS): the attempt expires whether or not evidence turns up later (late results are rejected); the
     // merchant credit is untouched, so the customer's retry is matched at once. A claim left in review by an earlier
     // release has no reviewer any more: it is retired the same way.
     const late = clock.now() - Date.parse(await attemptStart(db, claim)) > ATTEMPT_DEADLINE_MS;
@@ -270,7 +270,7 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
 
 /**
  * MC-FINAL-RELEASE-012 (WO-06): the absolute deadline counts from acceptance of the verification attempt. A claim the
- * receipt reader created inherits the receipt job's start, so reading and the evidence wait share one 60 seconds. The
+ * receipt reader created inherits the receipt job's start, so reading and the evidence wait share one deadline (120 s). The
  * same file sent again later (a reused job) is a new attempt: then the claim's own time counts.
  */
 async function attemptStart(db: D1Database, claim: { created_at: string; entry_method: string | null; receipt_job_id: string | null }) {
@@ -279,7 +279,7 @@ async function attemptStart(db: D1Database, claim: { created_at: string; entry_m
   return job && Date.parse(claim.created_at) - Date.parse(job.created_at) <= ATTEMPT_DEADLINE_MS ? job.created_at : claim.created_at;
 }
 
-/** Ends open claims whose 60 seconds are over (and retires review leftovers) when no human queue exists. Cron and processor polls. */
+/** Ends open claims whose deadline (120 s) is over (and retires review leftovers) when no human queue exists. Cron and processor polls. */
 export async function expireClaimAttempts(env: Env): Promise<number> {
   if (config(env).manualApprovalOverride) return 0;
   const cutoff = new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
