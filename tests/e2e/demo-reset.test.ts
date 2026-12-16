@@ -85,28 +85,70 @@ describe('enabled: repeatable demonstrations for an unregistered account', () =>
   });
 
   // MC-LIVE-TESTING-018: every customer, no allowlist. An enrolled customer's conversation is replayed; the enrollment is never touched.
-  const enrollment = () => q('SELECT count(*) n, min(id) id, min(price_minor) p, min(status) s FROM enrollments');
-  it('an unpaid, enrolled customer restarts at the language picker and replays the registration; the enrollment, price and attribution stay', async () => {
+  const enr = () => q('SELECT id, price_minor p, pricing_basis b, affiliate_id a, status FROM enrollments');
+  it('018B: an unpaid enrollment is restarted and re-priced for a different category; same enrollment, no second one', async () => {
     await startIn(env, U, 'en');
     await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Complete Registration');
-    const before = { e: enrollment(), p: row(), audit: q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`) };
+    const first = enr();
+    expect(first).toMatchObject({ b: 'client_ads', a: null, status: 'pending_payment' });
+    // 1. The whole journey again, now choosing Bertemios.
     await command(env, U, '/start');
     expect(lastReply(U)).toBe(t('en', 'welcome_language'));
-    expect(row()).toEqual({ ...before.p, language: null }); // attribution untouched
+    expect(row()).toEqual({ language: null, s: null, m: null, a: null }); // restarted
     await tap(env, U, 'English');
     expect(lastReply(U)).toBe(t('en', 'direct_welcome'));
     await tap(env, U, 'Register Now');
-    expect(lastButtons(U).map(([l]) => l)).toContain('Complete Registration');
-    expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false); // the recorded source is not asked again
+    expect(lastButtons(U).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']); // the ordinary question, nothing else selectable
+    await tap(env, U, 'Bertemios');
     await tap(env, U, 'Complete Registration');
-    expect(lastReply(U)).toContain('pending payment verification');
-    expect(enrollment()).toEqual(before.e); // no second enrollment, same price
-    expect(q(`SELECT count(*) n FROM audit_log WHERE action <> 'demo_reset'`)).toEqual(before.audit);
-    await command(env, U, '/start'); // again and again: still one enrollment
+    const second = enr();
+    expect(second).toMatchObject({ id: first.id, b: 'influencer2', a: null, status: 'pending_payment' });
+    expect(second.p).toBe(300000); // Bertemios pays 3,000
+    expect(lastReply(U)).toContain('3,000 Birr');
+    expect(row()).toMatchObject({ s: 'influencer2', m: 'self_reported' });
+    expect(q('SELECT count(*) n FROM enrollments').n).toBe(1);
+    expect(q(`SELECT count(*) n FROM audit_log WHERE action = 'enrollment_reselected'`).n).toBe(1);
+    // 2. Again, now through the validated Kmoney link (the only way to get that category).
+    await command(env, U, '/start ref_CREATOR');
+    expect(row()).toMatchObject({ s: 'influencer1', m: 'affiliate_link', language: null });
+    await tap(env, U, 'English');
+    await tap(env, U, 'Register Now');
+    expect(lastButtons(U).some(([, d]) => d.startsWith('src:'))).toBe(false);
+    await tap(env, U, 'Complete Registration');
+    expect(enr()).toMatchObject({ id: first.id, b: 'influencer1_link', status: 'pending_payment', p: 300000 });
+    expect(enr().a).toBeTruthy(); // the validated affiliate
+    // 3. And back to M_S Trading: the Kmoney link is gone with the reset, never inherited.
     await command(env, U, '/start');
-    expect(enrollment()).toEqual(before.e);
+    await tap(env, U, 'English');
+    await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
+    expect(enr()).toMatchObject({ id: first.id, b: 'client_ads', a: null, p: first.p });
+    expect(q('SELECT count(*) n FROM enrollments').n).toBe(1);
+  });
+
+  it('018B: the database refuses a re-pricing without the authorization, for a paid enrollment, and while a claim is open', async () => {
+    await startIn(env, U, 'en');
+    await tap(env, U, 'Register Now');
+    await tap(env, U, 'M_S Trading');
+    await tap(env, U, 'Complete Registration');
+    const id = enr().id as string;
+    const reprice = () => db.raw.prepare('UPDATE enrollments SET price_minor = 1000, affiliate_id = NULL, pricing_basis = ? WHERE id = ?').run('influencer2', id);
+    expect(reprice).toThrow(/immutable/); // no authorization row: the original rule
+    expect(() => db.raw.prepare('UPDATE enrollments SET pricing_basis = ? WHERE id = ?').run('influencer2', id)).toThrow(/immutable/);
+    db.raw.prepare(`INSERT INTO settings (key, value) VALUES (?, '1')`).run(`enrollment_reselect:${id}`);
+    db.raw.prepare(`INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, created_at) VALUES ('c_open', ?, 'telebirr', 'QAOPEN0001', 315000, '2026-12-11')`).run(id);
+    expect(reprice).toThrow(/immutable/); // a claim is open
+    db.raw.prepare(`UPDATE payment_claims SET status = 'rejected' WHERE id = 'c_open'`).run();
+    expect(() => db.raw.prepare('UPDATE enrollments SET participant_id = ? WHERE id = ?').run('p_other', id)).toThrow(); // identity never
+    expect(() => db.raw.prepare(`UPDATE enrollments SET currency = 'ETB', campaign_id = 'x' WHERE id = ?`).run(id)).toThrow();
+    reprice(); // authorized, unpaid, no open claim: the one permitted case
+    expect(enr()).toMatchObject({ p: 1000, b: 'influencer2' });
+    db.raw.prepare(`UPDATE enrollments SET status = 'paid' WHERE id = ?`).run(id);
+    expect(() => db.raw.prepare('UPDATE enrollments SET price_minor = 5 WHERE id = ?').run(id)).toThrow(/immutable/); // paid: final, authorization or not
+    expect(q(`SELECT status, amount_minor FROM payment_claims WHERE id = 'c_open'`)).toEqual({ status: 'rejected', amount_minor: 315000 }); // the claim keeps its own amount
   });
 
   it('no allowlist or role: any account restarts, and one account never affects another', async () => {

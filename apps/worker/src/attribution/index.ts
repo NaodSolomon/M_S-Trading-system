@@ -2,7 +2,7 @@
 // The first recorded source is final (DB trigger). Only an admin correction, with a reason and an append-only
 // correction row, can change it, and a correction never changes an existing enrollment's price.
 import { categoryOf, priceForCategory, SELF_REPORT_SOURCES, type CampaignPrices, type Category, type SelfReportSource } from '@mc/domain';
-import { auditStmt, clock, config, getCampaign, nowIso, randomId, type Env } from '../core.ts';
+import { auditStmt, clock, config, getCampaign, getSetting, nowIso, randomId, type Env } from '../core.ts';
 
 export interface ParticipantRow {
   id: string;
@@ -19,6 +19,19 @@ const CHOICE_CODES: Record<string, SelfReportSource> = { i2: 'influencer2', ad: 
 const CODE_OF = Object.fromEntries(Object.entries(CHOICE_CODES).map(([k, v]) => [v, k])) as Record<SelfReportSource, string>;
 export const CALLBACK_RE = /^src:([a-z0-9]{12}):(i2|ad)$/;
 export const QUESTION = 'How did you hear about our Trading Masterclass?'; // website copy; the bot uses messages.ts
+
+// MC-LIVE-TESTING-018B. DEMONSTRATION RESET (DEMO_RESET_ON_START=true, never in production) of a customer who already has an enrollment.
+//   'reselect' = unpaid: the questionnaire and links work again and Complete Registration re-prices the enrollment (reselectEnrollment).
+//   'replay'   = paid (or any other final state): the conversation is replayed; the choice is kept in settings and NEVER written to the
+//                participant or the enrollment, so genuine attribution, commission, entitlement and access cannot change.
+export const replayKey = (tgId: string) => `demo_replay:${tgId}`;
+export const replayChoiceKey = (tgId: string) => `demo_choice:${tgId}`;
+export type ReplayMode = 'reselect' | 'replay';
+export async function replayModeOf(env: Env, tgId: string): Promise<ReplayMode | null> {
+  if (!config(env).demoReset) return null; // setting off, missing, malformed or production: ordinary behaviour, whatever is left in settings
+  const v = await getSetting(env.DB, replayKey(tgId));
+  return v === 'reselect' || v === 'replay' ? v : null;
+}
 
 export function participantByTelegram(db: D1Database, tgId: string) {
   return db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id, language FROM participants WHERE telegram_user_id = ?').bind(tgId).first<ParticipantRow>();
@@ -86,15 +99,26 @@ export async function answerPrompt(env: Env, tgId: string, data: string): Promis
   const camp = await getCampaign(db);
   if (!camp) return { ok: false, reason: 'no_campaign' };
   const now = nowIso();
+  const mode = await replayModeOf(env, tgId);
+  if (mode === 'replay') {
+    // Paid customer replaying the demonstration: the answer is a display choice only; no participant or enrollment row is written.
+    const k = await db.batch([
+      db
+        .prepare(`INSERT INTO settings (key, value) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ? AND campaign_id = ? AND expires_at > ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`)
+        .bind(replayChoiceKey(tgId), source, tgId, m[1]!, camp.id, now),
+      db.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ?').bind(tgId, m[1]!),
+    ]);
+    return k[0]!.meta.changes === 1 ? { ok: true, source } : { ok: false, reason: 'expired_or_used' };
+  }
   const r = await db.batch([
     db
       .prepare(
         `UPDATE participants SET acquisition_source = ?, attribution_method = 'self_reported', source_selected_at = ?
          WHERE telegram_user_id = ? AND acquisition_source IS NULL
            AND EXISTS (SELECT 1 FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ? AND campaign_id = ? AND expires_at > ?)
-           AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.participant_id = participants.id)`,
+           AND (? = 1 OR NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.participant_id = participants.id))`,
       )
-      .bind(source, now, tgId, tgId, m[1]!, camp.id, now),
+      .bind(source, now, tgId, tgId, m[1]!, camp.id, now, mode === 'reselect' ? 1 : 0),
     db.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'attribution_recorded', ?, ? WHERE changes() = 1`).bind(now, `tg:${tgId}`, tgId, JSON.stringify({ source, method: 'self_reported' })),
     // Single use: a matching nonce is consumed whatever the outcome.
     db.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ? AND nonce = ?').bind(tgId, m[1]!),
@@ -102,7 +126,7 @@ export async function answerPrompt(env: Env, tgId: string, data: string): Promis
   if (r[0]!.meta.changes === 1) return { ok: true, source };
   const p = await participantByTelegram(db, tgId);
   if (p?.acquisition_source) return { ok: false, reason: 'already_recorded' };
-  if (p && (await db.prepare('SELECT 1 FROM enrollments WHERE participant_id = ?').bind(p.id).first())) return { ok: false, reason: 'enrolled' };
+  if (p && mode !== 'reselect' && (await db.prepare('SELECT 1 FROM enrollments WHERE participant_id = ?').bind(p.id).first())) return { ok: false, reason: 'enrolled' };
   return { ok: false, reason: 'expired_or_used' };
 }
 

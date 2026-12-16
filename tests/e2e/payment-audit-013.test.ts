@@ -7,6 +7,7 @@
 // FICTIONAL evidence, in-memory database, mock Telegram, synthetic device key. Nothing live, nothing billed.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../apps/worker/src/index.ts';
+import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
 import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
@@ -706,14 +707,29 @@ describe('MC-LIVE-TESTING-018: global demonstration reset beside real payments',
     expect(link).toBeTruthy();
     const before = moneyAndMail();
     expect(before).toMatchObject({ alloc: 1, ent: 1, paid: 1, enrollments: 1, emails: 1 });
+    const own = () => ({
+      participant: q(`SELECT acquisition_source s, attribution_method m, attribution_affiliate_id a FROM participants WHERE telegram_user_id = ?`, u),
+      enrollment: q(`SELECT id, price_minor, pricing_basis, affiliate_id, status, created_at FROM enrollments`),
+      commission: q(`SELECT count(*) n, coalesce(sum(commission_minor), 0) m FROM commission_earnings`),
+    });
+    const genuine = own();
+    expect(genuine.enrollment).toMatchObject({ pricing_basis: 'influencer1_link', status: 'paid' });
     DEMO_ON();
-    for (let i = 0; i < 3; i++) {
-      await command(env, u, '/start'); // repeated /start
+    // The paid Kmoney customer replays the journey as M_S Trading, as Bertemios and through the link: all display only.
+    for (const pick of ['M_S Trading', 'Bertemios', 'link'] as const) {
+      await command(env, u, pick === 'link' ? '/start ref_CREATOR' : '/start'); // repeated /start
       expect(lastReply(u)).toBe(t('en', 'welcome_language'));
       await tap(env, u, 'English');
       await tap(env, u, 'Register Now');
+      if (pick === 'link') expect(lastButtons(u).some(([, d]) => d.startsWith('src:'))).toBe(false); // the link answers the question
+      else {
+        expect(lastButtons(u).map(([l]) => l)).toEqual(['Bertemios', 'M_S Trading']);
+        await tap(env, u, pick);
+        expect(lastReply(u)).toMatch(pick === 'M_S Trading' ? /3,150 Birr/ : /3,000 Birr/); // the discount of the category just chosen
+      }
       await tap(env, u, 'Complete Registration');
       await processOutbox(env);
+      expect(own()).toEqual(genuine); // attribution, commission, entitlement, price: the genuine record
     }
     expect(moneyAndMail()).toEqual(before); // no second enrollment, allocation, commission, invitation or influencer email
     expect(inviteLinkFor(u)).toBe(link);
@@ -741,6 +757,96 @@ describe('MC-LIVE-TESTING-018: global demonstration reset beside real payments',
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'approved' });
     expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+  });
+});
+
+describe('MC-LIVE-TESTING-018B: unpaid re-selection beside real claims', () => {
+  const DEMO_ON = () => {
+    env = { ...env, DEMO_RESET_ON_START: 'true' };
+  };
+  it('an ended claim is kept as it was; after re-selecting the category the customer pays the NEW price and is admitted; the old claim is never judged again', async () => {
+    await boot();
+    await linkPhone();
+    const u = '7990910001';
+    await register(u, 'direct'); // M_S Trading: 3,150
+    await typeReference(u, 'telebirr', 'QARESEL001'); // no merchant evidence: waits, then ends by the deadline
+    const old = () => q(`SELECT id, status, amount_minor, review_reason, reference_norm FROM payment_claims`);
+    expect(old()).toMatchObject({ status: 'pending', amount_minor: 315000 });
+    clock.now = () => T0 + 120_000;
+    await runScheduled(env, '* * * * *');
+    const ended = old();
+    expect(ended).toMatchObject({ status: 'rejected', amount_minor: 315000, review_reason: 'verification_timeout' });
+    DEMO_ON();
+    await command(env, u, '/start');
+    await tap(env, u, 'English');
+    await tap(env, u, 'Register Now');
+    await tap(env, u, 'Bertemios');
+    await tap(env, u, 'Complete Registration');
+    expect(lastReply(u)).toContain('3,000 Birr');
+    expect(q(`SELECT price_minor, pricing_basis, status FROM enrollments`)).toEqual({ price_minor: 300000, pricing_basis: 'influencer2', status: 'pending_payment' });
+    expect(old()).toEqual(ended); // the history is untouched and keeps its own amount
+    // Pays the new price: the old claim's reference is not special, a fresh one is.
+    await telebirrSms('QARESEL002', '3,000.00');
+    await typeReference(u, 'telebirr', 'QARESEL002');
+    expect(q(`SELECT status FROM payment_claims WHERE reference_norm = 'QARESEL002'`)).toEqual({ status: 'approved' });
+    await processOutbox(env);
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+    expect(old()).toEqual(ended);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    // Now paid: another reset replays only. Nothing can re-price it.
+    await command(env, u, '/start');
+    await tap(env, u, 'English');
+    await tap(env, u, 'Register Now');
+    await tap(env, u, 'M_S Trading');
+    await tap(env, u, 'Complete Registration');
+    expect(q(`SELECT price_minor, pricing_basis, status FROM enrollments`)).toEqual({ price_minor: 300000, pricing_basis: 'influencer2', status: 'paid' });
+  });
+  it('a claim being verified blocks the change, and the enrollment is re-priced only by the demo path', async () => {
+    await boot();
+    const u = '7990910002';
+    await register(u, 'direct');
+    await typeReference(u, 'telebirr', 'QARESEL003'); // open claim
+    DEMO_ON();
+    await command(env, u, '/start');
+    expect(lastReply(u)).not.toBe(t('en', 'welcome_language')); // no picker: nothing was reset
+    expect(q(`SELECT price_minor, pricing_basis FROM enrollments`)).toEqual({ price_minor: 315000, pricing_basis: 'client_ads' });
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'pending' });
+    // Setting off: the door is closed even if a customer holds an old button.
+    env = { ...env, DEMO_RESET_ON_START: 'false' };
+    expect(q(`SELECT count(*) n FROM settings WHERE key LIKE 'enrollment_reselect:%'`).n).toBe(0); // nothing left behind
+  });
+});
+
+describe('MC-LIVE-TESTING-018B: the five-claims allowance (D-115) is per enrollment and untouched by demonstration reset', () => {
+  it('one customer reaching it does not affect another; a reset keeps the count; rejected and repeated references count; both providers share it', async () => {
+    await boot();
+    const A = '7990920001';
+    const B = '7990920002';
+    await register(A, 'direct');
+    await register(B, 'direct');
+    const enrollment = (u: string) => q<{ id: string; status: string; price_minor: number }>(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
+    const attempt = async (u: string, provider: 'cbe' | 'telebirr', ref: string) => {
+      const r = await submitClaim(env, enrollment(u), provider, ref, undefined, `tg:${u}`);
+      if ('claimId' in r) db.raw.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = 'verification_timeout' WHERE id = ? AND status IN ('pending','review')`).run(r.claimId);
+      return r;
+    };
+    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT001'))).toBe(true);
+    expect('claimId' in (await attempt(A, 'cbe', 'FT26LIM00001'))).toBe(true); // the other provider counts in the same allowance
+    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT001'))).toBe(true); // the same reference again is another attempt
+    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT003'))).toBe(true);
+    expect('claimId' in (await attempt(A, 'cbe', 'FT26LIM00002'))).toBe(true);
+    expect(await attempt(A, 'telebirr', 'QALIMIT006')).toEqual({ error: 'too_many_claims' });
+    env = { ...env, DEMO_RESET_ON_START: 'true' };
+    await command(env, A, '/start');
+    await tap(env, A, 'English');
+    await tap(env, A, 'Register Now');
+    await tap(env, A, 'Bertemios');
+    await tap(env, A, 'Complete Registration'); // re-selected: the same enrollment, the same allowance
+    expect(await attempt(A, 'telebirr', 'QALIMIT007')).toEqual({ error: 'too_many_claims' });
+    expect('claimId' in (await attempt(B, 'telebirr', 'QALIMIT101'))).toBe(true); // B is unaffected
+    // After 24 hours the oldest attempts leave the window.
+    clock.now = () => T0 + 86_400_000 + 60_000;
+    expect('claimId' in (await attempt(A, 'telebirr', 'QALIMIT008'))).toBe(true);
   });
 });
 

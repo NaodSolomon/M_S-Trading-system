@@ -40,6 +40,39 @@ export async function createEnrollment(env: Env, camp: Campaign, participant: Pa
   return { created: ins.meta.changes === 1 };
 }
 
+/**
+ * MC-LIVE-TESTING-018B, DEMONSTRATION RESET ONLY (the caller checks DEMO_RESET_ON_START, which is never true in production): re-prices an
+ * UNPAID enrollment for the category the participant has just chosen. The enrollment keeps its id, so its claim history stays attached
+ * and untouched (a decided claim is final and keeps its own amount). Needs migration 0014: the immutability triggers allow this update
+ * only while an authorization row exists for this enrollment, the enrollment is pending_payment and no claim is open or approved; the row
+ * is written and removed around the update. 'refused' = nothing changed (a claim is being verified, the enrollment is not unpaid, no source,
+ * or the database refused).
+ */
+export async function reselectEnrollment(env: Env, camp: Campaign, participant: ParticipantRow, actor: string): Promise<'changed' | 'refused'> {
+  const category = categoryOfRow(participant);
+  const db = env.DB;
+  const e = await db.prepare(`SELECT id, price_minor, pricing_basis FROM enrollments WHERE participant_id = ? AND campaign_id = ? AND status = 'pending_payment'`).bind(participant.id, camp.id).first<{ id: string; price_minor: number; pricing_basis: string | null }>();
+  if (category === 'pending' || !e) return 'refused';
+  const key = `enrollment_reselect:${e.id}`;
+  const price = priceOf(env, camp, category);
+  try {
+    const r = await db.batch([
+      db.prepare(`INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = '1'`).bind(key),
+      db
+        .prepare(`UPDATE enrollments SET affiliate_id = ?, price_minor = ?, pricing_basis = ?, created_at = ? WHERE id = ? AND status = 'pending_payment'`)
+        .bind(category === 'influencer1_link' ? participant.attribution_affiliate_id : null, price, category, nowIso(), e.id),
+      db.prepare('DELETE FROM settings WHERE key = ?').bind(key),
+    ]);
+    if (r[1]!.meta.changes !== 1) return 'refused';
+    await auditStmt(db, actor, 'enrollment_reselected', e.id, { demo: true, from: { basis: e.pricing_basis, priceMinor: e.price_minor }, to: { basis: category, priceMinor: price } }).run();
+    return 'changed';
+  } catch {
+    return 'refused'; // a trigger said no (claim open, not unpaid) or migration 0014 is not applied
+  } finally {
+    await db.prepare('DELETE FROM settings WHERE key = ?').bind(key).run().catch(() => undefined);
+  }
+}
+
 /** What the receipt said and what the customer stated (migration 0006). Every value may be null: never filled with the fee. */
 export interface ClaimEvidence {
   entryMethod: 'receipt' | 'receipt_partial' | 'manual';

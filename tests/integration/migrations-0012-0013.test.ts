@@ -12,7 +12,7 @@ describe('0012 and 0013 on an existing database', () => {
     const d = createD1();
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const at = files.findIndex((f) => f.startsWith('0012_'));
-    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013']); // no other later migration, no duplicate number
+    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014']); // 0014 (MC-LIVE-TESTING-018B, triggers only) is the only later migration; no duplicate number
     expect(new Set(files.map((f) => f.slice(0, 4))).size).toBe(files.length);
     for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     seed(d);
@@ -33,6 +33,11 @@ describe('0012 and 0013 on an existing database', () => {
     const before = snapshot();
     for (const f of files.slice(at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     expect(snapshot()).toEqual(before);
+    // 0014 replaced two triggers only: the paid enrollment above is still immutable, with or without any authorization row.
+    expect(() => x(`UPDATE enrollments SET price_minor = 1 WHERE id = 'e_mig1'`)).toThrow(/immutable/);
+    x(`INSERT INTO settings (key, value) VALUES ('enrollment_reselect:e_mig1', '1')`);
+    expect(() => x(`UPDATE enrollments SET price_minor = 1, pricing_basis = 'influencer2' WHERE id = 'e_mig1'`)).toThrow(/immutable/);
+    x(`DELETE FROM settings WHERE key = 'enrollment_reselect:e_mig1'`);
     expect(d.raw.prepare(`SELECT count(*) n FROM merchant_transactions`).get()).toEqual({ n: 0 });
     expect(d.raw.prepare(`SELECT count(*) n FROM merchant_account_associations`).get()).toEqual({ n: 0 });
     // The new tables work against the old rows.
