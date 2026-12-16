@@ -259,7 +259,7 @@ describe('presentation of financial and security controls is unchanged', () => {
     await tap(env, U, 'Register Now');
     await tap(env, U, 'M_S Trading');
     await tap(env, U, 'Complete Registration');
-    expect(lastReply(U)).toContain('Your registration has been completed'); // registration is open without payment collection
+    expect(lastReply(U)).toContain('Your enrollment is pending payment verification'); // registration is open without payment collection
     await command(env, U, '/pay');
     expect(lastReply(U)).toBe(t('en', 'payment_unavailable')); // the payment step is not
   });

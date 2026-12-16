@@ -29,7 +29,7 @@ async function telegramJourney(user: string, how: { link?: string; answer?: stri
   }
   expect(lastReply(user)).toMatch(/^🎉 Congratulations![\s\S]*<b><s>3,300 Birr<\/s> ➔ 3,(000|150) Birr<\/b>$/); // the discount comes first
   await tap(env, user, 'Complete Registration');
-  expect(lastReply(user)).toMatch(/^🎉 Your registration has been completed\.[\s\S]*Enrollment fee: <b><s>3,300 Birr<\/s> ➔ 3,(000|150) Birr<\/b>/);
+  expect(lastReply(user)).toMatch(/^⏳ Your enrollment is pending payment verification\.[\s\S]*Enrollment fee: <b><s>3,300 Birr<\/s> ➔ 3,(000|150) Birr<\/b>/);
   await tap(env, user, 'Submit Receipt');
   expect(lastButtons(user).map(([l]) => l)).toEqual(['CBE', 'telebirr', 'Cancel']);
   await tap(env, user, provider);
@@ -137,7 +137,8 @@ describe('Telegram claim conversation safety', () => {
     const claimId = q<{ id: string }>(`SELECT id FROM payment_claims`).id;
     await command(env, ADMIN, `/reject ${claimId} no matching statement line (synthetic)`);
     await say(U, '/status');
-    expect(lastReply(U)).toMatch(/could not verify your payment details/);
+    // 016A: the rejection was answered when it happened; Status now shows the pending-payment menu, from which the customer resubmits.
+    expect(lastReply(U)).toMatch(/Your enrollment is pending payment verification/);
     for (const t of ['/pay', 'telebirr', 'TBSECOND0001']) await say(U, t);
     expect(n('payment_claims')).toBe(2);
     expect(q(`SELECT amount_minor FROM payment_claims WHERE status = 'pending'`)).toEqual({ amount_minor: 315000 });
@@ -159,7 +160,7 @@ describe('Telegram claim conversation safety', () => {
   it('payment collection off: registration still completes at the quoted price, /pay says payment is not open', async () => {
     ({ env, db } = makeEnv({ PAYMENT_FLOW_ENABLED: 'false' }));
     await registered();
-    expect(lastReply(U)).toMatch(/Your registration has been completed/);
+    expect(lastReply(U)).toMatch(/Your enrollment is pending payment verification/);
     expect(n('enrollments')).toBe(1);
     await say(U, '/pay');
     expect(lastReply(U)).toBe(t('en', 'payment_unavailable'));

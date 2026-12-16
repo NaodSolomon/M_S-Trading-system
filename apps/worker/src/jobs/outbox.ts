@@ -5,6 +5,7 @@ import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
 import { renderNotice, sendReply } from '../telegram/customer.ts';
 import { deliverStaffReply } from '../support/index.ts';
+import { sendPaymentReport } from '../reports/daily.ts';
 
 const MAX_ATTEMPTS = 5;
 const LEASE_MS = 5 * 60_000;
@@ -20,6 +21,8 @@ const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<
   report: async () => 'skipped',
   // 007C WO-224: staff answers from the dashboard. Notes are skipped by the handler; an unknown outcome is not re-sent.
   support_reply: (env, p) => deliverStaffReply(env, p),
+  // 016A temporary demonstration mode: the influencer report for one confirmed payment (retries reuse the provider idempotency key).
+  influencer_report: (env, p) => sendPaymentReport(env, p.allocationId!),
   document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
 };
 

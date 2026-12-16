@@ -66,7 +66,7 @@ describe('About (TG-WO-001..004)', () => {
     await command(env, U, '/about');
     expect(labels()).toEqual(['የእኔ ምዝገባ', 'ዋና ማውጫ', 'ድጋፍ ያግኙ']);
     await tap(env, U, 'የእኔ ምዝገባ');
-    expect(lastReply(U)).toContain('ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።');
+    expect(lastReply(U)).toContain('ምዝገባዎ የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው።');
   });
 
   it('without a saved language, the language comes first and the About text follows in it', async () => {
@@ -179,9 +179,9 @@ describe('/status covers the payment steps without changing them (TG-WO-007)', (
     await tap(env, U, 'Submit Receipt');
     clock.now = () => T0 + 31 * 60_000;
     await command(env, U, '/status');
-    expect(lastReply(U)).toContain('Your registration has been completed.');
+    expect(lastReply(U)).toContain('Your enrollment is pending payment verification.');
     await command(env, U, '/start');
-    expect(lastReply(U)).toContain('Your registration has been completed.');
+    expect(lastReply(U)).toContain('Your enrollment is pending payment verification.');
     expect(labels()).not.toContain('Continue');
   });
 

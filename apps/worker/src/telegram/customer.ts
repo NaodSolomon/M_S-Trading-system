@@ -355,7 +355,11 @@ async function status(ctx: Ctx): Promise<BotReply> {
     if (claim && (claim.status === 'pending' || claim.status === 'review')) return claimStatusView(ctx, claim);
     const f = await getFlow(db, ctx.who.id);
     if (f && f.enrollment_id === e.id) return stepStatusView(ctx, f);
-    return claim ? claimStatusView(ctx, claim) : await registeredView(ctx, e);
+    // MC-CUSTOMER-FLOW-AND-REPORTING-016A: an ended attempt is history; its outcome was sent when it ended. /start and Status show the
+    // pending-payment menu (Submit Receipt) instead of repeating it ("verification is taking longer" read as still running).
+    // Only a payment already used or of a different amount keeps its explanation: the customer must act differently.
+    const reasons = (claim?.review_reason ?? '').split(',');
+    return claim && (reasons.includes('credit_allocated') || reasons.includes('amount_mismatch')) ? claimStatusView(ctx, claim) : await registeredView(ctx, e);
   }
   if (e.status !== 'paid' || e.entitlement !== 'active') return view(ctx, msg(ctx, 'access_inactive'), [supportRow(ctx)]);
   return inviteView(ctx, await customerInvite(ctx.env, ctx.who.id, false));
@@ -501,7 +505,7 @@ async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotR
 }
 
 /** Messages that can follow a claim submission; queued by name when the claim is created outside a reply. */
-const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'too_many_claims', 'invalid_reference', 'registration_closed', 'claim_failed', 'status'] as const;
+const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'too_many_claims', 'invalid_reference', 'registration_closed', 'claim_failed', 'claim_ended', 'status'] as const;
 type SubmitView = (typeof SUBMIT_VIEWS)[number];
 const isSubmitView = (v: unknown): v is SubmitView => (SUBMIT_VIEWS as readonly unknown[]).includes(v);
 
@@ -518,12 +522,22 @@ async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string
   if (!e || !f.provider) return 'status';
   const r = await submitClaim(env, e, f.provider, reference, undefined, `tg:${tgId}`, evidence);
   // An attempt the automatic verification already ended is answered from the claim itself (EN-29/EN-28/EN-30), never as "being verified".
-  if (!('error' in r)) return r.outcome === 'rejected' ? 'status' : 'claim_received';
+  if (!('error' in r)) return r.outcome === 'rejected' ? 'claim_ended' : 'claim_received';
   if (r.error === 'claim_already_open') return 'claim_open';
   if (r.error === 'too_many_claims') return 'too_many_claims';
   if (r.error === 'invalid_reference') return 'invalid_reference';
   if (r.error === 'enrollment_paused') return 'registration_closed';
   return r.error.startsWith('enrollment_') ? 'status' : 'claim_failed';
+}
+
+async function endedClaimView(ctx: Ctx): Promise<BotReply> {
+  const claim = await ctx.env.DB.prepare(
+    `SELECT c.status, c.review_reason FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id
+     WHERE p.telegram_user_id = ? ORDER BY c.created_at DESC LIMIT 1`,
+  )
+    .bind(ctx.who.id)
+    .first<{ status: string; review_reason: string | null }>();
+  return claim ? claimStatusView(ctx, claim) : status(ctx);
 }
 
 function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
@@ -541,6 +555,8 @@ function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
       return view(ctx, msg(ctx, v), [[nav(L, 'menu', 'menu'), nav(L, 'support', 'support')]]);
     case 'claim_failed':
       return view(ctx, msg(ctx, v), [[nav(L, 'try_again', 'receipt'), nav(L, 'support', 'support')]]);
+    case 'claim_ended':
+      return endedClaimView(ctx); // the answer to this submission: its outcome, once (status() treats it as history afterwards)
     default:
       return status(ctx);
   }

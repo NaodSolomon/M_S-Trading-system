@@ -74,7 +74,7 @@ describe('six acquisition journeys, with payment collection disabled', () => {
       expect(q('SELECT count(*) n FROM enrollments')).toEqual({ n: 0 }); // the discount message registers nothing yet
       // 5. Complete registration while payment collection is disabled; repeated presses create nothing twice.
       await press(env, u, 'n:complete'); // the Complete Registration button of the discount message
-      expect(lastReply(u)).toMatch(L === 'en' ? /Your registration has been completed/ : /ምዝገባዎ ተጠናቋል/);
+      expect(lastReply(u)).toMatch(L === 'en' ? /Your enrollment is pending payment verification/ : /ምዝገባዎ የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው/);
       expect(q('SELECT count(*) n, min(price_minor) p FROM enrollments')).toEqual({ n: 1, p: j.price });
       await press(env, u, 'n:complete'); // a repeated press creates nothing and announces nothing twice
       await command(env, u, '/start');

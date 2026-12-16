@@ -46,6 +46,9 @@ export interface Env {
   EMAIL_TEST_RECIPIENT?: string; // non-production only: the one address real email may reach; production ignores it
   INFLUENCER_1_EMAIL?: string; // unset -> reports are generated but never delivered
   INFLUENCER_REPORT_ENABLED?: string; // 'false' stops generation
+  // MC-CUSTOMER-FLOW-AND-REPORTING-016A: 'daily' (default, the commercial policy: one report a day after Addis midnight) or
+  // 'per_payment' (TEMPORARY demonstration: one report per confirmed Kmoney/Bertemios payment, to EMAIL_TEST_RECIPIENT only).
+  INFLUENCER_REPORT_MODE?: string;
   REPORT_DELAY_MINUTES?: string; // after Addis midnight; default 5 (00:05 EAT)
   EMAIL_MODE?: string; // disabled (default) | mock | resend
   // Live email (WO-090): all of these, or nothing is sent. The key is a Worker secret, never a var.
@@ -95,6 +98,7 @@ export function config(env: Env) {
     // Founder-approved commercial names (007C WO-209); stable internal ids stay influencer1/influencer2.
     influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Kmoney', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Bertemios' },
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
+    reportMode: env.INFLUENCER_REPORT_MODE === 'per_payment' ? ('per_payment' as const) : ('daily' as const),
     supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
     demoReset: env.DEMO_RESET_ON_START === 'true' && env.ENVIRONMENT !== 'production',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,

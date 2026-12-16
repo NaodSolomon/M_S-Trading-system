@@ -23,7 +23,7 @@ Totals: 69 messages, 26 buttons, 17 entries awaiting owner review.
 | `registration_closed` | EN-09 | approved (spec) | — | ⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ። |
 | `no_campaign` | EN-10 | approved (spec) | — | ⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም። |
 | `register_needs_source` | EN-11 | approved (spec) | — | 📍 ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ? |
-| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee_line | 🎉 ምዝገባዎ ተጠናቋል።<br><br>የምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code><br><br>የምዝገባ ክፍያ፦ {fee_line}<br><br>ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው። |
+| `registered` | EN-12 | approved (spec) | masked_enrollment_id, fee_line | ⏳ ምዝገባዎ የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው።<br><br>የምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code><br><br>የምዝገባ ክፍያ፦ {fee_line} |
 | `not_registered` | EN-13 | approved (spec) | — | 📍 እስካሁን አልተመዘገቡም። |
 | `payment_info` | EN-14 | approved (spec) | payment_information, fee | 💸 {payment_information}<br><br>💵 የሚከፍሉት መጠን፦ <b>{fee} ብር</b><br><br>⚠️ የይለፍ ቃልዎን (Password)፣ ፒን (PIN) ወይም የአንድ ጊዜ የማረጋገጫ ኮድዎን (OTP) ለማንም አያጋሩ። |
 | `payment_info_fallback` | EN-15 | approved (spec) | — | ⌛ የክፍያ ዝርዝር መረጃዎች በ M_S Trading በኩል ይቀርባሉ። |

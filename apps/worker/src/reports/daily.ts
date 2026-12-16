@@ -3,7 +3,7 @@
 // same row -> transport -> acknowledgement. Bounded retries; an unknown outcome is 'ambiguous' and only an
 // admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'. Real delivery
 // (Resend) needs EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, RESEND_API_KEY, EMAIL_FROM and a real recipient.
-import { addisDate, AFFILIATE_COMMISSION_MINOR, lastCompletedReportDay, rate, rate2 } from '@mc/domain';
+import { addisDate, addisDayStart, AFFILIATE_COMMISSION_MINOR, lastCompletedReportDay, rate, rate2 } from '@mc/domain';
 import { alertAdmins, clock, config, getCampaign, liveEmailProblems, nowIso, randomId, type Env } from '../core.ts';
 import { computeAnalytics, loadDataset, type Dataset } from '../analytics/index.ts';
 
@@ -19,7 +19,8 @@ export interface ReportSnapshot {
   campaignName: string;
   periodStartDate: string; // Addis calendar date covered
   generatedAt: string;
-  link: { period: Block; toDate: ToDate }; // validated affiliate-link customers only (WO-055)
+  link: { period: Block; toDate: ToDate }; // validated affiliate-link customers only (WO-055); Bertemios: questionnaire answers (016A demonstration)
+  source?: 'questionnaire'; // 016A: absent = the validated affiliate link
   // Snapshots generated before MC-INTEGRATION-005A also hold a 'selfReported' block; it is never rendered.
 }
 interface Block {
@@ -50,8 +51,9 @@ interface ToDate {
 
 /** Only aggregate counts of Influencer 1's validated-link customers: no names, IDs, references, self-reported
  *  answers, other sources or client-wide totals. */
-export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number): ReportSnapshot {
-  const part = (category: 'influencer1_link') => {
+export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: string }, influencerName: string, day: { start: number; end: number }, now: number, category: 'influencer1_link' | 'influencer2' = 'influencer1_link'): ReportSnapshot {
+  const link = category === 'influencer1_link';
+  const part = () => {
     const p = computeAnalytics(ds, day, { categories: [category] }, now);
     const c = computeAnalytics(ds, { start: Math.min(Date.parse(campaign.opens_at), day.start), end: day.end }, { categories: [category] }, now);
     return {
@@ -65,10 +67,9 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
         verifiedRevenueMinor: p.activity.verifiedRevenueMinor,
         registrationRate: p.cohort.registrationRate,
         paymentRate: p.cohort.paymentRate,
-        // Same ledger and function as the dashboard (analytics.affiliate), so the two always reconcile.
-        commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR,
-        commissionMinor: p.affiliate.commissionMinor,
-        companyShareMinor: p.affiliate.companyShareMinor,
+        // Same ledger and function as the dashboard (analytics.affiliate), so the two always reconcile. Bertemios earns no
+        // commission (pricing decision): no commission rows at all.
+        ...(link ? { commissionPerPaymentMinor: AFFILIATE_COMMISSION_MINOR, commissionMinor: p.affiliate.commissionMinor, companyShareMinor: p.affiliate.companyShareMinor } : {}),
       },
       // Campaign to date, as of the end of the reported day (events after it are not included).
       toDate: {
@@ -78,20 +79,19 @@ export function buildSnapshot(ds: Dataset, campaign: { name: string; opens_at: s
         paymentRate: rate(c.activity.verifiedPayments, c.activity.newUsers),
         registrations: c.activity.registrationCompleted,
         conversion: rate2(c.activity.verifiedPayments, c.activity.registrationCompleted),
-        commissionMinor: c.affiliate.commissionMinor,
-        companyShareMinor: c.affiliate.companyShareMinor,
+        ...(link ? { commissionMinor: c.affiliate.commissionMinor, companyShareMinor: c.affiliate.companyShareMinor } : {}),
       },
     };
   };
-  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part('influencer1_link') };
+  return { influencerName, campaignName: campaign.name, periodStartDate: addisDate(day.start), generatedAt: new Date(now).toISOString(), link: part(), ...(link ? {} : { source: 'questionnaire' as const }) };
 }
 
 const etb = (minor: number) => `${Math.trunc(minor / 100).toLocaleString('en-US')}.${String(Math.abs(minor % 100)).padStart(2, '0')} ETB`;
 const pct = (v: number | null) => (v === null ? 'n/a' : `${v}%`);
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
-/** `test` is only for the one-off acceptance send (scripts/email-live-test.mjs): it replaces the subject and adds a
- *  SYNTHETIC banner above the approved layout. The scheduled reports never pass it. */
+/** `test` replaces the subject and adds a banner above the approved layout: the one-off acceptance send
+ *  (scripts/email-live-test.mjs) and the 016A per-payment demonstration. The daily reports never pass it. */
 export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; banner: string }) {
   const subject = test?.subject ?? `${BRAND} daily report for ${s.influencerName}: ${s.periodStartDate}`;
   const rows = (b: Block): [string, string][] => [
@@ -127,6 +127,7 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
     ['Conversion to date (verified ÷ users)', pct(t.paymentRate)],
   ];
   const period = `${s.periodStartDate} 00:00 to 24:00 (Addis Ababa time)`;
+  const section = s.source === 'questionnaire' ? `Customers who chose ${s.influencerName} in the questionnaire` : 'Your affiliate link (validated)';
   const commissionNote = s.link.period.commissionMinor === undefined
     ? 'No commission is calculated in this report.'
     : 'Commission is 500 ETB for each verified paying customer from your link; pending, failed, rejected and duplicate payments earn none. Commission shown is earned, not yet paid; the M_S Trading share is before other expenses.';
@@ -136,7 +137,7 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
     subject,
     `Reporting period: ${period}`,
     '',
-    'YOUR AFFILIATE LINK (validated)',
+    s.source === 'questionnaire' ? section.toUpperCase() : 'YOUR AFFILIATE LINK (validated)', // the approved daily text, unchanged
     ...rows(s.link.period).map(([k, v]) => `- ${k}: ${v}`),
     'Campaign to date:',
     ...toDate(s.link.toDate).map(([k, v]) => `- ${k}: ${v}`),
@@ -153,7 +154,7 @@ export function renderReportEmail(s: ReportSnapshot, test?: { subject: string; b
 ${test ? `<p style="margin:0 0 16px;padding:10px 12px;border-radius:6px;background:#fef3c7;color:#78350f;font-size:13px;font-weight:700">${esc(test.banner)}</p>` : ''}<p style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#0f3d2e;font-weight:700">${BRAND}</p>
 <h1 style="font-size:20px;margin:4px 0 4px;color:#0f172a">Daily report for ${esc(s.influencerName)}</h1>
 <p style="margin:0;font-size:14px;color:#475569">${esc(s.campaignName)} · Reporting period: ${esc(period)}</p>
-${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaign to date: affiliate link', toDate(s.link.toDate))}
+${table(section, rows(s.link.period))}${table(s.source === 'questionnaire' ? 'Campaign to date: questionnaire' : 'Campaign to date: affiliate link', toDate(s.link.toDate))}
 <p style="margin:24px 0 0;font-size:12px;color:#64748b">${esc(disclaimer)}</p></td></tr></table></td></tr></table></body></html>`;
   return { subject, text, html };
 }
@@ -238,7 +239,7 @@ function emailTransport(env: Env): Transport | null {
 /** Idempotent: one snapshot per completed Addis day (unique key). Safe to run on every cron tick. */
 export async function generateDailyReports(env: Env): Promise<number> {
   const cfg = config(env);
-  if (!cfg.reportEnabled) return 0;
+  if (!cfg.reportEnabled || cfg.reportMode !== 'daily') return 0; // 016A: never both modes at once
   const db = env.DB;
   const camp = await getCampaign(db);
   if (!camp) return 0;
@@ -277,7 +278,7 @@ interface ReportRow {
 
 /** Delivers due reports. With delivery disabled nothing changes: rows stay queued and visible as pending. */
 export async function deliverDailyReports(env: Env, limit = 10): Promise<{ delivered: number; failed: number }> {
-  const transport = emailTransport(env);
+  const transport = config(env).reportMode === 'daily' ? emailTransport(env) : null; // 016A: queued daily rows wait while the demonstration runs
   if (!transport) return { delivered: 0, failed: 0 };
   const db = env.DB;
   const recipient = env.INFLUENCER_1_EMAIL?.trim();
@@ -314,6 +315,36 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
     }
   }
   return { delivered, failed };
+}
+
+/**
+ * MC-CUSTOMER-FLOW-AND-REPORTING-016A, TEMPORARY demonstration (INFLUENCER_REPORT_MODE=per_payment): the report for one confirmed,
+ * allocated Kmoney or Bertemios payment, sent only to EMAIL_TEST_RECIPIENT. Same snapshot and layout as the daily report, covering
+ * the payment's Addis day up to now (database figures only: allocations, commission ledger). 'skipped' when the mode, the switch,
+ * the transport or the recipient is missing; a provider error throws and the outbox retries with the same idempotency key.
+ */
+export async function sendPaymentReport(env: Env, allocationId: string): Promise<'skipped' | undefined> {
+  const cfg = config(env);
+  const to = env.EMAIL_TEST_RECIPIENT?.trim();
+  const transport = cfg.reportEnabled && cfg.reportMode === 'per_payment' && to ? emailTransport(env) : null;
+  if (!transport || !to) return 'skipped';
+  const db = env.DB;
+  const row = await db.prepare('SELECT a.created_at, e.pricing_basis FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ?').bind(allocationId).first<{ created_at: string; pricing_basis: string }>();
+  const camp = await getCampaign(db);
+  if (!row || !camp || (row.pricing_basis !== 'influencer1_link' && row.pricing_basis !== 'influencer2')) return 'skipped';
+  const ds = await loadDataset(db);
+  if (!ds) return 'skipped';
+  const now = clock.now();
+  const start = addisDayStart(addisDate(Date.parse(row.created_at)))!;
+  const end = Math.min(start + DAY_MS, Math.max(now, Date.parse(row.created_at)) + 1);
+  const name = row.pricing_basis === 'influencer1_link' ? cfg.influencerNames.influencer1 : cfg.influencerNames.influencer2;
+  const s = buildSnapshot(ds, camp, name, { start, end }, now, row.pricing_basis);
+  const upTo = new Date(end - 1 + 3 * 3600_000).toISOString().slice(11, 16);
+  const email = renderReportEmail(s, {
+    subject: `${BRAND} report for ${name}: payment confirmed, ${s.periodStartDate}`,
+    banner: `Demonstration report, sent because a payment was confirmed (temporary mode). Figures cover ${s.periodStartDate} from 00:00 to ${upTo} Addis Ababa time.`,
+  });
+  await transport.send({ to, ...email, idempotencyKey: `influencer-report:${allocationId}` });
 }
 
 export async function resendReport(env: Env, actor: string, id: string, reason: string): Promise<string> {

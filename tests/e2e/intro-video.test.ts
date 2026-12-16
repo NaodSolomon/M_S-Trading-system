@@ -52,7 +52,7 @@ describe('registration', () => {
       expect(videos(u)).toBe(1); // answering sent no second video
       expect(q('SELECT count(*) n FROM enrollments')).toEqual({ n: 0 }); // the video registered nobody
       await press(env, u, 'n:complete');
-      expect(lastReply(u)).toMatch(L === 'en' ? /registration has been completed/ : /ምዝገባዎ ተጠናቋል/);
+      expect(lastReply(u)).toMatch(L === 'en' ? /enrollment is pending payment verification/ : /ምዝገባዎ የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው/);
       expect(videos(u)).toBe(1); // Complete Registration sent none
       expect(q('SELECT count(*) n, min(price_minor) p FROM enrollments')).toEqual({ n: 1, p: j.f === '3,150' ? 315000 : 300000 });
       expect(q('SELECT (SELECT count(*) FROM commission_earnings) c, (SELECT count(*) FROM allocations) a, (SELECT count(*) FROM entitlements) e, (SELECT count(*) FROM invites) i')).toEqual({ c: 0, a: 0, e: 0, i: 0 });

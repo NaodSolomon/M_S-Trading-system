@@ -63,7 +63,7 @@ describe('Flow B questionnaire', () => {
     expect(q(`SELECT count(*) n FROM enrollments`)).toEqual({ n: 0 }); // the answer registers nothing yet
     expect(lastButtons(U).map(([l]) => l)).toEqual(['Complete Registration', 'Contact Support']);
     await tap(env, U, 'Complete Registration');
-    expect(lastReply(U)).toContain('Your registration has been completed.');
+    expect(lastReply(U)).toContain('Your enrollment is pending payment verification.');
     expect(q(`SELECT acquisition_source, attribution_method FROM participants`)).toEqual({ acquisition_source: source, attribution_method: 'self_reported' });
     // Web enrollment without any source or link uses the recorded answer.
     const e = await enroll(env, U, undefined, null);

@@ -81,11 +81,13 @@ export const MESSAGES = {
   registration_closed: { ids: 'EN-09', approved: true, en: '⌛ Registration is not open at the moment. Please check again later.', am: '⌛ ምዝገባ በአሁኑ ጊዜ ክፍት አይደለም። እባክዎ ቆይተው እንደገና ይሞክሩ።' },
   no_campaign: { ids: 'EN-10', approved: true, en: '⌛ No masterclass is open for registration right now.', am: '⌛ በአሁኑ ጊዜ ለምዝገባ ክፍት የሆነ ማስተርክላስ የለም።' },
   register_needs_source: { ids: 'EN-11', approved: true, en: '📍 Before you register, how did you hear about our masterclass?', am: '📍 ከመመዝገብዎ በፊት፣ ስለ ማስተርክላሳችን ከየት ሰሙ?' },
+  // MC-CUSTOMER-FLOW-AND-REPORTING-016A (founder decision): nothing says "registration completed" before the payment is verified;
+  // the pending statement, once, comes first (founder wording, both languages).
   registered: {
     ids: 'EN-12',
     approved: true,
-    en: '🎉 Your registration has been completed.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: {fee_line}\n\nYour enrollment is pending payment verification.',
-    am: '🎉 ምዝገባዎ ተጠናቋል።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ {fee_line}\n\nምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
+    en: '⏳ Your enrollment is pending payment verification.\n\nEnrollment ID: <code>{masked_enrollment_id}</code>\n\nEnrollment fee: {fee_line}',
+    am: '⏳ ምዝገባዎ የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው።\n\nየምዝገባ መለያ (Enrollment ID)፦ <code>{masked_enrollment_id}</code>\n\nየምዝገባ ክፍያ፦ {fee_line}',
   },
   not_registered: { ids: 'EN-13', approved: true, en: '📍 You have not registered yet.', am: '📍 እስካሁን አልተመዘገቡም።' },
 

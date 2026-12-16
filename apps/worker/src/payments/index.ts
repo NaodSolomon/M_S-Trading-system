@@ -132,6 +132,18 @@ export async function allocate(
     db
       .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'payment_allocated', ?, ? WHERE ${has}`)
       .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason, allocationId }), allocationId),
+    // MC-CUSTOMER-FLOW-AND-REPORTING-016A, TEMPORARY demonstration mode: one report email per confirmed influencer payment, queued
+    // with the allocation (never without it) and sent by the outbox, so an email failure cannot touch the payment or the invitation.
+    ...(config(env).reportMode === 'per_payment'
+      ? [
+          db
+            .prepare(
+              `INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) SELECT ?, 'influencer_report', ?, ?, ?, ?
+               FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ? AND e.pricing_basis IN ('influencer1_link', 'influencer2')`,
+            )
+            .bind(randomId('o_'), `influencer-report:${allocationId}`, JSON.stringify({ allocationId }), now, now, allocationId),
+        ]
+      : []),
     ...(terms
       ? [
           db

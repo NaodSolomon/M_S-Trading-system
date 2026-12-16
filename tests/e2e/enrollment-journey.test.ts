@@ -138,7 +138,7 @@ describe('registration-only operation (Configuration A)', () => {
     await tap(env, u, 'Register Now');
     await tap(env, u, 'M_S Trading');
     await tap(env, u, 'Complete Registration');
-    expect(lastReply(u)).toMatch(/Your registration has been completed/);
+    expect(lastReply(u)).toMatch(/Your enrollment is pending payment verification/);
     await command(env, u, '/status');
     expect(lastReply(u)).toContain('<b><s>3,300 Birr</s> ➔ 3,150 Birr</b>');
     await command(env, u, '/help');

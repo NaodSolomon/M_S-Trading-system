@@ -19,6 +19,7 @@ import { createEnrichmentWorker, type Reader, type Retrieved } from '../../servi
 import { ADMIN, call, command, inviteLinkFor, joinRequest, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
 import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
 import { cbeSms, receiptHtml, type ReceiptOpts } from '../fixtures/cbe-enrichment.ts';
+import { generateDailyReports, mockEmail } from '../../apps/worker/src/reports/daily.ts';
 import { CBE_MD, cbeAnn, TB_MD, tbAnn, type Ann } from '../fixtures/mistral-012.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
@@ -554,5 +555,128 @@ describe('MC-FINAL-E2E-015: the six payment journeys end in admission, with no a
     expect(n('joins')).toBe(1);
     expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 }); // exactly once
     noAdminStep();
+  });
+});
+
+// MC-CUSTOMER-FLOW-AND-REPORTING-016A. /start shows the customer's current state; an ended attempt is not presented as running.
+describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: /start reflects the current state', () => {
+  const V = { masked_enrollment_id: 'X', fee_line: 'Y' };
+  const registered = (L: 'en' | 'am') => t(L, 'registered', V).split('\n')[0]!;
+  it('new customer, unpaid customer, cleared history, an attempt that timed out long ago, an attempt still running', async () => {
+    const u = '7990600001';
+    await startIn(env, u, 'en');
+    expect(labelsOf(u)).toContain('Register Now'); // new: the normal introduction
+    await tap(env, u, 'Register Now');
+    await tap(env, u, 'M_S Trading');
+    await tap(env, u, 'Complete Registration');
+    expect(lastReply(u).startsWith(registered('en'))).toBe(true);
+    expect(labelsOf(u)).toEqual(expect.arrayContaining([BUTTONS.payinfo.en, BUTTONS.receipt.en]));
+    await command(env, u, '/start'); // the same answer after the chat history was cleared: nothing new is created
+    expect(lastReply(u).startsWith(registered('en'))).toBe(true);
+    expect(n('enrollments')).toBe(1);
+
+    await linkPhone();
+    await typeReference(u, 'telebirr', 'QAOLD00001'); // no merchant payment with this reference
+    clock.now = () => T0 + 61_000;
+    await runScheduled(env, '* * * * *');
+    expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    await processOutbox(env);
+    expect(lastReply(u)).toBe(t('en', 'verification_timeout')); // told once, when it ended
+    clock.now = () => T0 + 2 * 86400_000;
+    const before = { claims: n('payment_claims'), jobs: n('receipt_jobs'), outbox: n('outbox') };
+    await command(env, u, '/start');
+    expect(lastReply(u).startsWith(registered('en'))).toBe(true); // not "verification is taking longer"
+    expect(labelsOf(u)).toContain(BUTTONS.receipt.en);
+    await processOutbox(env);
+    expect({ claims: n('payment_claims'), jobs: n('receipt_jobs'), outbox: n('outbox') }).toEqual(before); // /start starts nothing, re-sends nothing
+    expect(lastReply(u).startsWith(registered('en'))).toBe(true);
+
+    await typeReference(u, 'telebirr', 'QANOW00001'); // a genuine attempt in progress
+    await command(env, u, '/start');
+    expect(lastReply(u)).toBe(t('en', 'status_awaiting_credit'));
+  });
+  it('neither language announces a completed registration before the payment is verified', () => {
+    expect(t('en', 'registered', V)).not.toMatch(/completed|congratulations/i);
+    expect(t('am', 'registered', V)).not.toMatch(/ተጠናቋል/);
+    expect(t('en', 'registered', V).match(/pending payment verification/g)).toHaveLength(1);
+    expect(t('am', 'registered', V).match(/የክፍያ ማረጋገጫን በመጠባበቅ ላይ ነው/g)).toHaveLength(1);
+  });
+});
+
+// MC-CUSTOMER-FLOW-AND-REPORTING-016A WO-04. TEMPORARY per-payment influencer report; mock transport (nothing is sent).
+describe('MC-CUSTOMER-FLOW-AND-REPORTING-016A: temporary per-payment influencer report', () => {
+  const DEMO: Partial<Env> = { EMAIL_MODE: 'mock', INFLUENCER_REPORT_ENABLED: 'true', INFLUENCER_REPORT_MODE: 'per_payment', EMAIL_TEST_RECIPIENT: 'demo-recipient@mail.test', INFLUENCER_1_EMAIL: 'kmoney@mail.test' };
+  beforeEach(() => mockEmail.reset());
+  async function pay(u: string, how: 'kmoney' | 'bertemios' | 'direct', ref: string) {
+    if (how === 'bertemios') {
+      await startIn(env, u, 'en');
+      await tap(env, u, 'Register Now');
+      await tap(env, u, 'Bertemios');
+      await tap(env, u, 'Complete Registration');
+    } else await register(u, how);
+    await telebirrSms(ref, how === 'direct' ? '3,150.00' : '3,000.00');
+    await typeReference(u, 'telebirr', ref);
+    expect(q(`SELECT status FROM payment_claims WHERE reference_norm = ?`, ref)).toEqual({ status: 'approved' });
+  }
+  it('a confirmed Kmoney payment sends one report, only to the test recipient, without customer details; retries never duplicate it', async () => {
+    await boot(DEMO);
+    await linkPhone();
+    mockEmail.fail = () => new Error('provider unreachable'); // the first delivery fails
+    await pay('7990700001', 'kmoney', 'QAREP00001');
+    await processOutbox(env);
+    expect(inviteLinkFor('7990700001')).toBeTruthy(); // the invitation does not wait for the email
+    expect(mockEmail.sent).toHaveLength(0);
+    mockEmail.fail = null;
+    clock.now = () => T0 + 3_600_000;
+    await processOutbox(env);
+    await processOutbox(env);
+    expect(mockEmail.sent).toHaveLength(1);
+    const m = mockEmail.sent[0]!;
+    expect(m.to).toBe('demo-recipient@mail.test'); // never INFLUENCER_1_EMAIL in this mode
+    expect(m.subject).toMatch(/Kmoney: payment confirmed/);
+    expect(m.text).toMatch(/Verified paying customers: 1/);
+    expect(m.text).toMatch(/Your commission earned: 500\.00 ETB/);
+    expect(`${m.text}${m.html}`).not.toMatch(/QAREP00001|7990700001/);
+    expect(m.idempotencyKey).toMatch(/^influencer-report:a_/);
+    expect(await generateDailyReports(env)).toBe(0); // never both modes at once
+  });
+  it('Bertemios gets its own report without commission; M_S Trading, rejected and duplicate attempts send nothing', async () => {
+    await boot(DEMO);
+    await linkPhone();
+    await pay('7990700002', 'bertemios', 'QAREP00002');
+    await pay('7990700003', 'direct', 'QAREP00003');
+    await telebirrSms('QAREP00002'); // the same merchant SMS again: no second credit, no second report
+    await register('7990700004');
+    await typeReference('7990700004', 'telebirr', 'QAREP00002'); // someone else's payment
+    expect(q(`SELECT status FROM payment_claims WHERE enrollment_id = (SELECT e.id FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = '7990700004')`)).toEqual({ status: 'rejected' });
+    await processOutbox(env);
+    expect(mockEmail.sent).toHaveLength(1);
+    expect(mockEmail.sent[0]!.subject).toMatch(/Bertemios: payment confirmed/);
+    expect(mockEmail.sent[0]!.text).toMatch(/CUSTOMERS WHO CHOSE BERTEMIOS IN THE QUESTIONNAIRE/);
+    expect(mockEmail.sent[0]!.text).not.toMatch(/commission earned/i);
+  });
+  it('daily mode (the commercial policy) queues no per-payment email; switching back restores the midnight report', async () => {
+    await boot({ ...DEMO, INFLUENCER_REPORT_MODE: 'daily' });
+    await linkPhone();
+    await pay('7990700005', 'kmoney', 'QAREP00005');
+    expect(n(`outbox WHERE kind = 'influencer_report'`)).toBe(0);
+    await processOutbox(env);
+    expect(mockEmail.sent).toHaveLength(0);
+    clock.now = () => T0 + 86400_000; // after the next Addis midnight
+    expect(await generateDailyReports(env)).toBeGreaterThan(0);
+  });
+  it('an email that keeps failing never reverses the payment or blocks the invitation', async () => {
+    await boot(DEMO);
+    await linkPhone();
+    mockEmail.fail = () => new Error('provider down');
+    await pay('7990700006', 'kmoney', 'QAREP00006');
+    for (let i = 1; i <= 6; i++) {
+      clock.now = () => T0 + i * 3_600_000;
+      await processOutbox(env);
+    }
+    expect(q(`SELECT status FROM outbox WHERE kind = 'influencer_report'`)).toEqual({ status: 'failed' });
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+    expect(inviteLinkFor('7990700006')).toBeTruthy();
+    expect(mockEmail.sent).toHaveLength(0);
   });
 });
