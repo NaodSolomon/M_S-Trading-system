@@ -38,7 +38,7 @@ export const smsAiResult = z.discriminatedUnion('ok', [
 export type SmsAiFields = Extract<z.infer<typeof smsAiResult>, { ok: true }>['fields'];
 
 /** Processor failures worth another attempt later (the Worker's backoff); anything else ends in review. */
-export const SMS_RETRYABLE = new Set(['timeout', 'network', 'server_error', 'rate_limited', 'budget_exhausted', 'circuit_open', 'state_unavailable', 'invalid_response']);
+export const SMS_RETRYABLE = new Set(['timeout', 'network', 'server_error', 'rate_limited', 'budget_exhausted', 'circuit_open', 'state_unavailable', 'invalid_response', 'admin_disabled']); // admin_disabled: the owner's switch pauses, sms-enable resumes
 
 const URLS = /https?:\/\/\S+|\bwww\.\S+/gi;
 const BALANCE = /\b(?:current\s+)?(?:e-?money\s+account\s+)?balance\b[^0-9\n]{0,24}(?:ETB|Birr)?\s*[\d,]+(?:\.\d+)?(?:\s*(?:ETB|Birr))?/gi;

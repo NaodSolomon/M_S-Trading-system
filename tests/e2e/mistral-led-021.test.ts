@@ -293,6 +293,11 @@ describe('telebirr SMS: the model answer is checked against the original SMS; no
     await sms('127', tbBody('QARETRY002'));
     await extractSms();
     expect(candidate()).toMatchObject({ extraction_status: 'failed', review_reason: 'extraction_failed:auth' });
+    // The owner's runtime switch (managed-admin sms-disable) pauses: the SMS waits for a retry instead of failing.
+    await boot();
+    await sms('127', tbBody('QARETRY003'));
+    expect(await createSmsWorker({ api, extractor: { extract: async () => ({ ok: false, error: 'admin_disabled', ms: 0 }) } }).runOnce()).toBe('done');
+    expect(candidate()).toMatchObject({ extraction_status: 'pending', review_reason: 'extraction_pending' });
     // Routes: processor token required; a forged result or a wrong lease is refused.
     expect((await app.request('/receipts/sms/lease', { method: 'POST' }, env)).status).toBe(401);
     const id = candidate().id;
