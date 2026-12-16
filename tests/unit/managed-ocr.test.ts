@@ -411,7 +411,8 @@ describe('Mistral-first routing (fake local reader, fake managed client)', () =>
     expect((await fill.r.read(PNG)).fields).toMatchObject({ reference: 'FT26SYN1001A' });
     const clash = setup({ managedRes: { ok: true, fields: { ...full, amountMinor: undefined, reasons: ['amount_missing'] } }, localFull: { ok: true, fields: { reference: 'FT26SYN7777B', amountMinor: 300000 } } });
     const out = await clash.r.read(PNG);
-    expect(out.fields).toMatchObject({ conflict: true, amountMinor: 300000 });
+    expect(out.fields).toMatchObject({ conflict: true });
+    expect(out.fields.amountMinor).toBeUndefined(); // 019B: an engine that read another reference does not supply the amount
     expect(out.fields.reference).toBeUndefined();
     expect(out.fields.reasons).toContain('reference_conflict');
     expect(clash.r.health().routes.manual_review).toBe(1);
@@ -506,7 +507,10 @@ describe('Mistral-first routing (fake local reader, fake managed client)', () =>
   });
 
   it('mergeRecovery: gaps filled, equal values kept, critical disagreement is a conflict, other disagreement dropped', () => {
-    expect(mergeRecovery({ reference: 'AB12CD34', provider: 'cbe' }, { amountMinor: 1000, provider: 'cbe' })).toMatchObject({ reference: 'AB12CD34', provider: 'cbe', amountMinor: 1000 });
+    expect(mergeRecovery({ reference: 'AB12CD34', provider: 'cbe' }, { reference: 'AB12CD34', amountMinor: 1000, provider: 'cbe' })).toMatchObject({ reference: 'AB12CD34', provider: 'cbe', amountMinor: 1000 });
+    // 019B: an amount from a local reading that did not identify the same transaction, or that the managed engine read as the total, is not used.
+    expect(mergeRecovery({ reference: 'AB12CD34', provider: 'cbe' }, { amountMinor: 1000, provider: 'cbe' }).amountMinor).toBeUndefined();
+    expect(mergeRecovery({ reference: 'AB12CD34', totalMinor: 300600 }, { reference: 'AB12CD34', amountMinor: 300600 }).amountMinor).toBeUndefined();
     expect(mergeRecovery({ provider: 'cbe' }, { provider: 'telebirr' })).toMatchObject({ conflict: true, reasons: expect.arrayContaining(['provider_unknown']) });
     expect(mergeRecovery({ amountMinor: 1000 }, { amountMinor: 2000 }).reasons).toContain('amount_conflict');
     expect(mergeRecovery({ occurredAt: '01/02/2026' }, { occurredAt: '02/02/2026' }).occurredAt).toBeUndefined();

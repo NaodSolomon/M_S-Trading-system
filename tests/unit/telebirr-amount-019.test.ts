@@ -35,3 +35,29 @@ describe('a telebirr reading with amounts in that form', () => {
     expect(annotationToFields(tbAnn(), TB_MD).fields).toMatchObject({ reference: 'QAS7K2M9PL', amountMinor: 300000, totalMinor: 300120 });
   });
 });
+
+// MC-LIVE-CORRECTIONS-019B: the principal is the TRANSFERRED amount only; when that cannot be shown it is unknown (never derived).
+describe('principal versus total (019B)', () => {
+  const page = (...amounts: string[]) => ['Transaction Number: QAS7K2M9PL', 'Transaction Time: 15/12/2026 19:58:21', 'Paid to: SAMPLE MERCHANT (2519****8269)', ...amounts, 'Transaction Status: Completed'].join('\n');
+  const read = (ann: Record<string, unknown>, text: string) => annotationToFields(tbAnn({ service_fee: null, total_debit: null, currency: 'ETB', ...ann }), text);
+  it('a principal whose own label names a total, a fee, a debit or a balance is unknown', () => {
+    for (const label of ['Total Paid Amount', 'Total', 'Amount debited incl. fee', 'Service Charge', 'Balance'])
+      expect(read({ principal_amount: '3,006.00', principal_label: label }, page('Amount: 3,006.00')).fields.amountMinor, label).toBeUndefined();
+    expect(read({ principal_amount: '3,000.00', principal_label: 'Amount' }, page('Amount: 3,000.00')).fields.amountMinor).toBe(300000);
+  });
+  it('the page labels that number as the total and prints no principal: unknown principal, the total kept as the total', () => {
+    const r = read({ principal_amount: '3,006.00', principal_label: 'Amount', service_fee: '6.00' }, page('Service Charge: 6.00 (ETB)', 'Total Paid Amount: 3,006.00 (ETB)'));
+    expect(r.fields).toMatchObject({ totalMinor: 300600, feeMinor: 600 });
+    expect(r.fields.amountMinor).toBeUndefined();
+    expect(r.notes).toContain('principal_is_printed_total');
+  });
+  it('principal equal to the total while a fee is printed is inconsistent; with no fee they may be equal', () => {
+    expect(read({ principal_amount: '3,006.00', total_debit: '3,006.00', service_fee: '6.00' }, page('Amount: 3,006.00', 'Fee: 6.00', 'Total: 3,006.00')).fields.amountMinor).toBeUndefined();
+    expect(read({ principal_amount: '3,000.00', total_debit: '3,000.00' }, page('Amount: 3,000.00', 'Total: 3,000.00')).fields).toMatchObject({ amountMinor: 300000, totalMinor: 300000 });
+  });
+  it('nothing is subtracted: a total-only receipt never yields a principal; amounts stay integer minor units', () => {
+    const r = read({ principal_amount: null, total_debit: '-3,006.00 (ETB)', service_fee: '-6.00 (ETB)' }, page('Service Charge: -6.00 (ETB)', 'Total Paid Amount: -3,006.00 (ETB)'));
+    expect(r.fields).toMatchObject({ totalMinor: 300600, feeMinor: 600, reasons: expect.arrayContaining(['amount_missing']) });
+    expect(r.fields.amountMinor).toBeUndefined();
+  });
+});

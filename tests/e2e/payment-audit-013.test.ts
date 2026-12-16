@@ -956,6 +956,205 @@ describe('MC-LIVE-CORRECTIONS-019: an Amharic customer from a valid Kmoney link 
   });
 });
 
+// MC-LIVE-CORRECTIONS-019B WO-01..03. Genuine screenshots c_7isipciu4xrt / c_9gn4n52d7b5n (cases A and B) were read as principal 3,006 ETB,
+// total unknown, provider unknown, reference in conflict / uncertain. Reproduced with fictional screens: the model put the printed TOTAL in
+// the principal (accepted because the page printed no separate principal line), the missing provider started a local re-reading that
+// contradicted the reference, and the typed reference that followed was then rejected for the 3,006 "principal". Engines mocked.
+describe('MC-LIVE-CORRECTIONS-019B: Telebirr principal versus total, provider and reference', () => {
+  /** A fictional Telebirr screen: `brand` adds the visible word telebirr; `lines` are the amount lines as printed. */
+  const screen = (ref: string, lines: string[], ann: Ann, brand = true) =>
+    [
+      tbAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}`, currency: 'ETB', service_fee: null, total_debit: null, ...(brand ? {} : { provider: 'unknown', provider_evidence: null }), ...ann }),
+      [...(brand ? ['telebirr'] : []), 'Transaction information', `Transaction Number: ${ref}`, 'Transaction Time: 16/12/2026 10:31:10', 'Paid to: SAMPLE MERCHANT (2519****8269)', ...lines, 'Transaction Status: Completed'].join('\n'),
+    ] as const;
+  const caseLines = ['Service Charge: -6.00 (ETB)', 'Total Paid Amount: -3,006.00 (ETB)'];
+  const caseAnn = { principal_amount: '-3,006.00 (ETB)', principal_label: 'Total Paid Amount', service_fee: '-6.00 (ETB)' };
+  /** The local engine as it behaved: another reading of the reference, and the total as the "amount". */
+  const contradicting = (ref: string) => vi.fn(async () => ({ ok: true, fields: { reference: ref.replace('S', '5'), amountMinor: 300600, reasons: ['provider_unknown'] } }));
+  const job = () => q<{ result: string }>(`SELECT result FROM receipt_jobs ORDER BY rowid DESC LIMIT 1`).result;
+  const claim = (ref: string) => q<{ status: string; entry_method: string; review_reason: string | null }>(`SELECT status, entry_method, review_reason FROM payment_claims WHERE reference_norm = ? ORDER BY rowid DESC LIMIT 1`, ref);
+  async function shot(u: string, ref: string, s2: readonly [Ann, string], local = contradicting(ref)) {
+    await sendReceipt(u, 'telebirr');
+    await readCustomerReceipts(s2[0], s2[1], local);
+    await processOutbox(env);
+    return local;
+  }
+
+  it('cases A/B: no branding, the printed total put in the principal -> now the total is the total, the principal unknown, no re-reading, approved by the merchant SMS', async () => {
+    await linkPhone();
+    const u = '7990960001';
+    await register(u);
+    await telebirrSms('QAS6CASE01');
+    const local = await shot(u, 'QAS6CASE01', screen('QAS6CASE01', caseLines, caseAnn, false));
+    expect(local).not.toHaveBeenCalled(); // only the provider was missing: no second reading of the reference
+    const read = JSON.parse(job());
+    expect(read).toMatchObject({ reference: 'QAS6CASE01', feeMinor: 600, totalMinor: 300600 });
+    expect(read.amountMinor).toBeUndefined(); // 3,006 is never the principal; nothing is subtracted to make one
+    expect(read.provider).toBeUndefined(); // the route chosen by the customer does not name the receipt's provider
+    expect(claim('QAS6CASE01')).toMatchObject({ status: 'approved', entry_method: 'receipt' }); // total within the fee tolerance
+    expect(money()).toMatchObject({ alloc: 1, paid: 1 });
+  });
+
+  it('the same screen when the model names the total "Amount": the page\'s own label makes it the total', async () => {
+    await linkPhone();
+    const u = '7990960002';
+    await register(u);
+    await telebirrSms('QAS6CASE02');
+    await shot(u, 'QAS6CASE02', screen('QAS6CASE02', caseLines, { ...caseAnn, principal_label: 'Amount' }, false));
+    expect(JSON.parse(job()).amountMinor).toBeUndefined();
+    expect(claim('QAS6CASE02')).toMatchObject({ status: 'approved' });
+  });
+
+  it.each([
+    ['principal 3,000, fee 6, total 3,006', ['Amount: -3,000.00 (ETB)', 'Service Charge: -6.00 (ETB)', 'Total Paid Amount: -3,006.00 (ETB)'], { principal_amount: '-3,000.00 (ETB)', service_fee: '-6.00 (ETB)', total_debit: '-3,006.00 (ETB)' }, { amountMinor: 300000, feeMinor: 600, totalMinor: 300600 }],
+    ['no fee', ['Amount: 3,000.00 (ETB)', 'Total Paid Amount: 3,000.00 (ETB)'], { principal_amount: '3,000.00 (ETB)', total_debit: '3,000.00 (ETB)' }, { amountMinor: 300000, totalMinor: 300000 }],
+    ['another fee (15.00)', ['Amount: -3,000.00 (ETB)', 'Service Charge: -15.00 (ETB)', 'Total Paid Amount: -3,015.00 (ETB)'], { principal_amount: '-3,000.00 (ETB)', service_fee: '-15.00 (ETB)', total_debit: '-3,015.00 (ETB)' }, { amountMinor: 300000, feeMinor: 1500, totalMinor: 301500 }],
+    ['a balance printed beside them', ['Amount: 3,000.00 Birr', 'Service Charge: 6.00 Birr', 'Total Paid Amount: 3,006.00 Birr', 'Balance: 12,345.67 Birr'], { principal_amount: '3,000.00 Birr', service_fee: '6.00 Birr', total_debit: '3,006.00 Birr' }, { amountMinor: 300000, feeMinor: 600, totalMinor: 300600 }],
+  ])('%s: each amount in its own field; the screenshot alone completes the claim', async (_n, lines, ann, want) => {
+    await linkPhone();
+    const u = '7990960003';
+    const ref = 'QAS6FEES01';
+    await register(u);
+    await telebirrSms(ref);
+    const local = await shot(u, ref, screen(ref, lines, ann));
+    expect(local).not.toHaveBeenCalled();
+    expect(JSON.parse(job())).toMatchObject({ provider: 'telebirr', reference: ref, ...want });
+    expect(claim(ref)).toMatchObject({ status: 'approved', entry_method: 'receipt' });
+  });
+
+  it('a balance offered as the principal is never used', async () => {
+    await linkPhone();
+    const u = '7990960004';
+    await register(u);
+    await shot(u, 'QAS6BAL001', screen('QAS6BAL001', ['Amount: 3,000.00 Birr', 'Balance: 12,345.67 Birr'], { principal_amount: '12,345.67 Birr', principal_label: 'Balance' }));
+    expect(JSON.parse(job()).amountMinor).toBeUndefined();
+  });
+
+  it('an explicitly labelled transfer amount that differs from the fee is not accepted: no approval, whatever the merchant received', async () => {
+    await linkPhone();
+    const u = '7990960005';
+    await register(u);
+    await telebirrSms('QAS6WRONG1');
+    await shot(u, 'QAS6WRONG1', screen('QAS6WRONG1', ['Amount: 2,900.00 (ETB)'], { principal_amount: '2,900.00 (ETB)' }));
+    expect(claim('QAS6WRONG1')).toMatchObject({ status: 'rejected' });
+    expect(claim('QAS6WRONG1').review_reason).toContain('receipt_principal_mismatch');
+    expect(money()).toMatchObject({ alloc: 0 });
+  });
+
+  it('provider: named -> telebirr; a CBE document sent on the telebirr route is a conflict (no claim); unclear branding is simply unknown', async () => {
+    await linkPhone();
+    const u = '7990960006';
+    await register(u);
+    const [ann, md] = screen('FT26SYN0001A', ['Amount: 3,000.00 ETB'], { provider: 'telebirr', provider_evidence: 'telebirr', principal_amount: '3,000.00 ETB' }, false);
+    await shot(u, 'FT26SYN0001A', [ann, `Commercial Bank of Ethiopia\n${md}`]);
+    expect(JSON.parse(job())).toMatchObject({ conflict: true });
+    expect(n('payment_claims')).toBe(0);
+    expect(lastReply(u)).toBe(t('en', 'reference_unreadable')); // the customer may type it; nothing is chosen for them
+  });
+
+  it('an uncertain reference, or no reference, still goes to the second reading; a different local reading is a conflict; manual entry remains', async () => {
+    await linkPhone();
+    const u = '7990960007';
+    await register(u);
+    await telebirrSms('QAS6UNSUR1');
+    const local = await shot(u, 'QAS6UNSUR1', screen('QAS6UNSUR1', ['Amount: 3,000.00 (ETB)'], { principal_amount: '3,000.00 (ETB)', ambiguous_characters: ['reference: S or 5'] }));
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(job())).toMatchObject({ conflict: true });
+    expect(JSON.parse(job()).amountMinor).toBeUndefined(); // two different figures: neither is chosen (amount_conflict)
+    expect(n('payment_claims')).toBe(0);
+    await command(env, u, 'QAS6UNSUR1');
+    expect(claim('QAS6UNSUR1')).toMatchObject({ status: 'approved' });
+  });
+
+  it('no merchant evidence: the screenshot claim waits and ends at the deadline; the same SMS twice never pays twice', async () => {
+    await linkPhone();
+    const [a, b] = ['7990960008', '7990960009'];
+    await register(a);
+    await shot(a, 'QAS6NOEV01', screen('QAS6NOEV01', ['Amount: 3,000.00 (ETB)'], { principal_amount: '3,000.00 (ETB)' }));
+    expect(claim('QAS6NOEV01')).toMatchObject({ status: 'pending' });
+    clock.now = () => T0 + 120_000;
+    await runScheduled(env, '* * * * *');
+    expect(claim('QAS6NOEV01')).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
+    await telebirrSms('QAS6DUP001');
+    await telebirrSms('QAS6DUP001');
+    await register(b);
+    await shot(b, 'QAS6DUP001', screen('QAS6DUP001', ['Amount: 3,000.00 (ETB)'], { principal_amount: '3,000.00 (ETB)' }));
+    expect(q(`SELECT count(*) n FROM incoming_credits WHERE reference_norm = 'QAS6DUP001'`)).toEqual({ n: 1 });
+    expect(money()).toMatchObject({ alloc: 1 });
+  });
+});
+
+// MC-LIVE-CORRECTIONS-019B WO-04. A CBE outage that outlasts the customer's 60 seconds. The bank is MOCKED (no request leaves the test);
+// every enrichment run is a new processor instance, as after a restart: the retry state lives in the Worker's database.
+describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
+  const pageDown = vi.fn(async (): Promise<Retrieved> => ({ ok: false, error: 'network' }));
+  const run = (detail: () => Promise<unknown>) => createEnrichmentWorker({ api, reader: noReader, retrieve: pageDown, detail: detail as never }).runOnce();
+  const mt = () => q<{ enrichment_status: string; attempts: number; last_error: string | null; next_attempt_at: string }>(`SELECT enrichment_status, attempts, last_error, next_attempt_at FROM merchant_transactions`);
+  it('DNS/network failure; the claim times out; CBE recovers: one credit, the ended claim stays ended, the same payment completes on resubmission', async () => {
+    const u = '7990970001';
+    await register(u);
+    await cbeMerchantSms();
+    await typeReference(u, 'CBE', 'FT26SYN0001A'); // the customer has paid and typed the FT reference
+    expect(await run(async () => ({ ok: false, error: 'network' }))).toBe('done'); // e.g. the receipt host did not resolve
+    expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 1, last_error: 'network' });
+    clock.now = () => T0 + 120_000;
+    await runScheduled(env, '* * * * *');
+    expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
+    expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('idle'); // not before the backoff
+    clock.now = () => T0 + 5 * 60_000;
+    expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('done');
+    expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 2, last_error: 'network' }); // JSON 503, then the page host down too: still transient
+    clock.now = () => T0 + 35 * 60_000;
+    expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('done'); // service back
+    expect(mt()).toMatchObject({ enrichment_status: 'enriched', attempts: 3 });
+    expect(q(`SELECT count(*) n, min(status) s FROM incoming_credits WHERE reference_norm = 'FT26SYN0001A'`)).toEqual({ n: 1, s: 'available' });
+    expect(q(`SELECT status FROM payment_claims`)).toEqual({ status: 'rejected' }); // a terminal claim is never reopened or allocated
+    expect(money()).toMatchObject({ alloc: 0 });
+    await typeReference(u, 'CBE', 'FT26SYN0001A'); // no second payment: the same reference again
+    expect(q(`SELECT status FROM payment_claims ORDER BY rowid DESC LIMIT 1`)).toEqual({ status: 'approved' });
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeTruthy();
+    expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('idle'); // nothing left to read
+    expect(money()).toMatchObject({ credits: 1, alloc: 1, paid: 1 });
+  });
+  it('429 is retried with the same backoff; 401 and 403 end at once, no retry and no other route (never circumvented)', async () => {
+    await cbeMerchantSms();
+    await run(async () => ({ ok: false, error: 'unavailable', status: 429 }));
+    expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 1, next_attempt_at: new Date(T0 + 5 * 60_000).toISOString() });
+    for (const status of [401, 403]) {
+      ({ env, db } = makeEnv({ ...STAGING }));
+      phone = await pairDevice(env);
+      await cbeMerchantSms();
+      pageDown.mockClear();
+      const detail = vi.fn(async () => ({ ok: false, error: 'http_error', status }));
+      await run(detail);
+      expect(mt()).toMatchObject({ enrichment_status: 'failed', attempts: 1, last_error: 'http_error' });
+      expect(pageDown).not.toHaveBeenCalled();
+      clock.now = () => T0 + 3 * 86400_000;
+      expect(await run(detail)).toBe('idle');
+      expect(detail).toHaveBeenCalledTimes(1);
+      clock.now = () => T0;
+    }
+  });
+  it('a contradiction is not a temporary failure: no retry, no credit', async () => {
+    await cbeMerchantSms();
+    await run(async () => ({ ok: true, data: transactionDetail({ amountCredited: '2900.00', amountCreditedWithCurrency: 'ETB2900.00', debitAmount: '2900.00' }) }));
+    expect(mt().enrichment_status).not.toBe('pending'); // decided, not waiting for a retry
+    expect(n('incoming_credits')).toBe(0);
+    clock.now = () => T0 + 86400_000;
+    expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('idle');
+  });
+  it('the SMS retention ends the retries: after the purge the link is gone (sms_unavailable), nothing is credited', async () => {
+    await cbeMerchantSms();
+    await run(async () => ({ ok: false, error: 'network' }));
+    clock.now = () => T0 + 8 * 86400_000;
+    await runScheduled(env, '*/5 * * * *');
+    expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('idle');
+    expect(mt()).toMatchObject({ enrichment_status: 'failed', last_error: 'sms_unavailable' });
+    expect(n('incoming_credits')).toBe(0);
+  });
+});
+
 // MC-CBE-JSON-INTEGRATION-016. The official transaction-detail JSON (mocked: no CBE service is contacted) through the unchanged
 // Worker enrichment, cross-validation, credit and automatic matching.
 describe('MC-CBE-JSON-INTEGRATION-016: CBE transaction-detail JSON through the existing pipeline', () => {

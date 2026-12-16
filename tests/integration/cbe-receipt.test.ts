@@ -287,3 +287,17 @@ describe('transaction-detail JSON (off by default; CBE_RECEIPT_JSON=on)', () => 
     expect(await enrichReceipt(LINK, { reader, retrieve: page, detail: async () => ({ ok: true, data: { message: 'not found' } }) })).toEqual({ ok: false, error: 'unreadable' });
   });
 });
+
+// MC-LIVE-CORRECTIONS-019B: how an interruption is classified (the Worker retries timeout, unavailable and network only).
+describe('CBE interruption classification (019B)', () => {
+  it('a DNS failure is "network" (retried); a private answer is refused; 429/5xx are "unavailable" (retried); 401/403 are final', async () => {
+    const { safeLookup } = await import('../../services/receipt-processor/cbe-receipt.mjs');
+    const dnsFail = await new Promise<unknown>((r) => safeLookup((_h: string, _o: unknown, cb: (e: Error | null) => void) => cb(new Error('getaddrinfo EAI_AGAIN')))('mb.cbe.com.et', {}, (e: unknown) => r(e)));
+    expect(dnsFail).toMatchObject({ code: 'network' });
+    const priv = await new Promise<unknown>((r) => safeLookup((_h: string, _o: unknown, cb: (e: Error | null, a?: { address: string; family: number }[]) => void) => cb(null, [{ address: '10.0.0.5', family: 4 }]))('mb.cbe.com.et', {}, (e: unknown) => r(e)));
+    expect(priv).toMatchObject({ code: 'private_destination' });
+    for (const status of [429, 500, 502, 503, 504]) expect(await retrieveTransactionDetail(LINK, { get: net(res(status)).get }), String(status)).toEqual({ ok: false, error: 'unavailable', status });
+    for (const status of [401, 403]) expect(await retrieveTransactionDetail(LINK, { get: net(res(status)).get })).toEqual({ ok: false, error: 'http_error', status });
+    expect(await retrieveTransactionDetail(LINK, { get: net(new RetrievalError('timeout')).get })).toEqual({ ok: false, error: 'timeout' });
+  });
+});

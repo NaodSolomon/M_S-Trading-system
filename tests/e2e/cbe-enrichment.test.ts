@@ -6,7 +6,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { allocate } from '../../apps/worker/src/payments/index.ts';
-import { ENRICHMENT_MAX_ATTEMPTS, lookupMerchantTransaction, merchantTransactionForSms, paymentHistoryEntry } from '../../apps/worker/src/merchant/index.ts';
+import { ENRICHMENT_MAX_ATTEMPTS, ENRICHMENT_RETRY_MS, lookupMerchantTransaction, merchantTransactionForSms, paymentHistoryEntry } from '../../apps/worker/src/merchant/index.ts';
 import { createEnrichmentWorker, type Reader, type Retrieved } from '../../services/receipt-processor/cbe-receipt.mjs';
 import { ADMIN, command, makeEnv, startIn, T0, tap, webhook } from '../helpers/env.ts';
 import { pairDevice, sendEvents, signedPost, type Device } from '../helpers/device.ts';
@@ -137,19 +137,26 @@ describe('enrichment outcomes', () => {
     expect(tx(candidateId)).toMatchObject({ verification_status: 'ineligible', review_reason: expect.stringContaining('not_merchant_account') });
     expect(await lookupMerchantTransaction(env, 'cbe', FT)).toBeNull();
   });
-  it('transient failures retry with backoff, bounded; then manual review with an admin alert', async () => {
+  it('transient failures retry with backoff, bounded inside the SMS retention; then manual review with an admin alert', async () => {
     const { candidateId } = await capture();
     const down = failing('unavailable');
     expect(await enrichOnce(down)).toBe('done');
     expect(tx(candidateId)).toMatchObject({ enrichment_status: 'pending', attempts: 1, last_error: 'unavailable', next_attempt_at: new Date(T0 + 5 * 60_000).toISOString() });
     expect(await enrichOnce(down)).toBe('idle'); // not before the backoff
-    clock.now = () => T0 + 5 * 60_000;
-    await enrichOnce(down);
-    expect(tx(candidateId)).toMatchObject({ enrichment_status: 'pending', attempts: 2, next_attempt_at: new Date(T0 + 35 * 60_000).toISOString() });
-    clock.now = () => T0 + 35 * 60_000;
-    await enrichOnce(down);
+    let at = T0;
+    for (const [i, wait] of ENRICHMENT_RETRY_MS.entries()) {
+      at += wait;
+      clock.now = () => at - 1;
+      expect(await enrichOnce(down)).toBe('idle'); // never early
+      clock.now = () => at;
+      await enrichOnce(down);
+      const last = i === ENRICHMENT_RETRY_MS.length - 1;
+      expect(tx(candidateId)).toMatchObject({ enrichment_status: last ? 'failed' : 'pending', attempts: i + 2 });
+    }
+    expect(at - T0).toBe((68 * 60 + 35) * 60_000); // 5 m, 30 m, 2 h, 6 h, 12 h, 24 h, 24 h
+    expect(at - T0).toBeLessThan(7 * 86400_000); // inside the SMS retention
     expect(tx(candidateId)).toMatchObject({ enrichment_status: 'failed', attempts: ENRICHMENT_MAX_ATTEMPTS, last_error: 'unavailable' });
-    expect(down).toHaveBeenCalledTimes(3);
+    expect(down).toHaveBeenCalledTimes(ENRICHMENT_MAX_ATTEMPTS);
     expect(alerts().some((t) => t.includes('could not be read (unavailable)') && t.includes('merchant statement'))).toBe(true);
     expect(await enrichOnce(down)).toBe('idle');
   });
@@ -170,7 +177,7 @@ describe('enrichment outcomes', () => {
       clock.now = () => T0 + i * 181_000;
     }
     expect((await api('/receipts/enrichment/lease', { method: 'POST' })).status).toBe(204);
-    expect(tx(candidateId)).toMatchObject({ enrichment_status: 'failed', last_error: 'lease_expired', attempts: 3 });
+    expect(tx(candidateId)).toMatchObject({ enrichment_status: 'failed', last_error: 'lease_expired', attempts: ENRICHMENT_MAX_ATTEMPTS });
   });
   it('a rejected SMS: its receipt is never retrieved; the transaction stays ineligible after the SMS row is purged', async () => {
     const { candidateId } = await capture();

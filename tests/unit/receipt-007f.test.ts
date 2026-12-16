@@ -89,7 +89,7 @@ describe('MC-OCR-007 currency evidence', () => {
     const m = mergeRecovery({ reference: 'FT26SYN1001A', amountMinor: 300000, currency: 'ETB' }, { provider: 'cbe', currency: 'foreign' });
     expect(m).toMatchObject({ reference: 'FT26SYN1001A', provider: 'cbe', currency: 'conflict', reasons: expect.arrayContaining(['amount_conflict']) });
     expect(m.amountMinor).toBeUndefined();
-    expect(mergeRecovery({ reference: 'FT26SYN1001A' }, { amountMinor: 300000, currency: 'ETB' })).toMatchObject({ amountMinor: 300000, currency: 'ETB' });
+    expect(mergeRecovery({ reference: 'FT26SYN1001A' }, { reference: 'FT26SYN1001A', amountMinor: 300000, currency: 'ETB' })).toMatchObject({ amountMinor: 300000, currency: 'ETB' });
   });
 });
 
@@ -115,7 +115,9 @@ describe('MC-OCR-009 routing diagnostics', () => {
     const out = await s.r.read(PNG);
     expect(out.fields.provider).toBeUndefined();
     expect(out.fields.reasons).toEqual(['provider_unknown']);
-    expect(out.diagnostics).toMatchObject({ route: 'managed', complete: false, missing: ['provider'], workerAction: 'submit_reference', recovery: { attempted: true, source: 'ocr', filled: [] } });
+    // 019B: a missing provider alone starts no second reading (the local engine names a provider from the same visible text only).
+    expect(out.diagnostics).toMatchObject({ route: 'managed', complete: false, missing: ['provider'], workerAction: 'submit_reference', recovery: { attempted: false } });
+    expect(s.local.read).not.toHaveBeenCalled();
     expect(out.diagnostics.managed.kept).toEqual(expect.arrayContaining(['reference', 'amountMinor', 'occurredAt']));
     expect(s.r.health().routes).toMatchObject({ managed: 1, manual_review: 0 });
     expect(s.logs.join('\n')).not.toMatch(/FT26SYN1001A|300000/);

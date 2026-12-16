@@ -16,9 +16,14 @@ import { matchAndRecord } from '../payments/sms-match.ts';
 
 // Retrieval (25 s at most) plus the reader's managed-first budget (110 s, routed.mjs) and the post fit inside one lease.
 const LEASE_MS = 3 * 60_000;
-export const ENRICHMENT_MAX_ATTEMPTS = 3;
-/** Wait before the 2nd and 3rd attempt after a transient failure (receipt service down, timeout, network). */
-export const ENRICHMENT_RETRY_MS = [5 * 60_000, 30 * 60_000] as const;
+/**
+ * Wait before each further attempt after a TRANSIENT failure only (receipt service down, timeout, network, DNS). MC-LIVE-CORRECTIONS-019B:
+ * CBE outages of hours are common, and three attempts within 35 minutes turned them into manual work. Eight attempts over about 68.6 hours
+ * stay inside the 7-day SMS retention (the original SMS, and so the link, is gone after that: sms_unavailable). Access refusals (401/403),
+ * unreadable or contradictory receipts are never retried. One HTTPS request per attempt.
+ */
+export const ENRICHMENT_RETRY_MS = [5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000, 12 * 3600_000, 24 * 3600_000, 24 * 3600_000] as const;
+export const ENRICHMENT_MAX_ATTEMPTS = ENRICHMENT_RETRY_MS.length + 1;
 const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
 const ERRORS = ['host_not_allowed', 'redirect_not_allowed', 'private_destination', 'too_many_redirects', 'timeout', 'unavailable', 'network', 'http_error', 'too_large', 'unsupported', 'unreadable', 'internal'] as const;
 

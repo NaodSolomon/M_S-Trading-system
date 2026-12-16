@@ -226,7 +226,22 @@ export function annotationToFields(a, ocrText, opts = {}) {
     delete out.amountMinor;
     reasons.add('amount_missing');
   }
+  // MC-LIVE-CORRECTIONS-019B: a principal is only the TRANSFERRED amount. It becomes unknown (never replaced by a guess or a subtraction)
+  // when its own label names a total, debit, fee, charge, tax, levy or balance; when it equals the printed total although a fee is printed
+  // (principal + fee cannot equal the principal); or when the page's own labels make that number the total and print no principal.
+  if (out.amountMinor) {
+    const totalish = /total|debit|charge|fee|\bvat\b|tax|lev(?:y|ies)|ba[l1]ance|commission|includ|incl\b/i.test(String(a.principal_label ?? ''));
+    const sameAsTotal = !!(total && fee && out.amountMinor === total);
+    const pageTotal = parsed.totalMinor === out.amountMinor && !parsed.amountMinor;
+    if (totalish || sameAsTotal || pageTotal) {
+      notes.push(totalish ? 'principal_label_not_transfer' : sameAsTotal ? 'principal_equals_total_with_fee' : 'principal_is_printed_total');
+      delete out.amountMinor;
+      reasons.delete('amount_missing');
+      reasons.add('amount_inconsistent');
+    }
+  }
   if (total && !balances.has(total)) out.totalMinor = total;
+  else if (!total && parsed.totalMinor && !balances.has(parsed.totalMinor) && printed(parsed.totalMinor)) out.totalMinor = parsed.totalMinor; // 019B: the page's own labelled total
   else if (total) notes.push('total_is_balance');
   if (fee && !balances.has(fee)) out.feeMinor = fee;
 

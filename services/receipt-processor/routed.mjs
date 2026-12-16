@@ -38,7 +38,11 @@ export const MANAGED_MIN_MS = 5_000;
 const confusable = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1');
 /** Complete enough to need no other engine: an unflagged reference, an amount, a provider and a date. */
 export const complete = (f) => !!(f?.reference && !f.uncertain && !f.conflict && f.amountMinor && f.provider);
-const needsRecovery = (f) => !complete(f) || !f.occurredAt;
+// MC-LIVE-CORRECTIONS-019B: a missing provider alone does not start a second reading. Both engines name the provider only from visible
+// text (a logo is not evidence), so the local OCR cannot supply it; it could only re-read the reference and turn a good one into a conflict.
+// An amount deliberately withheld (amount_inconsistent: a total or fee in the principal's place; amount_conflict) is not a gap to fill either.
+const withheld = (f) => (f?.reasons ?? []).some((r) => r === 'amount_inconsistent' || r === 'amount_conflict');
+const needsRecovery = (f) => !(f?.reference && !f.uncertain && !f.conflict) || (!f.amountMinor && !withheld(f)) || !f.occurredAt;
 
 /**
  * Quality recovery merge (deterministic). The managed result stays primary; the local result may only fill a missing
@@ -55,8 +59,12 @@ export function mergeRecovery(managed, local) {
   for (const k of keys) {
     const a = managed[k];
     const b = local[k];
-    if (a === undefined) out[k] = b;
-    else if (b === undefined || a === b) out[k] = a;
+    if (a === undefined) {
+      // 019B: the local amount fills a gap only when the local engine identified the same transaction (same, unflagged reference) and the
+      // number is not one the managed engine already read as the TOTAL. Otherwise the principal stays unknown.
+      if (k === 'amountMinor' && (b === managed.totalMinor || !local.reference || local.uncertain || local.reference !== managed.reference)) extra.add('amount_unconfirmed');
+      else out[k] = b;
+    } else if (b === undefined || a === b) out[k] = a;
     else if (k === 'reference') {
       conflict = true;
       extra.add('reference_conflict');
