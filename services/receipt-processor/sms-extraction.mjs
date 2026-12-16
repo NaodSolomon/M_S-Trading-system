@@ -157,6 +157,23 @@ export function createMistralText({ apiKey, model = MISTRAL_TEXT.model, endpoint
   };
 }
 
+export const SMS_ADMIN_FLAG = 'managed_sms_disabled';
+const num = (env, name, dflt) => {
+  const v = env[name] === undefined || env[name] === '' ? dflt : Number(env[name]);
+  if (!Number.isFinite(v) || v < 0) throw new Error(`${name} must be a non-negative number`);
+  return v;
+};
+/** The SMS ledger's limits (one request = one "page" in the shared ledger format). Also read by managed-admin.mjs status. */
+export function smsBudgetSettings(env) {
+  return {
+    pricePer1000Pages: num(env, 'MANAGED_SMS_PRICE_PER_1000_REQUESTS', MISTRAL_TEXT.pricePer1000Requests),
+    limits: {
+      day: { requests: num(env, 'MANAGED_SMS_DAILY_MAX_REQUESTS', 500), pages: num(env, 'MANAGED_SMS_DAILY_MAX_REQUESTS', 500), usd: num(env, 'MANAGED_SMS_DAILY_MAX_USD', 0.5) },
+      month: { requests: num(env, 'MANAGED_SMS_MONTHLY_MAX_REQUESTS', 10_000), pages: num(env, 'MANAGED_SMS_MONTHLY_MAX_REQUESTS', 10_000), usd: num(env, 'MANAGED_SMS_MONTHLY_MAX_USD', 3) },
+    },
+  };
+}
+
 /** Processor side of MANAGED_SMS=mistral: null when off. Uses the managed-OCR state file with its own ledger scope ('sms'). */
 export function smsFromEnv(env, { store, fetchImpl, now } = {}) {
   const mode = (env.MANAGED_SMS ?? 'off').trim().toLowerCase();
@@ -164,26 +181,14 @@ export function smsFromEnv(env, { store, fetchImpl, now } = {}) {
   if (mode !== 'mistral') throw new Error('MANAGED_SMS must be off or mistral');
   if (!env.MISTRAL_API_KEY) throw new Error('MANAGED_SMS=mistral needs MISTRAL_API_KEY in the processor environment');
   if (!store) throw new Error('MANAGED_SMS=mistral needs MANAGED_OCR=mistral (its state file holds the SMS usage ledger)');
-  const num = (name, dflt) => {
-    const v = env[name] === undefined || env[name] === '' ? dflt : Number(env[name]);
-    if (!Number.isFinite(v) || v < 0) throw new Error(`${name} must be a non-negative number`);
-    return v;
-  };
-  const ledger = store.budget({
-    scope: 'sms',
-    pricePer1000Pages: num('MANAGED_SMS_PRICE_PER_1000_REQUESTS', MISTRAL_TEXT.pricePer1000Requests),
-    limits: {
-      day: { requests: num('MANAGED_SMS_DAILY_MAX_REQUESTS', 500), pages: num('MANAGED_SMS_DAILY_MAX_REQUESTS', 500), usd: num('MANAGED_SMS_DAILY_MAX_USD', 0.5) },
-      month: { requests: num('MANAGED_SMS_MONTHLY_MAX_REQUESTS', 10_000), pages: num('MANAGED_SMS_MONTHLY_MAX_REQUESTS', 10_000), usd: num('MANAGED_SMS_MONTHLY_MAX_USD', 3) },
-    },
-  });
+  const ledger = store.budget({ scope: 'sms', ...smsBudgetSettings(env) });
   return createMistralText({
     apiKey: env.MISTRAL_API_KEY,
     model: env.MISTRAL_SMS_MODEL || MISTRAL_TEXT.model,
     endpoint: env.MISTRAL_SMS_ENDPOINT || MISTRAL_TEXT.endpoint,
-    timeoutMs: num('MANAGED_SMS_TIMEOUT_MS', MISTRAL_TEXT.timeoutMs),
+    timeoutMs: num(env, 'MANAGED_SMS_TIMEOUT_MS', MISTRAL_TEXT.timeoutMs),
     breaker: createBreaker(now ? { now } : {}),
-    adminDisabled: () => store.flag('managed_sms_disabled') === '1',
+    adminDisabled: () => store.flag(SMS_ADMIN_FLAG) === '1',
     budget: ledger,
     ...(fetchImpl ? { fetchImpl } : {}),
     ...(now ? { now } : {}),
