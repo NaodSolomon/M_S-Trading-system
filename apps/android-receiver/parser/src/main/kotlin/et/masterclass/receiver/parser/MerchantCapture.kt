@@ -33,6 +33,20 @@ object MerchantCapture {
         }
     }
 
+    private val CBE_RECEIPT = Regex("""(?i)https?://mbreciept\.cbe\.com\.et/""")
+    private val FEEDBACK = Regex("""(?i)https?://forms\.gle/""")
+    private val REFERENCE = Regex("""(?i)transaction number is\s+[A-Z0-9]{6,}|\bFT[A-Z0-9]{8,}\b""")
+
+    /**
+     * MC-036 diagnostics only: which screening signals this text contains, as booleans (never the text). Uses the same patterns
+     * as [screen], so a "not a payment" decision can be explained (no amount? outgoing word? one-time code?).
+     */
+    fun features(body: String): String = listOf(
+        "amount" to AMOUNT.containsMatchIn(body), "incoming" to INCOMING.containsMatchIn(body), "outgoing" to OUTGOING.containsMatchIn(body),
+        "securityWord" to NEVER.containsMatchIn(body), "reference" to REFERENCE.containsMatchIn(body),
+        "cbeReceiptLink" to CBE_RECEIPT.containsMatchIn(body), "feedbackLink" to FEEDBACK.containsMatchIn(body),
+    ).joinToString(",") { (k, v) -> "$k=${if (v) 1 else 0}" }
+
     /** Wire JSON for the Worker's sms_raw event. The complete eligible text is sent only over the signed HTTPS channel. */
     fun toRawEventJson(eventId: String, sender: String, body: String, occurredAtMillis: Long, parts: Int): String =
         Json.obj(mapOf(

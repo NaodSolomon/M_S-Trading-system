@@ -7,6 +7,7 @@ import android.provider.Telephony
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import et.masterclass.receiver.parser.DiagStage
 import et.masterclass.receiver.parser.InboxRecovery
 import et.masterclass.receiver.parser.IntakeRoute
 import et.masterclass.receiver.parser.MerchantCapture
@@ -32,12 +33,26 @@ import javax.crypto.spec.GCMParameterSpec
 /** New incoming SMS only. Unknown senders, OTPs and debits are dropped here and never leave the phone. */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        // MC-036: recorded before any early return, so an unexpected path is visible. Diagnostics never throw.
+        Diag.init(context)
+        val trace = Diag.newTrace()
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        Diag.ev(DiagStage.BROADCAST, "ok", intent.action?.substringAfterLast('.'), trace, src = "live")
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) { Diag.ev(DiagStage.BROADCAST, "skip", "unexpected_action", trace, src = "live"); return }
+        val parts = try {
+            Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        } catch (e: RuntimeException) {
+            Diag.ev(DiagStage.DECODE, "fail", "decode_exception", trace, src = "live", exc = e); throw e
+        }
+        if (parts == null) { Diag.ev(DiagStage.DECODE, "fail", "no_pdus", trace, src = "live"); return }
+        Diag.ev(DiagStage.DECODE, "ok", null, trace, src = "live", info = "pdus=${parts.size}")
         // The framework delivers all parts of a concatenated SMS in one broadcast; join per sender.
         for ((sender, msgs) in parts.groupBy { it.originatingAddress.orEmpty() }) {
-            Intake.handle(context, sender, msgs.first().timestampMillis, msgs.joinToString("") { it.messageBody.orEmpty() }, "sms", msgs.size)
+            val body = msgs.joinToString("") { it.messageBody.orEmpty() }
+            Diag.ev(DiagStage.ASSEMBLE, if (body.isEmpty()) "fail" else "ok", if (body.isEmpty()) "empty_body" else null, trace, src = "live", info = "parts=${msgs.size},chars=${body.length}")
+            Intake.handle(context, sender, msgs.first().timestampMillis, body, "sms", msgs.size, trace = trace)
         }
+        Diag.ev(DiagStage.DONE, "ok", null, trace, src = "live", dur = android.os.SystemClock.elapsedRealtime() - t0)
     }
 }
 
@@ -52,9 +67,14 @@ object Intake {
      * Returns the route stage of an SMS (null for a notification). recoveredArrivalMs: 034 inbox recovery, the inbox row's
      * own arrival time (kept as occurredAt, never the recovery time); a recovered message is not counted as a new broadcast.
      */
-    fun handle(context: Context, sender: String, ts: Long, body: String, channel: String, parts: Int = 1, recoveredArrivalMs: Long? = null): String? {
+    fun handle(context: Context, sender: String, ts: Long, body: String, channel: String, parts: Int = 1, recoveredArrivalMs: Long? = null, trace: String? = null): String? {
         val prefs = Prefs(context)
-        val result = SmsParser.parse(sender, body, ACTIVE_TEMPLATES)
+        val src = if (recoveredArrivalMs != null) "recovery" else if (channel == "sms") "live" else channel
+        val result = try {
+            SmsParser.parse(sender, body, ACTIVE_TEMPLATES)
+        } catch (e: RuntimeException) {
+            Diag.ev(DiagStage.PARSE, "fail", "parser_exception", trace, src = src, exc = e); throw e
+        }
         // The event id keeps the service-centre time (stable across a duplicate broadcast); occurredAt never lies in the future.
         val at = IntakeRoute.occurredAt(ts, recoveredArrivalMs ?: (System.currentTimeMillis() + prefs.clockOffsetMs))
         if (channel != "sms") {
@@ -68,7 +88,10 @@ object Intake {
         if (!recovered) prefs.count("received")
         // MC-SMS-FASTTRACK-002: an owner-authorized sender's message is screened on the phone; only a positive incoming
         // payment leaves as text, and only after consent. Screening without consent only picks the counter.
-        val route = IntakeRoute.of(result, MerchantCapture.screen(sender, body, prefs.senders), prefs.captureConsentAt > 0)
+        val senders = prefs.senders
+        val screen = MerchantCapture.screen(sender, body, senders)
+        val route = IntakeRoute.of(result, screen, prefs.captureConsentAt > 0)
+        if (BuildConfig.DIAGNOSTIC) Diag.intake(trace, src, sender, body, eventId(sender, ts, body), senders, prefs, result, screen, route)
         if (!recovered) {
             prefs.count(route.stage)
             if (route.stage.startsWith("ign")) prefs.count("ignored") // the pre-022 total, still read by older dashboards
@@ -82,16 +105,16 @@ object Intake {
                 ?.let { toEventJson(ParseResult.Unparsed(it), id, at, BuildConfig.SYNTHETIC) }
             IntakeRoute.Action.NONE -> null
         } ?: return route.stage
-        queue(context, prefs, id, json, at, wake = !recovered)
+        queue(context, prefs, id, json, at, wake = !recovered, trace = trace)
         if (recovered) prefs.count("recovered")
         return route.stage
     }
 
-    private fun queue(context: Context, prefs: Prefs, id: String, json: String, at: Long, wake: Boolean = true) {
+    private fun queue(context: Context, prefs: Prefs, id: String, json: String, at: Long, wake: Boolean = true, trace: String? = null) {
         // A Keystore or storage failure is counted as a drop (visible on the phone and to the admin) instead of crashing the broadcast.
-        if (runCatching { EventQueue(context).add(id, json) }.getOrDefault(false)) prefs.count("queued") else prefs.dropped = prefs.dropped + 1
+        if (runCatching { EventQueue(context).add(id, json, trace) }.getOrDefault(false)) prefs.count("queued") else prefs.dropped = prefs.dropped + 1
         if (at > prefs.lastSmsAt) prefs.lastSmsAt = at
-        if (wake) SyncWorker.enqueue(context)
+        if (wake) SyncWorker.enqueue(context, origin = "sms", trace = trace)
     }
 }
 
@@ -127,12 +150,12 @@ object Recovery {
         val known = EventQueue(context).ids() + prefs.acked
         val todo = InboxRecovery.eligible(rows, senders, prefs.captureConsentAt, now, known)
         var queued = 0; var unclear = 0; var notPayment = 0
-        for (r in todo) when (Intake.handle(context, r.address, if (r.sentMs > 0) r.sentMs else r.receivedMs, r.body, "sms", recoveredArrivalMs = r.receivedMs)) {
+        for (r in todo) when (Intake.handle(context, r.address, if (r.sentMs > 0) r.sentMs else r.receivedMs, r.body, "sms", recoveredArrivalMs = r.receivedMs, trace = Diag.newTrace())) {
             "captured", "parsed" -> queued++
             "ambiguous", "unparsed" -> unclear++
             else -> notPayment++
         }
-        if (todo.isNotEmpty()) SyncWorker.enqueue(context, heartbeat = true)
+        if (todo.isNotEmpty()) SyncWorker.enqueue(context, heartbeat = true, origin = "recovery")
         return Summary(rows.size, queued, unclear, rows.size - todo.size, notPayment)
     }
 }
@@ -151,6 +174,8 @@ class Prefs(context: Context) {
     val captureOn: Boolean get() = captureConsentAt > 0 && senders.isNotEmpty()
     var senders: Set<String> get() = sp.getStringSet("senders", emptySet()).orEmpty().toSet(); set(v) = sp.edit().putStringSet("senders", v.map { it.trim().uppercase() }.toSet()).apply()
     /** Provider of each authorized sender ("127=telebirr"), from the heartbeat reply of a 022+ Worker; empty from an older one. */
+    /** MC-036: when the authorized sender list last arrived on a status reply (0 = never on this install). */
+    var sendersAt: Long get() = sp.getLong("sendersAt", 0); set(v) = sp.edit().putLong("sendersAt", v).apply()
     var providers: Set<String> get() = sp.getStringSet("providers", emptySet()).orEmpty().toSet(); set(v) = sp.edit().putStringSet("providers", v).apply()
     fun provider(sender: String): Provider? = providers.firstOrNull { it.substringBefore('=') == sender.trim().uppercase() }
         ?.substringAfter('=')?.let { wire -> Provider.entries.firstOrNull { it.wire == wire } }
@@ -251,11 +276,25 @@ class EventQueue(context: Context) {
     fun oldestMillis(): Long? = dir.listFiles()?.minOfOrNull { it.lastModified() }
 
     /** False when full; the caller records the drop so the merchant and admin see it. */
-    fun add(eventId: String, json: String): Boolean {
+    fun add(eventId: String, json: String, trace: String? = null): Boolean {
         val file = File(dir, eventId)
-        if (!file.exists() && size() >= MAX) return false
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        file.writeBytes(c.iv + c.doFinal(json.toByteArray()))
+        val existed = file.exists()
+        if (!existed && size() >= MAX) { Diag.ev(DiagStage.WRITE, "fail", "queue_full", trace, eventId, info = "max=$MAX"); return false }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        // MC-036: encryption and the file write are recorded separately (same work, same exceptions as before).
+        val bytes = try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+            c.iv + c.doFinal(json.toByteArray())
+        } catch (e: Exception) {
+            Diag.ev(DiagStage.ENCRYPT, "fail", if (e is java.security.KeyStoreException || e is java.security.ProviderException || e is InvalidKeyException) "keystore_unavailable" else "encrypt_failed", trace, eventId, exc = e); throw e
+        }
+        Diag.ev(DiagStage.ENCRYPT, "ok", null, trace, eventId, dur = android.os.SystemClock.elapsedRealtime() - t0)
+        try {
+            file.writeBytes(bytes)
+        } catch (e: Exception) {
+            Diag.ev(DiagStage.WRITE, "fail", "write_failed", trace, eventId, exc = e, info = "freeMB=${dir.usableSpace / 1_048_576}"); throw e
+        }
+        Diag.ev(DiagStage.WRITE, "ok", if (existed) "same_event_overwritten" else "queued", trace, eventId, info = "queueSize=${size()}")
         return true
     }
 
@@ -277,7 +316,7 @@ class EventQueue(context: Context) {
             catch (e: InvalidKeyException) { throw KeystoreUnavailable(e) }
             catch (e: java.security.GeneralSecurityException) { throw KeystoreUnavailable(e) }
             catch (e: java.security.ProviderException) { throw KeystoreUnavailable(e) }
-            if (plain == null) { f.delete(); onUnreadable() } else out += f.name to plain
+            if (plain == null) { f.delete(); onUnreadable(); Diag.ev(DiagStage.QUEUE_DROP, "fail", "unreadable", null, f.name, src = "worker") } else out += f.name to plain
         }
         return out
     }

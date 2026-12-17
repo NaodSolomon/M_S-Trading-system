@@ -100,11 +100,13 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) // takes the leftover width, so a long title wraps instead of pushing the version off screen
         })
         // The installed versionName from the build; the synthetic suffix is dropped here because the banner below already says it.
-        brand.addView(text("v${BuildConfig.VERSION_NAME.substringBefore('-')}", 13f, HEADER_MUTED, bold = true).apply {
-            maxLines = 1; contentDescription = "Version ${BuildConfig.VERSION_NAME.substringBefore('-')}"
+        val shown = if (BuildConfig.DIAGNOSTIC) BuildConfig.VERSION_NAME.removeSuffix("-synthetic") else BuildConfig.VERSION_NAME.substringBefore('-')
+        brand.addView(text("v$shown", 13f, HEADER_MUTED, bold = true).apply {
+            maxLines = 1; contentDescription = "Version $shown"
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) }
         })
         header.addView(brand)
+        if (BuildConfig.DIAGNOSTIC) header.addView(text("DIAGNOSTIC BUILD · revision ${BuildConfig.GIT_REVISION} · records processing evidence, never message text", 12f, WARN, bold = true))
         if (BuildConfig.SYNTHETIC) header.addView(text("SYNTHETIC TEST BUILD · not for real payments", 12f, WARN, bold = true).apply {
             background = rounded(WARN_BG, 20); setPadding(dp(12), dp(5), dp(12), dp(5)); letterSpacing = 0.03f
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(16) }
@@ -138,6 +140,7 @@ class MainActivity : Activity() {
         recoverButton = button("Recover missed payment messages", false) { confirmRecovery() }
         capture.addView(recoverButton)
         capture.addView(button("Payment history", false) { startActivity(android.content.Intent(this, HistoryActivity::class.java)) })
+        if (BuildConfig.DIAGNOSTIC) capture.addView(button("Diagnostic Center", false) { startActivity(android.content.Intent(this, DiagnosticActivity::class.java)) })
         root.addView(capture)
 
         // Secondary: server address, pairing and permission. Open by default only while the phone is unpaired.

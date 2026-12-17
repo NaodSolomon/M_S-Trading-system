@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+fun gitRevision(): String = runCatching {
+    providers.exec { commandLine("git", "rev-parse", "--short=7", "HEAD") }.standardOutput.asText.get().trim()
+}.getOrDefault("unknown")
+
 android {
     namespace = "et.masterclass.receiver"
     compileSdk = 35
@@ -10,8 +14,11 @@ android {
         applicationId = "et.masterclass.receiver"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.2"
+        // MC-036 diagnostic edition: versionCode 8 updates 0.5.2 (7) in place; the next regular release must use 9 or higher.
+        versionCode = 8
+        versionName = "0.5.3-diagnostic"
+        buildConfigField("boolean", "DIAGNOSTIC", "true")
+        buildConfigField("String", "GIT_REVISION", "\"${gitRevision()}\"")
     }
     flavorDimensions += "evidence"
     productFlavors {

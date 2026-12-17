@@ -15,6 +15,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import et.masterclass.receiver.parser.Json
 import et.masterclass.receiver.parser.ClockSkew
+import et.masterclass.receiver.parser.DiagStage
 import et.masterclass.receiver.parser.QueuePolicy
 import et.masterclass.receiver.parser.RetryPolicy
 import org.json.JSONObject
@@ -24,6 +25,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+
+/** MC-036: the Keystore could not sign the request (recorded as signature_failed; handled like any other failure). */
+class SigningFailed(cause: Throwable) : Exception("signing failed", cause)
 
 /** reason: the Worker's refusal code on a 401 (stale, unknown_or_revoked, bad_signature, replay, malformed), if any. */
 class HttpStatusException(val code: Int, val reason: String? = null) : Exception("HTTP $code")
@@ -45,6 +49,24 @@ object ServerApi {
     }
 
     private fun once(prefs: Prefs, path: String, body: String, signed: Boolean): String {
+        // MC-036: one record per request (path only, never the body): network at request time, duration, classified outcome.
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val net = Diag.network()
+        val info = "path=$path,signed=$signed,net=$net"
+        try {
+            val res = request(prefs, path, body, signed)
+            Diag.ev(DiagStage.HTTP, "ok", "http_2xx", src = "network", dur = android.os.SystemClock.elapsedRealtime() - t0, info = info)
+            return res
+        } catch (e: HttpStatusException) {
+            Diag.ev(DiagStage.HTTP, "fail", "http_${e.code}" + (e.reason?.let { ":$it" } ?: ""), src = "network", dur = android.os.SystemClock.elapsedRealtime() - t0, info = info)
+            throw e
+        } catch (e: Exception) {
+            Diag.ev(DiagStage.HTTP, "fail", Diag.classify(e), src = "network", dur = android.os.SystemClock.elapsedRealtime() - t0, exc = e, info = info)
+            throw e
+        }
+    }
+
+    private fun request(prefs: Prefs, path: String, body: String, signed: Boolean): String {
         val base = prefs.serverUrl ?: error("not paired")
         require(BuildConfig.SYNTHETIC || base.startsWith("https://")) { "HTTPS required" }
         val conn = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
@@ -61,12 +83,17 @@ object ServerApi {
                 conn.setRequestProperty("x-device-id", prefs.deviceId ?: error("not paired"))
                 conn.setRequestProperty("x-timestamp", ts)
                 conn.setRequestProperty("x-nonce", nonce)
-                conn.setRequestProperty("x-signature", DeviceKey.sign(prefs.keyAlias, "POST\n$path\n$ts\n$nonce\n$hash".toByteArray()))
+                val sig = try { DeviceKey.sign(prefs.keyAlias, "POST\n$path\n$ts\n$nonce\n$hash".toByteArray()) } catch (e: Exception) { throw SigningFailed(e) }
+                conn.setRequestProperty("x-signature", sig)
             }
             conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
             // Date has 1 s resolution: only a skew beyond a minute is corrected, so normal jitter never moves the clock.
-            conn.getHeaderFieldDate("Date", 0L).takeIf { it > 0 }?.let { prefs.clockOffsetMs = ClockSkew.offset(it, System.currentTimeMillis()) }
+            conn.getHeaderFieldDate("Date", 0L).takeIf { it > 0 }?.let {
+                val before = prefs.clockOffsetMs
+                prefs.clockOffsetMs = ClockSkew.offset(it, System.currentTimeMillis())
+                if (prefs.clockOffsetMs != before) Diag.ev("clock.offset", "info", "corrected", src = "network", info = "offsetS=${prefs.clockOffsetMs / 1000}")
+            }
             if (code !in 200..299) {
                 val reason = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
                     ?.let { Regex("\"reason\":\"([a-z_]{1,40})\"").find(it)?.groupValues?.get(1) }
@@ -92,6 +119,26 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val queue = EventQueue(applicationContext)
         if (prefs.deviceId == null) return Result.success()
         val wantsHeartbeat = inputData.getBoolean(HEARTBEAT, false)
+        Diag.init(applicationContext)
+        val wt = "w-" + id.toString().take(8)
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val scheduledAt = inputData.getLong(SCHEDULED_AT, 0)
+        val origin = inputData.getString(ORIGIN) ?: if (wantsHeartbeat) "periodic" else "unknown"
+        Diag.ev(DiagStage.WORK_START, "info", origin, wt, src = "worker", attempt = runAttemptCount,
+            info = "workId=$id,heartbeat=$wantsHeartbeat,queue=${queue.size()},net=${Diag.network()}" + (if (scheduledAt > 0) ",sinceScheduledMs=${System.currentTimeMillis() - scheduledAt}" else ""))
+        val r = run(prefs, queue, wantsHeartbeat, wt)
+        Diag.ev(DiagStage.WORK_END, if (Diag.lastWorkReason == "ok") "ok" else "fail", Diag.lastWorkReason, wt, src = "worker", dur = android.os.SystemClock.elapsedRealtime() - t0, info = "queue=${queue.size()},failures=${prefs.syncFailures}")
+        return r
+    }
+
+    /** MC-036: Android stopped this run (constraints lost, quota, cancellation); the reason code needs Android 12+. */
+    override fun onStopped() {
+        val reason = if (android.os.Build.VERSION.SDK_INT >= 31) "stopReason=$stopReason" else "stopReason_unavailable_below_android_12"
+        Diag.ev(DiagStage.WORK_STOP, "fail", reason, "w-" + id.toString().take(8), src = "worker")
+    }
+
+    private fun run(prefs: Prefs, queue: EventQueue, wantsHeartbeat: Boolean, wt: String): Result {
+        Diag.lastWorkReason = "ok"
         // The periodic heartbeat and the one-time chain are separate unique works; never drain in parallel.
         synchronized(LOCK) {
             Log.i(TAG, "attempt queue=${queue.size()} heartbeat=$wantsHeartbeat")
@@ -99,15 +146,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             var failure: Result? = null
             var refused = false
             try {
-                val d = drain(prefs, queue)
+                val d = drain(prefs, queue, wt)
                 contacted = d.contacted
                 if (!d.complete) failure = retryLater(prefs, "Some events were not acknowledged by the server; they stay queued. Will retry")
             } catch (e: HttpStatusException) {
                 refused = e.code == 401 && QueuePolicy.failure(e.code, e.reason) == QueuePolicy.Failure.REFUSED
+                Diag.lastWorkReason = "upload:http_${e.code}" + (e.reason?.let { ":$it" } ?: "")
                 failure = onHttpFailure(prefs, e, "upload")
             } catch (e: KeystoreUnavailable) {
+                Diag.lastWorkReason = "upload:keystore_unavailable"
                 failure = retryLater(prefs, "The phone's secure storage is busy; queued payments are kept. Will retry")
             } catch (e: Exception) {
+                Diag.lastWorkReason = "upload:" + Diag.classify(e)
                 failure = retryLater(prefs, "Offline or unreachable; will retry")
             }
             // Independent of the upload: a failed or refused batch must not silence the phone's health report. Skipped only
@@ -116,9 +166,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 try {
                     heartbeat(prefs, queue); contacted = true
                 } catch (e: HttpStatusException) {
-                    if (failure == null) failure = onHttpFailure(prefs, e, "status report")
+                    if (failure == null) { Diag.lastWorkReason = "heartbeat:http_${e.code}"; failure = onHttpFailure(prefs, e, "status report") }
                 } catch (e: Exception) {
-                    if (failure == null) failure = retryLater(prefs, "Offline or unreachable; will retry")
+                    if (failure == null) { Diag.lastWorkReason = "heartbeat:" + Diag.classify(e); failure = retryLater(prefs, "Offline or unreachable; will retry") }
                 }
             }
             // Only a server reply counts as contact: an empty run proves nothing. A rejected request is never contact.
@@ -135,7 +185,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
     /** contacted: the server answered at least one upload. complete: every upload this run was fully acknowledged. */
     private class Drain(val contacted: Boolean, val complete: Boolean)
 
-    private fun drain(prefs: Prefs, queue: EventQueue): Drain {
+    private fun drain(prefs: Prefs, queue: EventQueue, wt: String): Drain {
         var contacted = false
         var guard = EventQueue.MAX / QueuePolicy.BATCH + EventQueue.MAX // each round removes at least one item or stops
         while (guard-- > 0) {
@@ -145,12 +195,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             val send = mutableListOf<Pair<String, String>>()
             for ((id, json) in items) when (QueuePolicy.disposition(id, json, prefs.captureConsentAt, now)) {
                 QueuePolicy.Disposition.SEND -> send += id to json
-                QueuePolicy.Disposition.EXPIRED -> { queue.remove(id); prefs.count("expired") }
-                QueuePolicy.Disposition.WITHDRAWN -> { queue.remove(id); prefs.count("withdrawn") }
-                QueuePolicy.Disposition.MALFORMED -> { queue.remove(id); prefs.count("unreadable") }
+                QueuePolicy.Disposition.EXPIRED -> { queue.remove(id); prefs.count("expired"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "expired", wt, id, src = "worker") }
+                QueuePolicy.Disposition.WITHDRAWN -> { queue.remove(id); prefs.count("withdrawn"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "consent_withdrawn", wt, id, src = "worker") }
+                QueuePolicy.Disposition.MALFORMED -> { queue.remove(id); prefs.count("unreadable"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "malformed", wt, id, src = "worker") }
             }
             if (send.isEmpty()) continue
             val batch = send.take(QueuePolicy.fit(send.map { it.second }))
+            batch.forEach { Diag.ev(DiagStage.UPLOAD, "ok", "batch=${batch.size}", wt, it.first, src = "worker", attempt = prefs.syncFailures + 1) }
             val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
             prefs.count("sent", batch.size) // upload attempts, not deliveries
             contacted = true
@@ -161,6 +212,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             acked.forEach { prefs.count(it.optString("status")) }
             if (acked.isNotEmpty()) prefs.lastAckAt = System.currentTimeMillis()
             acked.forEach { queue.remove(it.optString("eventId")) }
+            acked.forEach { a ->
+                val st = a.optString("status")
+                Diag.ev(DiagStage.ACK, if (st == "rejected") "fail" else "ok", if (st == "rejected") "rejected:${a.optString("reason", "none")}" else st, wt, a.optString("eventId"), src = "worker", info = "removedFromQueue=1")
+            }
+            (ids - acked.map { it.optString("eventId") }.toSet()).forEach { Diag.ev(DiagStage.ACK, "fail", "missing_ack", wt, it, src = "worker", info = "keptInQueue=1") }
             prefs.remember(acked.map { it.optString("eventId") }) // 034: recovery never re-sends what the server already has
             if (acked.size < batch.size) {
                 prefs.count("unacked")
@@ -201,7 +257,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val delay = RetryPolicy.delaySeconds(failures)
         Log.i(TAG, "failed #$failures; next fast retry ${delay?.let { "in ${it}s" } ?: "none (periodic sync continues)"}")
         // The retry repeats the same check: a failed heartbeat retries as a heartbeat, not as an empty run.
-        if (delay != null) enqueue(applicationContext, delay, inputData.getBoolean(HEARTBEAT, false))
+        if (delay != null) enqueue(applicationContext, delay, inputData.getBoolean(HEARTBEAT, false), origin = "retry")
         return Result.success()
     }
 
@@ -231,6 +287,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         prefs.providers = runCatching { config!!.getJSONObject("providers").let { o -> o.keys().asSequence().map { "${it.uppercase()}=${o.getString(it)}" }.toSet() } }.getOrDefault(emptySet())
         // 034: providers with an ACTIVE merchant-account link for this device; absent from an older Worker (= unknown, not "none").
         prefs.linked = runCatching { config!!.getJSONArray("linked").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull()
+        prefs.sendersAt = System.currentTimeMillis()
+        // MC-036: the authorized sender list the phone now uses (short merchant codes, not personal numbers) and the account links.
+        Diag.ev("config.senders", if (prefs.senders.isEmpty()) "fail" else "ok", if (prefs.senders.isEmpty()) "sender_list_empty" else "received", src = "worker",
+            info = "senders=${prefs.senders.sorted().joinToString("+")},providers=${prefs.providers.sorted().joinToString("+")},linked=${prefs.linked?.sorted()?.joinToString("+") ?: "unknown"}")
         // Verified history comes only from the backend; an older Worker without the route (404) just leaves it as it was.
         try {
             HistoryStore(applicationContext).save(ServerApi.post(prefs, "/device/payments", "{}"))
@@ -241,15 +301,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
 
     companion object {
         private const val HEARTBEAT = "heartbeat"
+        private const val ORIGIN = "origin"
+        private const val SCHEDULED_AT = "scheduledAt"
         private const val TAG = "McSync"
         private val LOCK = Any()
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         /** One chain ("sync"): a new SMS or "Sync now" runs after any pending attempt, at most 60 s later. */
-        fun enqueue(context: Context, delaySeconds: Long = 0, heartbeat: Boolean = false) {
+        fun enqueue(context: Context, delaySeconds: Long = 0, heartbeat: Boolean = false, origin: String = "manual", trace: String? = null) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-                .setInputData(androidx.work.workDataOf(HEARTBEAT to heartbeat)).build()
+                .setInputData(androidx.work.workDataOf(HEARTBEAT to heartbeat, ORIGIN to origin, SCHEDULED_AT to System.currentTimeMillis())).build()
             WorkManager.getInstance(context).enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+            Diag.ev(DiagStage.SCHEDULE, "ok", origin, trace, src = "worker", info = "workId=${req.id},delayS=$delaySeconds,heartbeat=$heartbeat,policy=APPEND_OR_REPLACE,constraint=CONNECTED")
         }
 
         /** WorkManager persists this across reboots; minimum period is 15 minutes. */

@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
+        android:name=".ReceiverApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -21,6 +22,13 @@
             </intent-filter>
         </activity>
         <activity android:name=".HistoryActivity" android:exported="false" />
+        <!-- MC-036: Diagnostic Center (opened only from a diagnostic build) and read-only sharing of its own exports. -->
+        <activity android:name=".DiagnosticActivity" android:exported="false" />
+        <provider
+            android:name=".ExportProvider"
+            android:authorities="${applicationId}.diagexport"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <receiver
             android:name=".SmsReceiver"
             android:exported="true"
