@@ -10,7 +10,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
-import { onCreditRecorded } from '../payments/index.ts';
+import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -220,6 +220,9 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
   // Under /receipts/*: the receipt processor token middleware (receipts/index.ts) guards both routes and fails closed.
   /** Leases the next receipt to retrieve, with its official link. 204 when there is none. */
   app.post('/receipts/enrichment/lease', async (c) => {
+    // MC-CBE-MANUAL-BACKUP-001: manual CBE mode performs no automated official-receipt retrieval. The work stays queued (and its
+    // SMS keeps arriving); it resumes, within the existing retry schedule, when the owner switches manual mode off.
+    if (await manualCbeOn(c.env)) return c.body(null, 204);
     const db = c.env.DB;
     const now = nowIso();
     // A processor that died holding the last allowed lease: the work fails to manual review.

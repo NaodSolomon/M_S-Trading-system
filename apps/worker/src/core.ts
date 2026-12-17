@@ -39,6 +39,8 @@ export interface Env {
   // Native Telegram receipts (WO-071/072): shared secret of the local receipt processor (32+ chars). Unset ->
   // attachments get the "temporarily unavailable" reply and manual reference entry.
   RECEIPT_PROCESSOR_TOKEN?: string;
+  // MC-INTEGRATED-RELEASE-022: customer PDF receipts. Only the exact value 'true' accepts them; default OFF (screenshots and typed references only).
+  PDF_RECEIPT_ENABLED?: string;
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
   DEMO_RESET_ON_START?: string; // 'true' (non-production only): an explicit /start by a customer without an enrollment restarts onboarding
@@ -54,11 +56,16 @@ export interface Env {
   // 'per_payment' (TEMPORARY demonstration: one report per confirmed Kmoney/Bertemios payment, to EMAIL_TEST_RECIPIENT only).
   INFLUENCER_REPORT_MODE?: string;
   REPORT_DELAY_MINUTES?: string; // after Addis midnight; default 5 (00:05 EAT)
-  EMAIL_MODE?: string; // disabled (default) | mock | resend
+  EMAIL_MODE?: string; // disabled (default) | mock | resend | gmail (exactly one transport; never a fallback to another)
   // Live email (WO-090): all of these, or nothing is sent. The key is a Worker secret, never a var.
   EMAIL_LIVE_ENABLED?: string; // 'true' to allow real delivery
   EMAIL_FROM?: string; // verified sender, e.g. "M_S Trading <reports@example.com>"
   RESEND_API_KEY?: string;
+  // MC-EMAIL-GMAIL-001: Gmail API transport (EMAIL_MODE=gmail). The three credentials are Worker secrets (scripts/gmail-authorize.mjs).
+  GMAIL_CLIENT_ID?: string;
+  GMAIL_CLIENT_SECRET?: string;
+  GMAIL_REFRESH_TOKEN?: string; // gmail.send scope only
+  GMAIL_SENDER?: string; // the authorized mailbox address; when set, the EMAIL_FROM address must equal it
   // Client dashboard (WO-050): Telegram IDs allowed read-only access, in addition to admins.
   DASHBOARD_VIEWER_IDS?: string;
 }
@@ -67,9 +74,16 @@ const list = (v?: string) => (v ?? '').split(',').map((s) => s.trim()).filter(Bo
 
 // Dashboard staff roles (007C WO-223). Admins are owners and DASHBOARD_VIEWER_IDS are viewers unless DASHBOARD_ROLES
 // says otherwise. Roles govern the dashboard only: bot admin commands (approvals) still need ADMIN_TELEGRAM_IDS.
-export const DASHBOARD_ROLE_NAMES = ['owner', 'finance', 'support', 'viewer'] as const;
+// 022: 'reviewer' = an explicitly named CBE payment reviewer (full evidence, reserve, verify/reject); never analytics or settings.
+export const DASHBOARD_ROLE_NAMES = ['owner', 'finance', 'support', 'viewer', 'reviewer'] as const;
 export type DashboardRole = (typeof DASHBOARD_ROLE_NAMES)[number];
-const PERMS = { analytics: ['owner', 'finance', 'viewer'], support: ['owner', 'support'] } as const satisfies Record<string, readonly DashboardRole[]>;
+const PERMS = {
+  analytics: ['owner', 'finance', 'viewer'],
+  support: ['owner', 'support'],
+  customers: ['owner', 'support', 'reviewer'], // customer status list (no financial evidence)
+  cbe_review: ['owner', 'reviewer'], // manual CBE queue, merchant SMS text, decisions
+  cbe_switch: ['owner'], // the Manual CBE verification switch
+} as const satisfies Record<string, readonly DashboardRole[]>;
 export type DashboardPerm = keyof typeof PERMS;
 
 export function config(env: Env) {
@@ -103,12 +117,14 @@ export function config(env: Env) {
     // Founder-approved commercial names (007C WO-209); stable internal ids stay influencer1/influencer2.
     influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Kmoney', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Bertemios' },
     reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
-    reportMode: env.INFLUENCER_REPORT_MODE === 'per_payment' ? ('per_payment' as const) : ('daily' as const),
+    // Production is always daily (022): a leftover per_payment setting is named by missingConfig and never queues per-payment mail.
+    reportMode: env.INFLUENCER_REPORT_MODE === 'per_payment' && !production ? ('per_payment' as const) : ('daily' as const),
     supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
     demoReset: env.DEMO_RESET_ON_START === 'true' && env.ENVIRONMENT !== 'production',
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
-    emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : ('disabled' as const),
+    emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : env.EMAIL_MODE === 'gmail' ? ('gmail' as const) : ('disabled' as const),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
+    pdfReceipts: env.PDF_RECEIPT_ENABLED === 'true',
     // The real bot outside production: every customer message carries the test-only notice (spec, implementation notes).
     liveTest: env.TELEGRAM_MODE === 'live' && !production,
     // Presentation is wording only and never enables anything: production always presents as production; elsewhere
@@ -197,9 +213,11 @@ export async function overLimit(db: D1Database, bucket: string, client: string, 
 export const rateEventStmt = (db: D1Database, bucket: string, client: string) => db.prepare('INSERT INTO rate_events (bucket, client, at) VALUES (?, ?, ?)').bind(bucket, client, nowIso());
 
 export function outboxStmt(db: D1Database, kind: string, dedupeKey: string, payload: unknown) {
+  // chat_id (022): customer messages are ordered per chat (jobs/outbox.ts); admin alerts carry their own chat too (harmless).
+  const chat = (payload as { chatId?: unknown } | null)?.chatId;
   return db
-    .prepare('INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(randomId('o_'), kind, dedupeKey, JSON.stringify(payload), nowIso(), nowIso());
+    .prepare('INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at, chat_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(randomId('o_'), kind, dedupeKey, JSON.stringify(payload), nowIso(), nowIso(), typeof chat === 'string' ? chat : null);
 }
 
 /** Queue a text notification to every configured admin (deduplicated by key). */
@@ -230,8 +248,9 @@ export function missingConfig(env: Env): string[] {
   if (cfg.production && env.ALLOW_SYNTHETIC_EVENTS === 'true') out.push('ALLOW_SYNTHETIC_EVENTS must be false (ignored in production)');
   if (cfg.production && env.PRESENTATION_MODE !== undefined) out.push('PRESENTATION_MODE is ignored in production');
   else if (env.PRESENTATION_MODE !== undefined && !['qa', 'demo'].includes(env.PRESENTATION_MODE)) out.push(`PRESENTATION_MODE=${env.PRESENTATION_MODE} is not supported (qa or demo): internal QA wording is used`);
-  if (env.EMAIL_MODE && !['mock', 'disabled', 'resend'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock or resend)`);
-  if (env.EMAIL_MODE === 'resend') out.push(...liveEmailProblems(env).map((p) => `email: ${p}`));
+  if (cfg.production && env.INFLUENCER_REPORT_MODE === 'per_payment') out.push('INFLUENCER_REPORT_MODE=per_payment is ignored in production (daily report only)');
+  if (env.EMAIL_MODE && !['mock', 'disabled', 'resend', 'gmail'].includes(env.EMAIL_MODE)) out.push(`EMAIL_MODE=${env.EMAIL_MODE} is not supported (disabled, mock, resend or gmail)`);
+  if (env.EMAIL_MODE === 'resend' || env.EMAIL_MODE === 'gmail') out.push(...liveEmailProblems(env).map((p) => `email: ${p}`));
   return out;
 }
 
@@ -265,9 +284,19 @@ export async function getCampaign(db: D1Database): Promise<Campaign | null> {
 /** Why real email delivery is off; empty means it may send. Fail closed: every item must be present and valid. */
 export function liveEmailProblems(env: Env): string[] {
   const out: string[] = [];
-  if (env.EMAIL_MODE !== 'resend') out.push('EMAIL_MODE is not resend');
+  const gmail = env.EMAIL_MODE === 'gmail';
+  if (env.EMAIL_MODE !== 'resend' && !gmail) out.push('EMAIL_MODE is not resend or gmail');
   if (env.EMAIL_LIVE_ENABLED !== 'true') out.push('EMAIL_LIVE_ENABLED is not true');
-  if (!/^re_[A-Za-z0-9_]{16,}$/.test(env.RESEND_API_KEY ?? '')) out.push('RESEND_API_KEY missing or malformed');
+  if (!gmail && !/^re_[A-Za-z0-9_]{16,}$/.test(env.RESEND_API_KEY ?? '')) out.push('RESEND_API_KEY missing or malformed');
+  if (gmail) {
+    // MC-EMAIL-GMAIL-001: Gmail without its own credentials is off; it never falls back to Resend.
+    // Trimmed: a secret piped from PowerShell may carry a trailing newline (the transport trims the same way).
+    if (!/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(env.GMAIL_CLIENT_ID?.trim() ?? '')) out.push('GMAIL_CLIENT_ID missing or malformed');
+    if (!/^\S{16,}$/.test(env.GMAIL_CLIENT_SECRET?.trim() ?? '')) out.push('GMAIL_CLIENT_SECRET missing');
+    if (!/^\S{20,}$/.test(env.GMAIL_REFRESH_TOKEN?.trim() ?? '')) out.push('GMAIL_REFRESH_TOKEN missing (run scripts/gmail-authorize.mjs)');
+    const fromAddress = (/<([^<>]+)>$/.exec(env.EMAIL_FROM?.trim() ?? '')?.[1] ?? env.EMAIL_FROM ?? '').trim().toLowerCase();
+    if (env.GMAIL_SENDER?.trim() && fromAddress !== env.GMAIL_SENDER.trim().toLowerCase()) out.push('EMAIL_FROM address must equal GMAIL_SENDER (the authorized Gmail mailbox)');
+  }
   if (!/^([^<>@\r\n]{1,64} )?<?[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}>?$/i.test(env.EMAIL_FROM ?? '') || /example\.|\.invalid>?$|\.test>?$/i.test(env.EMAIL_FROM ?? '')) out.push('EMAIL_FROM missing or not a real sender');
   if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/i.test(env.INFLUENCER_1_EMAIL?.trim() ?? '') || /@example\.|\.invalid$|\.test$/i.test(env.INFLUENCER_1_EMAIL ?? '')) out.push('INFLUENCER_1_EMAIL missing or a placeholder');
   // Staging and test environments hold synthetic financial data: real delivery only to the declared test address, never

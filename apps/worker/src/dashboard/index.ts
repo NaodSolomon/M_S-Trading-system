@@ -8,6 +8,7 @@ import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requirePerm, requireViewer, sessionViewer } from './auth.ts';
 import { mountSupport } from '../support/routes.ts';
+import { mountCbeSupport } from './cbe.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -75,9 +76,17 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
   // What this session may open; the page hides the rest, and every route checks again.
   app.get('/dashboard/api/me', requireViewer, async (c) => {
     const me = (await sessionViewer(c))!;
-    return c.json({ role: roleOf(c.env, me), analytics: can(c.env, me, 'analytics'), support: config(c.env).supportTickets && can(c.env, me, 'support') });
+    return c.json({
+      role: roleOf(c.env, me),
+      analytics: can(c.env, me, 'analytics'),
+      support: config(c.env).supportTickets && can(c.env, me, 'support'),
+      customers: can(c.env, me, 'customers'),
+      cbeReview: can(c.env, me, 'cbe_review'),
+      cbeSwitch: can(c.env, me, 'cbe_switch'),
+    });
   });
   mountSupport(app);
+  mountCbeSupport(app);
 
   app.get('/dashboard/api/analytics', requirePerm('analytics'), async (c) => {
     const q = await query(c);
@@ -116,7 +125,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       pendingJoinRequests: null, // not queued: the bot approves or declines each join request when it arrives
       email: {
         mode: cfg.emailMode,
-        live: cfg.emailMode === 'resend' && liveEmailProblems(c.env).length === 0,
+        live: (cfg.emailMode === 'resend' || cfg.emailMode === 'gmail') && liveEmailProblems(c.env).length === 0,
         recipientConfigured: !!c.env.INFLUENCER_1_EMAIL,
         reportingEnabled: cfg.reportEnabled,
         lastCompletedPeriod: await max(`SELECT max(period_start) v FROM influencer_reports`),

@@ -10,6 +10,7 @@ import { describeMatch, matchClaim } from '../payments/sms-match.ts';
 import { acceptCandidate, recognizeCandidates } from '../merchant/candidates.ts';
 import { associateCommand } from '../merchant/association.ts';
 import { diagnose, policyLine, verificationPolicy } from './diagnostics.ts';
+import { deviceHealth, healthLines } from '../device/health.ts';
 import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -110,7 +111,7 @@ export const commands: Record<string, Command> = {
     const mode = env.TELEGRAM_MODE ?? 'disabled';
     // Connected only on evidence: an update was actually received. Configuration alone never says "connected".
     const telegramStatus = mode === 'live' ? (lastUpdate ? 'Connected' : 'Not yet verified') : mode === 'mock' ? 'Simulated' : 'Disabled';
-    const email = cfg.emailMode === 'mock' ? 'Disabled (simulation only)' : cfg.emailMode === 'resend' ? (liveEmailProblems(env).length ? 'Disabled (setup incomplete)' : 'Enabled') : 'Disabled';
+    const email = cfg.emailMode === 'mock' ? 'Disabled (simulation only)' : cfg.emailMode === 'resend' || cfg.emailMode === 'gmail' ? (liveEmailProblems(env).length ? 'Disabled (setup incomplete)' : cfg.emailMode === 'gmail' ? 'Enabled (Gmail)' : 'Enabled') : 'Disabled';
     const required = configurationRequired(env);
     return html(
       [
@@ -320,6 +321,7 @@ export const commands: Record<string, Command> = {
       last_status: string | null;
     }>();
     if (!rows.results.length) return 'No paired devices. Use /paircode.';
+    const health = new Map((await deviceHealth(env)).map((h) => [h.id, h])); // MC-TELEBIRR-RECEIVER-001 stage counters
     return rows.results
       .map((d) => {
         type Stages = { received: number; ignored: number; unparsed: number; parsed: number; notifications?: number };
@@ -332,6 +334,7 @@ export const commands: Record<string, Command> = {
           s ? `  SMS permission ${s.smsPermission ? 'granted' : 'MISSING'}, queue ${s.queueDepth}, app ${s.appVersion}` : '  no heartbeat yet',
           // Counts only. received 0 = the phone delivered no SMS broadcast to the app (RCS, default-app or permission issue).
           ...(g ? [`  messages seen ${g.received} (ignored ${g.ignored}, unrecognised bank format ${g.unparsed}, recognised ${g.parsed})${g.notifications === undefined ? '' : `; notifications recognised ${g.notifications}`}`] : []),
+          ...(health.has(d.id) ? healthLines(health.get(d.id)!, when) : []),
         ].join('\n');
       })
       .join('\n');

@@ -398,7 +398,7 @@ async function status(ctx: Ctx): Promise<BotReply> {
   if (!e) return notRegistered(ctx);
   if (e.status === 'pending_payment') {
     // Read-only: an open claim first, then an unfinished payment step, then the last (rejected) claim or the fee.
-    const claim = await db.prepare('SELECT status, review_reason FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string; review_reason: string | null }>();
+    const claim = await db.prepare('SELECT status, review_reason, route FROM payment_claims WHERE enrollment_id = ? ORDER BY created_at DESC LIMIT 1').bind(e.id).first<{ status: string; review_reason: string | null; route: string | null }>();
     if (claim && (claim.status === 'pending' || claim.status === 'review')) return claimStatusView(ctx, claim);
     const f = await getFlow(db, ctx.who.id);
     if (f && f.enrollment_id === e.id) return stepStatusView(ctx, f);
@@ -417,8 +417,12 @@ async function status(ctx: Ctx): Promise<BotReply> {
  * EN-28 and EN-30 only when independent merchant evidence established them (the match found a credit with a
  * different amount, or one already allocated); nothing about another customer is revealed.
  */
-function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: string | null }): BotReply {
+function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: string | null; route?: string | null }): BotReply {
   const L = ctx.lang;
+  // 022: a manual CBE case waits for a reviewer, without a timer; its decisions have their own wording.
+  if (claim.route === 'manual' && (claim.status === 'pending' || claim.status === 'review')) return view(ctx, msg(ctx, 'claim_manual'), [[nav(L, 'status', 'status'), nav(L, 'support', 'support')]]);
+  const manualView = claim.route === 'manual' && claim.status === 'rejected' ? manualDecisionView((claim.review_reason ?? '').split(',')) : null;
+  if (manualView) return decisionNotice(ctx, manualView);
   const reasons = claim.status === 'review' || claim.status === 'rejected' ? (claim.review_reason ?? '').split(',') : [];
   if (claim.status === 'rejected' && reasons.includes('verification_timeout')) return view(ctx, msg(ctx, 'verification_timeout'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
   if (claim.status === 'rejected' && !reasons.includes('credit_allocated') && !reasons.includes('amount_mismatch')) return view(ctx, msg(ctx, 'claim_rejected'), [[nav(L, 'receipt_again', 'receipt'), nav(L, 'support', 'support')]]);
@@ -434,7 +438,7 @@ function claimStatusView(ctx: Ctx, claim: { status: string; review_reason: strin
 function stepStatusView(ctx: Ctx, f: Flow): BotReply {
   const L = ctx.lang;
   if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [[nav(L, 'status', 'status'), nav(L, 'cancel', 'cancel')]]);
-  const key = f.step === 'claim_provider' ? 'status_step_account' : f.step === 'claim_reference' ? 'status_step_reference' : 'status_step_receipt';
+  const key = f.step === 'claim_provider' ? 'status_step_account' : f.step === 'claim_reference' ? 'status_step_reference' : config(ctx.env).pdfReceipts ? 'status_step_receipt' : 'status_step_receipt_image';
   return view(ctx, msg(ctx, key), [[nav(L, 'continue', 'continue'), nav(L, 'cancel', 'cancel')], menuRow(ctx)]);
 }
 
@@ -519,7 +523,7 @@ async function pay(ctx: Ctx): Promise<BotReply> {
   return view(ctx, msg(ctx, 'choose_provider'), providerRows(ctx, f));
 }
 
-const receiptPrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, 'send_receipt'), [[flowBtn(ctx.lang, 'manual', f.nonce, 'man'), nav(ctx.lang, 'cancel', 'cancel')]]);
+const receiptPrompt = (ctx: Ctx, f: Flow) => view(ctx, msg(ctx, config(ctx.env).pdfReceipts ? 'send_receipt' : 'send_receipt_image'), [[flowBtn(ctx.lang, 'manual', f.nonce, 'man'), nav(ctx.lang, 'cancel', 'cancel')]]);
 const referencePrompt = (ctx: Ctx) => view(ctx, msg(ctx, 'enter_reference'), [cancelRow(ctx)]);
 const invalidReference = (ctx: Ctx, f: Flow) =>
   view(ctx, msg(ctx, 'invalid_reference'), [[flowBtn(ctx.lang, 'try_again', f.nonce, 'man'), nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'cancel', 'cancel')]]);
@@ -552,7 +556,7 @@ async function flowAction(ctx: Ctx, nonce: string, action: string): Promise<BotR
 }
 
 /** Messages that can follow a claim submission; queued by name when the claim is created outside a reply. */
-const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'invalid_reference', 'registration_closed', 'claim_failed', 'claim_ended', 'status'] as const;
+const SUBMIT_VIEWS = ['claim_received', 'claim_open', 'invalid_reference', 'registration_closed', 'claim_failed', 'claim_ended', 'status', 'claim_manual', 'reopen_wait', 'claim_approved'] as const;
 type SubmitView = (typeof SUBMIT_VIEWS)[number];
 const isSubmitView = (v: unknown): v is SubmitView => (SUBMIT_VIEWS as readonly unknown[]).includes(v);
 
@@ -567,9 +571,18 @@ async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string
   const evidence = await claimEvidence(db, f, fromReceipt);
   await endFlow(db, tgId);
   if (!e || !f.provider) return 'status';
+  // MC-TELEGRAM-RACE-001: from before the claim exists until the answer below is sent, this chat is "in flight": an invitation
+  // created meanwhile (a credit that arrives at once) waits for it, so "being verified" can never follow the invitation.
+  await holdChat(db, tgId).run();
   const r = await submitClaim(env, e, f.provider, reference, undefined, `tg:${tgId}`, evidence);
-  // An attempt the automatic verification already ended is answered from the claim itself (EN-29/EN-28/EN-30), never as "being verified".
-  if (!('error' in r)) return r.outcome === 'rejected' ? 'claim_ended' : 'claim_received';
+  if (!('error' in r)) {
+    // An attempt the automatic verification already ended is answered from the claim itself (EN-29/EN-28/EN-30), never as "being verified".
+    if (r.outcome === 'rejected') return 'claim_ended';
+    // Verified at once: the invitation (queued with the allocation) is the answer; no "being verified" message at all.
+    if (r.outcome === 'approved') return 'claim_approved';
+    return r.outcome === 'manual' ? 'claim_manual' : 'claim_received';
+  }
+  if (r.error === 'reopen_wait') return 'reopen_wait';
   if (r.error === 'claim_already_open') return 'claim_open';
   if (r.error === 'invalid_reference') return 'invalid_reference';
   if (r.error === 'enrollment_paused') return 'registration_closed';
@@ -578,11 +591,11 @@ async function submitFromFlow(env: Env, tgId: string, f: Flow, reference: string
 
 async function endedClaimView(ctx: Ctx): Promise<BotReply> {
   const claim = await ctx.env.DB.prepare(
-    `SELECT c.status, c.review_reason FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id
+    `SELECT c.status, c.review_reason, c.route FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id
      WHERE p.telegram_user_id = ? ORDER BY c.created_at DESC LIMIT 1`,
   )
     .bind(ctx.who.id)
-    .first<{ status: string; review_reason: string | null }>();
+    .first<{ status: string; review_reason: string | null; route: string | null }>();
   return claim ? claimStatusView(ctx, claim) : status(ctx);
 }
 
@@ -592,7 +605,12 @@ function submitView(ctx: Ctx, v: SubmitView): BotReply | Promise<BotReply> {
   switch (v) {
     case 'claim_received':
     case 'claim_open':
+    case 'claim_manual':
       return view(ctx, msg(ctx, v), statusSupport);
+    case 'claim_approved':
+      return ''; // nothing: the invitation message is the answer (sent by the outbox right after this update)
+    case 'reopen_wait':
+      return reopenWaitView(ctx);
     case 'invalid_reference':
       return view(ctx, msg(ctx, v), [[nav(L, 'try_again', 'receipt'), nav(L, 'support', 'support'), nav(L, 'cancel', 'cancel')]]);
     case 'registration_closed':
@@ -648,7 +666,7 @@ async function cancel(ctx: Ctx): Promise<BotReply> {
 }
 
 // ---- Native receipts ----
-type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; key: 'reference_unreadable' | 'file_unsupported' | 'processing_unavailable' | 'verification_timeout' };
+type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; key: 'reference_unreadable' | 'file_unsupported' | 'processing_unavailable' | 'verification_timeout' | 'pdf_not_supported' };
 
 /**
  * A reference is used only when the reader is sure of it: not flagged uncertain (re-reads disagreed or ambiguous
@@ -658,6 +676,7 @@ type AfterReceipt = { kind: 'submit'; reference: string } | { kind: 'prompt'; ke
 function afterReceipt(r: ReceiptResult): AfterReceipt {
   if (r.ok && r.fields.reference && !r.fields.conflict && !r.fields.uncertain) return { kind: 'submit', reference: r.fields.reference };
   if (!r.ok && r.error === 'timeout') return { kind: 'prompt', key: 'verification_timeout' }; // D-109: out of time, not an invalid payment
+  if (!r.ok && (r.error as string) === 'pdf_disabled') return { kind: 'prompt', key: 'pdf_not_supported' }; // 022: a PDF sent as an image
   const o = outcomeOf(r);
   return { kind: 'prompt', key: o === 'unsupported' ? 'file_unsupported' : o === 'unavailable' ? 'processing_unavailable' : 'reference_unreadable' };
 }
@@ -669,7 +688,8 @@ async function receiptPromptFor(ctx: Ctx, f: Flow, key: Extract<AfterReceipt, { 
     return view(ctx, msg(ctx, key), [[flowBtn(L, 'another', n.nonce, 'again'), nav(L, 'cancel', 'cancel')]]);
   }
   const n = await saveFlow(ctx.env.DB, ctx.who.id, { ...f, step: 'claim_receipt' });
-  return view(ctx, msg(ctx, key), [[flowBtn(L, key === 'file_unsupported' ? 'another' : 'try_again', n.nonce, 'again'), flowBtn(L, 'manual', n.nonce, 'man')]]);
+  const text = key === 'file_unsupported' && !config(ctx.env).pdfReceipts ? 'file_unsupported_image' : key;
+  return view(ctx, msg(ctx, text), [[flowBtn(L, key === 'file_unsupported' || key === 'pdf_not_supported' ? 'another' : 'try_again', n.nonce, 'again'), flowBtn(L, 'manual', n.nonce, 'man')]]);
 }
 
 async function jobResult(db: D1Database, jobId: string): Promise<ReceiptResult | null> {
@@ -690,7 +710,10 @@ export async function attachment(env: Env, who: Who, m: Parameters<typeof attach
   }
   if (f.step === 'claim_processing') return view(ctx, msg(ctx, 'still_reading'), [cancelRow(ctx)]);
   if (f.step === 'claim_provider') return flowPrompt(ctx, f);
-  const q = await queueReceipt(env, who.id, f.enrollment_id, f.provider!, attachmentOf(m)!);
+  const att = attachmentOf(m)!;
+  // 022: customer PDF receipts are off (PDF_RECEIPT_ENABLED). Nothing is downloaded, read, queued or counted; the step stays.
+  if (att.kind === 'pdf' && !config(env).pdfReceipts) return pdfRefused(ctx, f);
+  const q = await queueReceipt(env, who.id, f.enrollment_id, f.provider!, att);
   if (q.status === 'queued') {
     await saveFlow(db, who.id, { ...f, step: 'claim_processing', job_id: q.jobId, origin: 'receipt' });
     return view(ctx, msg(ctx, 'receipt_received'), [cancelRow(ctx)]);
@@ -717,16 +740,22 @@ export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
   const next = afterReceipt(r);
   if (next.kind === 'submit') {
     const v = await submitFromFlow(env, tgId, f, next.reference, true);
-    await outboxStmt(env.DB, 'customer', `claim:${jobId}`, { chatId: tgId, view: v }).run();
+    // The notice row is created after the claim (and after an inline allocation's invitation): the outbox sends in that order and
+    // a pending notice re-checks its claim when it is sent (renderNotice), so it is skipped once the payment is verified.
+    if (v !== 'claim_approved') await outboxStmt(env.DB, 'customer', `claim:${jobId}`, { chatId: tgId, view: v, enrollmentId: f.enrollment_id }).run();
+    await releaseChat(env.DB, tgId);
     return;
   }
   await queueFlowNotice(env.DB, tgId, jobId).run();
 }
 
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
-export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string }): Promise<BotReply | null> {
+export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string; enrollmentId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
   if (p.view === 'claim_rejected' || p.view === 'verification_timeout') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  if (isDecisionView(p.view)) return decisionNotice(ctx, p.view);
+  // MC-TELEGRAM-RACE-001: a "being verified / awaiting review" notice is sent only while that is still true at the moment of sending.
+  if ((p.view === 'claim_received' || p.view === 'claim_manual' || p.view === 'claim_open') && !(await stillPending(env.DB, chatId, p.enrollmentId))) return null;
   if (p.view === 'invite_unavailable') {
     // Read-only re-check (the outbox already gave up; no further link attempt): stay silent if a link was shown or used meanwhile.
     const waiting = await env.DB.prepare(
@@ -776,8 +805,59 @@ export async function sendReply(env: Env, chatId: string, r: BotReply) {
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
-export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' = 'claim_rejected') =>
+export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | DecisionView = 'claim_rejected') =>
   outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }); // one notice per claim, whatever ended it
+
+// ---- 022: manual CBE decisions, PDF refusal, per-chat send ordering ----
+const DECISION_VIEWS = ['transaction_used', 'manual_resubmit', 'manual_not_found', 'amount_discrepancy'] as const;
+export type DecisionView = (typeof DECISION_VIEWS)[number];
+const isDecisionView = (v: unknown): v is DecisionView => (DECISION_VIEWS as readonly unknown[]).includes(v);
+/** The customer wording for a reviewer's decision code (payments/manual.ts). Unlisted codes use EN-29. */
+export function manualDecisionView(reasons: string[]): DecisionView | null {
+  if (reasons.includes('transaction_already_used')) return 'transaction_used';
+  if (reasons.includes('resubmission_requested')) return 'manual_resubmit';
+  if (reasons.includes('payment_not_found')) return 'manual_not_found';
+  if (reasons.includes('insufficient_amount')) return 'amount_discrepancy';
+  return null;
+}
+function decisionNotice(ctx: Ctx, v: DecisionView): BotReply {
+  const L = ctx.lang;
+  const again = v === 'manual_resubmit' || v === 'manual_not_found' ? [nav(L, 'receipt_again', 'receipt')] : [];
+  return view(ctx, msg(ctx, v), [[...again, nav(L, 'support', 'support')]]);
+}
+async function reopenWaitView(ctx: Ctx): Promise<BotReply> {
+  const last = await ctx.env.DB.prepare(
+    `SELECT c.decided_at FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id
+     WHERE p.telegram_user_id = ? AND c.route = 'manual' AND c.status = 'rejected' ORDER BY c.created_at DESC LIMIT 1`,
+  ).bind(ctx.who.id).first<{ decided_at: string | null }>();
+  const at = last?.decided_at ? new Date(Date.parse(last.decided_at) + 24 * 3600_000).toISOString() : nowIso();
+  return view(ctx, msg(ctx, 'manual_reopen_wait', { retry_at_EAT: addisDateTime(at) }), [[nav(ctx.lang, 'support', 'support'), nav(ctx.lang, 'menu', 'menu')]]);
+}
+function pdfRefused(ctx: Ctx, f: Flow): Promise<BotReply> {
+  return saveFlow(ctx.env.DB, ctx.who.id, { ...f, step: f.step === 'claim_reference' ? 'claim_reference' : 'claim_receipt' }).then((n) =>
+    view(ctx, msg(ctx, 'pdf_not_supported'), [[flowBtn(ctx.lang, 'manual', n.nonce, 'man'), nav(ctx.lang, 'cancel', 'cancel')]]),
+  );
+}
+/** The customer's enrollment still has an open claim and is unpaid (the exact enrollment when known). */
+async function stillPending(db: D1Database, tgId: string, enrollmentId?: string) {
+  const row = await db
+    .prepare(
+      `SELECT 1 FROM enrollments e JOIN participants p ON p.id = e.participant_id
+       WHERE p.telegram_user_id = ? AND e.status = 'pending_payment' AND (? IS NULL OR e.id = ?)
+         AND EXISTS (SELECT 1 FROM payment_claims c WHERE c.enrollment_id = e.id AND c.status IN ('pending', 'review'))`,
+    )
+    .bind(tgId, enrollmentId ?? null, enrollmentId ?? null)
+    .first();
+  return !!row;
+}
+const HOLD_MS = 30_000; // bounded: a reply that never finished frees the chat by itself
+/** Marks the chat as having a reply in flight (an outbox row that is never sent itself). */
+export const holdChat = (db: D1Database, tgId: string) =>
+  db
+    .prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, status, next_attempt_at, created_at, chat_id, sending_until) VALUES (?, 'hold', ?, '{}', 'skipped', ?, ?, ?, ?)`)
+    .bind(randomId('o_'), `hold:${randomId('', 16)}`, nowIso(), nowIso(), tgId, new Date(clock.now() + HOLD_MS).toISOString());
+/** The reply was sent (or failed): the chat's held messages may go. */
+export const releaseChat = (db: D1Database, tgId: string) => db.prepare(`UPDATE outbox SET sending_until = NULL WHERE chat_id = ? AND kind = 'hold' AND sending_until IS NOT NULL`).bind(tgId).run();
 
 // ---- Free text, buttons, commands ----
 export async function plainText(env: Env, who: Who, text: string): Promise<BotReply> {

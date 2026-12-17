@@ -3,7 +3,7 @@
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Provider } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
 import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
-import { tryMatchClaim, verificationAvailable } from '../payments/index.ts';
+import { manualCbeOn, tryMatchClaim, verificationAvailable } from '../payments/index.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
 /** Registration is open while the campaign is active and inside its dates. It does not depend on payment collection. */
@@ -88,7 +88,15 @@ export interface ClaimEvidence {
   receiptFlags?: string | null;
 }
 
-export type ClaimResult = { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> } | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'claim_already_open' | 'verification_unavailable' };
+export type ClaimResult =
+  | { claimId: string; outcome: Awaited<ReturnType<typeof tryMatchClaim>> }
+  | { error: 'enrollment_paused' | `enrollment_${string}` | 'invalid_reference' | 'claim_already_open' | 'verification_unavailable' }
+  | { error: 'reopen_wait'; retryAt: string };
+
+/** Manual CBE (022): after a reviewer's "payment not found" (checked against the merchant statement) the case may be reopened 24 h later. */
+export const MANUAL_REOPEN_MS = 24 * 3600_000;
+/** Reasons that close a manual attempt without ending the case: the next attempt is linked to it and keeps its queue age. */
+const CASE_CONTINUES = ['resubmission_requested', 'payment_not_found'];
 
 /**
  * Records a payment claim. amount_minor is the order price (the allocation guard needs it); what the receipt said and
@@ -100,7 +108,9 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   if ((await getCampaign(db))?.status !== 'active') return { error: 'enrollment_paused' };
   if (e.status !== 'pending_payment') return { error: `enrollment_${e.status}` };
   // MC-FINAL-OCR-011B: fail closed. With automatic verification off (or shut down) no claim is taken, so nobody waits in a queue nobody works.
-  if (!(await verificationAvailable(env, provider))) {
+  // MC-CBE-MANUAL-BACKUP-001: with the owner's Manual CBE switch on, a CBE claim always has a verification route (a human).
+  const manual = provider === 'cbe' && (await manualCbeOn(env));
+  if (!manual && !(await verificationAvailable(env, provider))) {
     // MC-CRITICAL-PAYMENT-AUDIT-013: this refusal used to leave no trace (the processor saw HTTP 200, the customer a generic message).
     await auditStmt(db, actor, 'claim_refused', e.id, { reason: 'verification_unavailable', provider }).run();
     return { error: 'verification_unavailable' };
@@ -111,26 +121,44 @@ export async function submitClaim(env: Env, e: { id: string; status: string; pri
   // it). What bounds attempts: one open claim per enrollment (claim_already_open below), one active receipt job per customer, the attempt
   // deadline, and approval only against an unused merchant credit with the exact reference, principal and receiving account.
   const claimId = randomId('c_');
+  const now = nowIso();
+  let queuedAt: string | null = manual ? now : null;
+  let reopenedFrom: string | null = null;
+  if (manual) {
+    const prev = await db
+      .prepare(`SELECT id, status, review_reason, queued_at, decided_at FROM payment_claims WHERE enrollment_id = ? AND route = 'manual' ORDER BY created_at DESC LIMIT 1`)
+      .bind(e.id)
+      .first<{ id: string; status: string; review_reason: string | null; queued_at: string | null; decided_at: string | null }>();
+    const why = (prev?.review_reason ?? '').split(',');
+    if (prev?.status === 'rejected' && why.includes('payment_not_found') && prev.decided_at && clock.now() - Date.parse(prev.decided_at) < MANUAL_REOPEN_MS)
+      return { error: 'reopen_wait', retryAt: new Date(Date.parse(prev.decided_at) + MANUAL_REOPEN_MS).toISOString() };
+    if (prev?.status === 'rejected' && why.some((r) => CASE_CONTINUES.includes(r))) {
+      reopenedFrom = prev.id;
+      queuedAt = prev.queued_at ?? queuedAt; // the original waiting age, for fairness
+    }
+  }
   try {
     await db.batch([
       db
         .prepare(
           `INSERT INTO payment_claims (id, enrollment_id, provider, reference_norm, amount_minor, payer_hint, created_at,
              entry_method, receipt_job_id, receipt_amount_minor, declared_amount_minor, receipt_reference, receipt_receiver_suffix, receipt_status, edited_fields,
-             receipt_provider, receipt_payer_suffix, receipt_flags)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             receipt_provider, receipt_payer_suffix, receipt_flags, route, queued_at, reopened_from, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
-          claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), nowIso(),
+          claimId, e.id, provider, ref, e.price_minor, normalizePayerHint(rawPayerHint), now,
           evidence?.entryMethod ?? null, evidence?.receiptJobId ?? null, evidence?.receiptAmountMinor ?? null, evidence?.declaredAmountMinor ?? null,
           evidence?.receiptReference ?? null, evidence?.receiptReceiverSuffix ?? null, evidence?.receiptStatus ?? null, evidence?.editedFields ?? null,
           evidence?.receiptProvider ?? null, evidence?.receiptPayerSuffix ?? null, evidence?.receiptFlags ?? null,
+          manual ? 'manual' : 'auto', queuedAt, reopenedFrom, now,
         ),
-      auditStmt(db, actor, 'claim_submitted', claimId),
+      auditStmt(db, actor, 'claim_submitted', claimId, manual ? { route: 'manual', reopenedFrom } : undefined),
     ]);
   } catch {
     return { error: 'claim_already_open' };
   }
+  if (manual) return { claimId, outcome: 'manual' }; // waits for a reviewer; no automatic match, no deadline
   await matchAndRecord(env, claimId); // advisory three-field SMS match (amount, date, payer name): audit and administrator alert only
   return { claimId, outcome: await tryMatchClaim(env, claimId, { notify: false }) }; // the caller answers the customer inline
 }

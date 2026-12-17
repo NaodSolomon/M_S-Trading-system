@@ -35,6 +35,9 @@ export function makeEnv(overrides: Partial<Env> = {}) {
     // MC-FINAL-OCR-011B: the legacy suites exercise the human review path, which now exists only under the emergency
     // override. The automatic policy (the shipped default) is tested in tests/e2e/auto-approval.test.ts with this set to 'false'.
     MANUAL_APPROVAL_OVERRIDE: 'true',
+    // MC-INTEGRATED-RELEASE-022: PDF receipts ship OFF. The earlier PDF suites keep running with PDF explicitly enabled;
+    // the shipped default (off: no download, no OCR, no claim) is tested in tests/e2e/integrated-022.test.ts.
+    PDF_RECEIPT_ENABLED: 'true',
     ...overrides,
   };
   return { env, db: DB };

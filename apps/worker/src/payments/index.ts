@@ -26,6 +26,11 @@ interface ClaimRow {
   receipt_provider?: string | null; // migration 0007
   receipt_payer_suffix?: string | null;
   receipt_flags?: string | null;
+  route?: 'auto' | 'manual' | null; // migration 0016
+  queued_at?: string | null;
+  assigned_to?: string | null;
+  lease_expires_at?: string | null;
+  manual_state?: string | null;
   price_minor: number;
   enrollment_status: string;
   enrollment_created_at: string;
@@ -52,6 +57,13 @@ export async function verificationAvailable(env: Env, provider: string) {
   const cfg = config(env);
   return cfg.manualApprovalOverride || (cfg.referenceRedemption && (await autoMatchEnabled(env, provider)));
 }
+
+/**
+ * MC-CBE-MANUAL-BACKUP-001: the owner's dashboard switch "Manual CBE verification" (settings.manual_cbe). ON: every new CBE claim
+ * is routed to the human queue (persisted per claim as route='manual'), automatic CBE enrichment hands out no work, and no
+ * timer ends a manual case. OFF (default): the existing automatic path, only if it is configured; otherwise CBE is not offered.
+ */
+export const manualCbeOn = async (env: Env) => (await getSetting(env.DB, 'manual_cbe')) === 'on';
 
 const MANUAL_DISABLED_TEXT =
   'Manual approval is disabled: payments are verified and approved automatically from independent merchant evidence. /reject, /refund and read-only inspection still work. The emergency override (MANUAL_APPROVAL_OVERRIDE) needs the owner.';
@@ -127,8 +139,12 @@ export async function allocate(
       )
       .bind(entitlementId, now, allocationId),
     db
-      .prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at) SELECT ?, 'issue_invite', ?, ?, ?, ? WHERE ${has}`)
-      .bind(randomId('o_'), `invite:${entitlementId}`, JSON.stringify({ entitlementId }), now, now, allocationId),
+      // chat_id (022): the invitation is ordered after any message to the same customer that is already being sent.
+      .prepare(
+        `INSERT INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at, chat_id)
+         SELECT ?, 'issue_invite', ?, ?, ?, ?, (SELECT pa.telegram_user_id FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id JOIN participants pa ON pa.id = e.participant_id WHERE p.id = ?) WHERE ${has}`,
+      )
+      .bind(randomId('o_'), `invite:${entitlementId}`, JSON.stringify({ entitlementId }), now, now, a.claimId, allocationId),
     db
       .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, 'payment_allocated', ?, ? WHERE ${has}`)
       .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason, allocationId }), allocationId),
@@ -171,7 +187,7 @@ async function markReview(env: Env, claimIds: string[], reasons: string[]) {
   ]);
 }
 
-export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit' | 'noop';
+export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit' | 'noop' | 'manual';
 
 /**
  * MC-FINAL-OCR-011B. Ends verification attempts without a human: each open claim becomes `rejected` (decided_by system,
@@ -203,6 +219,9 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
   const notify = opts.notify ?? true;
   const claim = await loadClaim(db, claimId);
   if (!claim || !['pending', 'review'].includes(claim.status) || claim.enrollment_status !== 'pending_payment') return 'noop';
+  // A manual CBE case is decided only by an authorized reviewer (payments/manual.ts): no automatic allocation, no deadline,
+  // whatever path calls this (submission, SMS-first, cron safety net, processor poll).
+  if (claim.route === 'manual') return 'manual';
   const cfg = config(env);
   const manual = cfg.manualApprovalOverride;
 
@@ -285,7 +304,7 @@ export async function expireClaimAttempts(env: Env): Promise<number> {
   const cutoff = new Date(clock.now() - ATTEMPT_DEADLINE_MS).toISOString();
   const due = await env.DB.prepare(
     `SELECT p.id FROM payment_claims p LEFT JOIN receipt_jobs j ON j.id = p.receipt_job_id AND p.entry_method = 'receipt'
-     WHERE p.status IN ('pending', 'review') AND (p.status = 'review' OR p.created_at < ? OR j.created_at < ?) LIMIT 50`,
+     WHERE p.status IN ('pending', 'review') AND (p.route IS NULL OR p.route <> 'manual') AND (p.status = 'review' OR p.created_at < ? OR j.created_at < ?) LIMIT 50`,
   )
     .bind(cutoff, cutoff)
     .all<{ id: string }>();

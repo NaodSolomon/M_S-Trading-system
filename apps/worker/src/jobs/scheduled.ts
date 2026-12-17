@@ -5,12 +5,14 @@ import { expireClaimAttempts, tryMatchClaim } from '../payments/index.ts';
 import { recognizeCandidates } from '../merchant/candidates.ts';
 import { requeueEnrichment } from '../merchant/index.ts';
 import { sweepReceiptJobs } from '../receipts/index.ts';
+import { alertAgedCases } from '../payments/manual.ts';
 
 export async function runScheduled(env: Env, _cron: string) {
   // MC-FINAL-OCR-011B: the customer attempt deadline (120 s) and automatic Telebirr credit recognition are enforced every tick (every minute).
   await recognizeCandidates(env);
   await requeueEnrichment(env); // retained CBE SMS whose official receipt was never queued
-  await expireClaimAttempts(env);
+  await expireClaimAttempts(env); // never a manual CBE case (route='manual' has no deadline)
+  await alertAgedCases(env); // 022: one internal alert per manual case past 5 minutes; nothing is decided by time
   // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next tick.
   // The former 6-hour Telegram affiliate reports are no longer sent (WO-048); /report keeps an on-demand preview.
   await generateDailyReports(env);
@@ -27,7 +29,13 @@ export async function runScheduled(env: Env, _cron: string) {
        AND NOT EXISTS (SELECT 1 FROM incoming_credits k JOIN allocations a ON a.credit_id = k.id WHERE k.provider = merchant_transactions.provider AND k.reference_norm = merchant_transactions.reference_norm)`,
     ).bind(new Date(clock.now()).toISOString()),
     // MC-SMS-FASTTRACK-002: unverified SMS candidates expire; only the text of an allocated (verified) payment is kept.
-    env.DB.prepare('DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations))').bind(new Date(clock.now()).toISOString()),
+    // 022: an open manual CBE case never loses its possible evidence to this purge: a reserved SMS, or an unused CBE SMS of the
+    // amount an open manual case waits for, is kept until the case is decided (then the normal retention applies).
+    env.DB.prepare(
+      `DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations))
+       AND NOT (reserved_for IS NOT NULL AND reserved_for IN (SELECT id FROM payment_claims WHERE status IN ('pending', 'review')))
+       AND NOT (provider = 'cbe' AND verification_status = 'pending' AND EXISTS (SELECT 1 FROM payment_claims p WHERE p.route = 'manual' AND p.status IN ('pending', 'review') AND p.amount_minor = sms_candidates.amount_minor))`,
+    ).bind(new Date(clock.now()).toISOString()),
   ]);
   // Safety net: re-match pending claims whose credit exists (an earlier match attempt may have died midway).
   const stuck = await env.DB.prepare(

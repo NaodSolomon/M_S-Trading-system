@@ -106,6 +106,18 @@ details{margin-top:.75rem}summary{cursor:pointer;color:var(--accent);font-size:.
 .msg.note{align-self:stretch;max-width:none;background:var(--warnbg);border:1px dashed var(--warn)}
 .msg-meta{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-size:.72rem;color:var(--muted);margin-top:.35rem;white-space:normal}
 .row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:flex-end}
+/* 022 Support desk: queue, workspace, merchant SMS, customers */
+.tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:0 0 1rem}.tabs button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.45rem .9rem;cursor:pointer;font-weight:600;font-size:.88rem;color:inherit}
+.tabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.desk-strip{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:0 0 1rem}
+tr.sel td{background:rgba(15,123,90,.08)}tr.prio-high td:first-child{box-shadow:inset 3px 0 0 #b7791f}tr.prio-critical td:first-child{box-shadow:inset 4px 0 0 #c0392b}
+.ws{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin-top:1rem}.ws .panel{padding:1rem}.ws h3{margin:.2rem 0 .6rem}.ws dl{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;margin:0;font-size:.88rem}.ws dt{color:var(--muted)}.ws dd{margin:0;overflow-wrap:anywhere}
+.ws form label{display:block;font-size:.82rem;margin:.45rem 0 .15rem}.ws form input:not([type=checkbox]),.ws form select,.ws form textarea{width:100%;min-height:2.3rem;padding:0 .5rem;border:1px solid #c9ced6;border-radius:8px;background:var(--card);color:var(--ink);font-size:.9rem}
+.ws .row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem}
+.smstext{white-space:pre-wrap;overflow-wrap:anywhere;font:.85rem/1.45 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.6rem;max-height:14rem;overflow:auto}
+.receipt-img{max-width:100%;max-height:28rem;border:1px solid var(--line);border-radius:8px;margin-top:.5rem}
+.btn.danger{background:#fff;color:#a5281b;border-color:#e0b4ae}
+@media (max-width:900px){.ws{grid-template-columns:1fr}}
 @media (max-width:900px){.sup{grid-template-columns:1fr}.tickets{max-height:40vh}.msg{max-width:92%}}
 html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted:#8f97a3;--line:#262b33;--line2:#343a44;--bg:#0b0d10;--card:#14171c;--raise:#1b1f26;
 --navy:#0f1216;--navy2:#1b1f26;--accent:#c0923a;--gold:#d6ac55;--track:#1f242c;--ok:#4cc38a;--okbg:#17261f;--warn:#e3a948;--warnbg:#2a2214;--bad:#f2817a;--badbg:#2d1b1a;--focus:#d6ac55}
@@ -155,7 +167,8 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <a href="#financial"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5v5M17 9.5v5"/></svg>Financial</a>
 <a href="#operations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Operations</a>
 <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Influencer reports</a>
-<a href="#support" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Customer Support</a>
+<a href="#desk" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>Support</a>
+<a href="#support" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Support tickets</a>
 </nav>
 <div class="side-foot"><span class="meta">Analytics are read-only. Every figure comes from the server.</span><span id="env" class="envchip meta" hidden>Includes test data</span>
 <form method="post" action="/dashboard/logout"><button class="btn" type="submit">Sign out</button></form></div>
@@ -178,6 +191,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <section id="overview"></section><section id="marketing"></section><section id="funnel"></section>
 <section id="financial"></section><section id="operations"></section><section id="reports"></section>
 <section id="support" hidden></section>
+<section id="desk" hidden></section>
 </main>
 </div>
 </div>
@@ -201,10 +215,10 @@ const etb = (m) => { const s = m < 0 ? '-' : ''; m = Math.abs(m); return s + Mat
 const money = (m) => { const t = etb(m); return el('span', {}, t.slice(0, -4), el('small', {}, 'ETB')); };
 const pct = (v) => v === null || v === undefined ? 'n/a' : v + '%';
 const when = (iso) => iso ? new Date(Date.parse(iso) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' EAT' : 'never';
-const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports', 'support'];
-const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports', support: 'Customer Support' };
-let me = { analytics: true, support: false }; // replaced by /dashboard/api/me; the server checks every route again
-const allowed = (p) => p === 'support' ? me.support : me.analytics;
+const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports', 'support', 'desk'];
+const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports', support: 'Support tickets', desk: 'Support' };
+let me = { analytics: true, support: false, customers: false, cbeReview: false, cbeSwitch: false }; // replaced by /dashboard/api/me; the server checks every route again
+const allowed = (p) => p === 'support' ? me.support : p === 'desk' ? (me.customers || me.cbeReview) : me.analytics;
 let labels = {};
 const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
 const METHOD = { influencer1_link: 'Affiliate link', influencer2: 'Self-reported', client_ads: 'Self-reported' };
@@ -348,7 +362,7 @@ function renderOperations(o) {
   s.append(sec('Payments and access'), el('div', { class: 'kpis' }, kpi('Last recorded incoming credit', when(o.lastCreditAt), null, 'text'), kpi('Credits without reference', o.creditsWithoutReference, 'CBE receipt-link SMS awaiting a reviewer'), kpi('Pending manual reviews', o.pendingReviews), kpi('Claims awaiting a credit', o.pendingClaims),
     kpi('Outstanding invitation deliveries', o.outstandingInvites), kpi('Pending join requests', o.pendingJoinRequests === null ? 'n/a' : o.pendingJoinRequests, 'decided instantly by the bot'), kpi('Failed access operations', o.failedAccessOperations)));
   const e = o.email;
-  s.append(sec('Influencer email report'), el('div', { class: 'kpis' }, kpi('Delivery mode', e.mode === 'mock' ? 'Simulated' : e.live ? 'Live (Resend)' : e.mode === 'resend' ? 'Live set up, off' : 'Disabled', e.mode === 'mock' ? 'mock transport: no email is sent' : null), kpi('Recipient configured', e.recipientConfigured ? 'Yes' : 'No'), kpi('Last completed period', e.lastCompletedPeriod ? when(e.lastCompletedPeriod).slice(0, 10) : 'none', null, 'text'),
+  s.append(sec('Influencer email report'), el('div', { class: 'kpis' }, kpi('Delivery mode', e.mode === 'mock' ? 'Simulated' : e.live ? (e.mode === 'gmail' ? 'Live (Gmail)' : 'Live (Resend)') : e.mode === 'resend' || e.mode === 'gmail' ? 'Live set up, off' : 'Disabled', e.mode === 'mock' ? 'mock transport: no email is sent' : null), kpi('Recipient configured', e.recipientConfigured ? 'Yes' : 'No'), kpi('Last completed period', e.lastCompletedPeriod ? when(e.lastCompletedPeriod).slice(0, 10) : 'none', null, 'text'),
     kpi('Last simulated delivery', when(e.lastSimulatedDelivery), null, 'text'), kpi('Last real delivery', when(e.lastRealDelivery), null, 'text'), kpi('Reports needing attention', e.needsAttention), kpi('Queued reports', e.queued)));
   s.append(sec('Safety flags'), el('div', { class: 'panel status' },
     row('Payment flow', 'Customers can submit payment claims (registration is open independently)', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
@@ -486,12 +500,206 @@ setInterval(async () => {
   if (sup.open && $('sup-conv')) try { sup.data = await get('/dashboard/api/support/tickets/' + encodeURIComponent(sup.open)); supConv(); } catch (e) { supError(e); }
 }, 20000);
 
+// ---- Support desk (MC-CBE-MANUAL-BACKUP-001): customers, manual CBE queue, merchant SMS, verification workspace ----
+// Polls one consolidated endpoint every 3 s while visible (never overlapping; late answers dropped; ETag 304 when unchanged).
+// Every text is set with textContent. A poll never re-renders the open workspace form, so a reviewer's typing is kept.
+const desk = { tab: 'queue', state: null, etag: null, seq: 0, inflight: false, lastOk: 0, offset: 0, open: null, detail: null, cust: { q: '', source: '', provider: '', pay: '', page: 0 } };
+const STATE_L = { queued: ['Queued', 'neutral'], waiting_evidence: ['Waiting for merchant evidence', 'warn'], ready_for_review: ['Ready for review', 'ok'], in_review: ['In review', 'neutral'], escalated: ['Escalated', 'bad'] };
+const PRIO_L = { normal: ['Normal', 'neutral'], high: ['High priority', 'warn'], critical: ['Critical', 'bad'] };
+const SEL_L = { available: ['Available', 'ok'], reserved: ['Reserved', 'warn'], consumed: ['Used (read-only)', 'neutral'], disputed: ['Disputed / invalid', 'bad'] };
+const age = (ms) => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + 'h ' : '') + m + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
+const deskErr = (e) => $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Support: ' + e.message));
+function deskShell() {
+  if ($('desk-body')) return;
+  if (!me.cbeReview) desk.tab = 'customers';
+  const tabs = el('div', { class: 'tabs', role: 'group', 'aria-label': 'Support views' });
+  for (const [k, t] of [['queue', 'CBE manual queue'], ['sms', 'Merchant SMS'], ['customers', 'All customers']]) {
+    if ((k === 'customers' && !me.customers) || (k !== 'customers' && !me.cbeReview)) continue;
+    const b = el('button', { type: 'button', 'aria-pressed': String(desk.tab === k) }, t);
+    b.addEventListener('click', () => { desk.tab = k; for (const x of tabs.children) x.setAttribute('aria-pressed', String(x === b)); deskRender(); });
+    tabs.append(b);
+  }
+  $('desk').append(el('div', { id: 'desk-msg' }), el('div', { id: 'desk-strip', class: 'desk-strip' }), tabs, el('div', { id: 'desk-body' }), el('div', { id: 'desk-ws' }));
+}
+async function deskPoll() {
+  if (!me.cbeReview || desk.inflight) return;
+  desk.inflight = true; const seq = ++desk.seq;
+  try {
+    const r = await fetch('/dashboard/api/cbe/state', { credentials: 'same-origin', headers: desk.etag ? { 'if-none-match': desk.etag } : {} });
+    if (r.status === 401) { location.reload(); return; }
+    if (seq !== desk.seq) return; // an older answer arriving late is dropped
+    if (r.status === 304) { desk.lastOk = Date.now(); deskStrip(); return; }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ('HTTP ' + r.status));
+    const st = await r.json();
+    if (seq !== desk.seq) return;
+    desk.etag = r.headers.get('etag'); desk.state = st; desk.lastOk = Date.now(); desk.offset = Date.now() - Date.parse(st.generatedAt);
+    $('desk-msg').replaceChildren();
+    deskRender();
+  } catch (e) { deskErr(e); deskStrip(); } finally { desk.inflight = false; }
+}
+function deskStrip() {
+  const st = desk.state, strip = $('desk-strip'); if (!strip || !me.cbeReview) return;
+  const stale = !desk.lastOk || Date.now() - desk.lastOk > 10000;
+  const kids = [pill(stale ? 'Stale: last refresh ' + (desk.lastOk ? new Date(desk.lastOk).toLocaleTimeString() : 'never') : 'Live · refreshed ' + new Date(desk.lastOk).toLocaleTimeString(), stale ? 'bad' : 'ok')];
+  if (st) {
+    kids.push(pill('Manual CBE verification: ' + (st.manualMode ? 'ON' : 'OFF'), st.manualMode ? 'ok' : 'neutral'));
+    if (!st.manualMode) kids.push(pill(st.automaticReady ? 'Automatic CBE configured' : 'Automatic CBE not ready: CBE payments are not offered', st.automaticReady ? 'neutral' : 'warn'));
+    kids.push(pill(st.counts.waiting + ' waiting · ' + st.counts.aged + ' over 5 min', st.counts.aged ? 'warn' : 'neutral'));
+    kids.push(pill('Receipt processor ' + (st.processor.recent ? 'in contact' : 'not polling'), st.processor.recent ? 'ok' : 'warn'));
+    for (const d of st.devices) kids.push(pill(d.label + ': ' + (d.recentContact ? 'in contact' : 'no recent contact') + (d.smsPermission === false ? ' · SMS permission missing' : '') + (d.captureReady === false ? ' · capture not ready' : ''), d.recentContact && d.smsPermission !== false && d.captureReady !== false ? 'ok' : 'warn'));
+    if (!st.devices.length) kids.push(pill('No merchant phone paired', 'warn'));
+    if (me.cbeSwitch) {
+      const b = el('button', { class: 'btn ghost', type: 'button' }, st.manualMode ? 'Switch manual CBE OFF' : 'Switch manual CBE ON');
+      b.addEventListener('click', async () => {
+        const turnOn = !st.manualMode;
+        const warn = turnOn ? 'New CBE payments will wait for a reviewer here (no time limit) and automatic CBE receipt retrieval stops. Continue?'
+          : 'New CBE payments will use the automatic path' + (st.automaticReady ? '' : ' (NOT ready: CBE payments will not be offered)') + '. ' + st.counts.waiting + ' open manual case(s) stay here until decided. Continue?';
+        if (!confirm(warn)) return;
+        try { await post('/dashboard/api/cbe/mode', { manual: turnOn }); desk.etag = null; deskPoll(); } catch (e) { deskErr(e); }
+      });
+      kids.push(b);
+    }
+  }
+  strip.replaceChildren(...kids);
+}
+function deskRender() {
+  deskStrip();
+  const body = $('desk-body'); if (!body) return;
+  if (desk.tab === 'customers') { if (!$('cust-list')) custShell(); return; }
+  const st = desk.state; if (!st) { body.replaceChildren(el('p', { class: 'empty' }, 'Loading…')); return; }
+  if (desk.tab === 'sms') {
+    body.replaceChildren(st.sms.length ? table([
+      { h: 'Received (EAT)', f: (s) => when(s.occurred_at) }, { h: 'Amount', n: 1, f: (s) => s.amount_minor ? etb(s.amount_minor) : 'not parsed' }, { h: 'Account', f: (s) => s.account_ref ? '…' + String(s.account_ref).slice(-4) : '-' },
+      { h: 'Reference in SMS', f: (s) => s.reference_norm || 'none: use the official receipt or statement' }, { h: 'State', f: (s) => pill(SEL_L[s.selection][0], SEL_L[s.selection][1]) },
+      { h: 'Text', f: (s) => { const b = el('button', { class: 'btn ghost', type: 'button' }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode)); return b; } }], st.sms) : el('p', { class: 'empty panel' }, 'No CBE merchant SMS received yet.'));
+    return;
+  }
+  const rows = st.queue;
+  if (!rows.length) { body.replaceChildren(el('p', { class: 'empty panel' }, st.manualMode ? 'No CBE payment is waiting for review.' : 'Manual CBE verification is off. Open manual cases, if any, stay here until decided.')); return; }
+  const t = table([
+    { h: 'Waiting', f: (q) => el('span', { 'data-age': q.queued_at || q.created_at }, age(q.ageMs)) }, { h: 'Priority', f: (q) => pill(PRIO_L[q.priority][0], PRIO_L[q.priority][1]) },
+    { h: 'Status', f: (q) => pill(STATE_L[q.state][0], STATE_L[q.state][1]) }, { h: 'Customer', f: (q) => (q.display_name || 'Customer') + ' · ' + q.telegram_user_id },
+    { h: 'Fee', n: 1, f: (q) => etb(q.price_minor) }, { h: 'Reference (customer)', f: (q) => q.reference_norm }, { h: 'Reviewer', f: (q) => q.leased ? q.assigned_to : '-' },
+    { h: 'Notes', f: (q) => [q.rivals ? 'Same reference claimed by another customer' : null, q.reopened_from ? 'Reopened case' : null, q.candidates ? q.candidates + ' SMS with this amount' : null].filter(Boolean).join(' · ') || '-' },
+    { h: '', f: (q) => { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Review'); b.addEventListener('click', () => wsOpen(q.id)); return b; } }], rows, 'Oldest first. Waiting time counts from the first submission, including reopened cases.');
+  t.querySelectorAll('tbody tr').forEach((tr, i) => { tr.className = 'prio-' + rows[i].priority + (rows[i].id === desk.open ? ' sel' : ''); });
+  body.replaceChildren(t);
+}
+// Ages tick every second from server time; a refresh never resets them.
+setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) n.textContent = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (desk.lastOk) deskStrip(); }, 1000);
+setInterval(() => { if (!$('desk').hidden && !document.hidden) { if (desk.tab === 'customers') custList(); else deskPoll(); } }, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('desk').hidden) deskPoll(); });
+async function smsView(id, where) {
+  try {
+    const d = await get('/dashboard/api/cbe/sms/' + encodeURIComponent(id));
+    const box = el('div', {}, el('div', { class: 'smstext' }, d.body || '(text no longer retained)'));
+    if (d.officialReceiptUrl) box.append(el('a', { class: 'btn ghost', href: d.officialReceiptUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open official receipt'));
+    else box.append(el('p', { class: 'note' }, 'No official receipt link in this SMS: check the merchant statement. Never guess a reference.'));
+    where.replaceChildren(box);
+  } catch (e) { deskErr(e); }
+}
+async function wsOpen(id) {
+  desk.open = id;
+  try { desk.detail = await get('/dashboard/api/cbe/claims/' + encodeURIComponent(id)); wsRender(); deskRender(); } catch (e) { deskErr(e); }
+}
+function wsRender() {
+  const d = desk.detail, c = d.claim, id = encodeURIComponent(c.id), ws = $('desk-ws');
+  const done = (msg) => { $('desk-msg').replaceChildren(el('div', { class: 'banner', role: 'status' }, msg)); };
+  const act = async (path, data, okMsg) => { try { const r = await post('/dashboard/api/cbe/claims/' + id + path, data); desk.etag = null; await deskPoll(); if (okMsg) done(okMsg); return r; } catch (e) { deskErr(e); return null; } };
+  const close = () => { desk.open = null; ws.replaceChildren(); deskRender(); };
+  const read = [c.receipt_reference ? 'ref ' + c.receipt_reference : null, c.receipt_amount_minor ? etb(c.receipt_amount_minor) : null, c.receipt_receiver_suffix ? 'to …' + c.receipt_receiver_suffix : null, c.receipt_status, c.receipt_flags].filter(Boolean).join(' · ');
+  const left = el('div', { class: 'panel' }, el('h3', {}, 'Customer evidence (not bank-verified)'),
+    el('dl', {}, el('dt', {}, 'Customer'), el('dd', {}, (c.display_name || 'Customer') + ' · Telegram ' + c.telegram_user_id), el('dt', {}, 'Source'), el('dd', {}, d.label || '-'),
+      el('dt', {}, 'Fee (exact, frozen)'), el('dd', {}, etb(c.price_minor)), el('dt', {}, 'Reference submitted'), el('dd', {}, c.reference_norm),
+      el('dt', {}, 'Entry'), el('dd', {}, c.entry_method || 'typed'), el('dt', {}, 'Receipt read'), el('dd', {}, read || 'nothing read'),
+      el('dt', {}, 'Queued'), el('dd', {}, when(c.queued_at || c.created_at) + (c.reopened_from ? ' (reopened from ' + c.reopened_from + ')' : '')),
+      el('dt', {}, 'Merchant credit'), el('dd', {}, d.credit ? d.credit.status + ' · ' + etb(d.credit.amount_minor) : 'none recorded'),
+      el('dt', {}, 'Other claims, same reference'), el('dd', {}, d.otherClaimsForReference.length ? d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') : 'none')));
+  if (c.receipt_job_id) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Show receipt image'); b.addEventListener('click', () => b.replaceWith(el('img', { class: 'receipt-img', src: '/dashboard/api/cbe/claims/' + id + '/receipt', alt: 'Customer receipt image' }))); left.append(b); }
+  const smsList = el('div', {}, ...(d.likelySms.length ? d.likelySms.map((s) => {
+    const holder = el('div', {});
+    const view = el('button', { class: 'btn ghost', type: 'button' }, 'View text'); view.addEventListener('click', () => smsView(s.id, holder));
+    const use = el('button', { class: 'btn ghost', type: 'button' }, 'Reserve for this case');
+    use.addEventListener('click', async () => { try { await post('/dashboard/api/cbe/sms/' + encodeURIComponent(s.id) + '/reserve', { claimId: c.id, action: 'reserve' }); $('ws-sms').value = s.id; use.textContent = 'Reserved'; } catch (e) { deskErr(e); } });
+    return el('div', { class: 'status-row' }, el('div', {}, el('b', {}, when(s.occurred_at) + ' · ' + etb(s.amount_minor)), el('span', { class: 'd' }, (s.account_ref ? 'account …' + String(s.account_ref).slice(-4) + ' · ' : '') + 'same amount after enrollment: a suggestion, not proof'), holder), el('div', { class: 'row' }, view, use));
+  }) : [el('p', { class: 'note' }, 'No unused CBE SMS with this exact amount yet. The case keeps waiting; it is never rejected by time.')]));
+  const f = el('form', { autocomplete: 'off' });
+  f.addEventListener('submit', (e) => e.preventDefault());
+  const field = (lab, input) => { f.append(el('label', { for: input.id }, lab), input); return input; };
+  field('Merchant SMS used (empty = statement only)', el('input', { id: 'ws-sms', placeholder: 'reserve one above' }));
+  field('Official FT reference (from the official receipt or statement)', el('input', { id: 'ws-ref' }));
+  field('Amount credited, ETB (principal, not the customer total with fees)', el('input', { id: 'ws-amt', inputmode: 'decimal' }));
+  field('Receiving account (last 4 digits)', el('select', { id: 'ws-acc' }, el('option', { value: '' }, 'Select'), ...d.receivingSuffixes.map((x) => el('option', { value: x }, '…' + x))));
+  field('Transaction status (as printed)', el('input', { id: 'ws-st', placeholder: 'e.g. Completed' }));
+  field('Transaction time (Addis Ababa)', el('input', { id: 'ws-at', type: 'datetime-local' }));
+  field('Evidence', el('select', { id: 'ws-src' }, el('option', { value: 'sms_and_official_receipt' }, 'Merchant SMS + official receipt'), el('option', { value: 'sms_and_statement' }, 'Merchant SMS + merchant statement'), el('option', { value: 'statement' }, 'Merchant statement only')));
+  field('Note (optional)', el('textarea', { id: 'ws-note', maxlength: '500', rows: '2' }));
+  const confirmBox = el('input', { id: 'ws-ok', type: 'checkbox' });
+  f.append(el('label', {}, confirmBox, ' I confirmed these facts in independent merchant evidence, not the customer\'s screenshot.'));
+  const take = el('button', { class: 'btn', type: 'button' }, 'Take / renew this case');
+  take.addEventListener('click', () => act('/lease', { action: 'take' }, 'Case reserved for you for 5 minutes. Renew while you work.'));
+  const release = el('button', { class: 'btn ghost', type: 'button' }, 'Release'); release.addEventListener('click', async () => { if (await act('/lease', { action: 'release' }, 'Released.')) close(); });
+  const verify = el('button', { class: 'btn', type: 'button' }, 'Verify payment');
+  verify.addEventListener('click', async () => {
+    if (!confirmBox.checked) return alert('Confirm the independent evidence first.');
+    if (!$('ws-at').value) return alert('Enter the transaction time from the evidence.');
+    const at = new Date(Date.parse($('ws-at').value + ':00+03:00')).toISOString();
+    if (!confirm('Verify ' + etb(c.price_minor) + ' for ' + (c.display_name || 'this customer') + '? This grants access and cannot be undone here.')) return;
+    const r = await act('/verify', { smsCandidateId: $('ws-sms').value.trim() || null, reference: $('ws-ref').value.trim(), amount: $('ws-amt').value.trim(), currency: 'ETB', receiverSuffix: $('ws-acc').value, statusWord: $('ws-st').value.trim(), transactionAt: at, evidenceSource: $('ws-src').value, confirmIndependent: true, note: $('ws-note').value || undefined }, 'Verified. The invitation is queued.');
+    if (r) close();
+  });
+  const decide = (code, label, cls) => {
+    const b = el('button', { class: 'btn ' + cls, type: 'button' }, label);
+    b.addEventListener('click', async () => {
+      let sourceHealthy;
+      if (code === 'payment_not_found') { sourceHealthy = confirm('Did you check the merchant statement, and are the phone, SMS capture and bank access all working? Cancel if any source is down: the case must keep waiting or be escalated.'); if (!sourceHealthy) return; }
+      else if (!confirm(label + '?')) return;
+      if (await act('/decision', { code, note: $('ws-note').value || undefined, sourceHealthy }, label + ': recorded; the customer was told.')) close();
+    });
+    return b;
+  };
+  const esc = el('button', { class: 'btn ghost', type: 'button' }, 'Escalate');
+  esc.addEventListener('click', async () => { const note = prompt('Why escalate? (3+ characters)'); if (note && note.trim().length >= 3) await act('/escalate', { note: note.trim() }, 'Escalated to the owner.'); });
+  let reassign = null;
+  if (me.cbeSwitch) { reassign = el('button', { class: 'btn ghost', type: 'button' }, 'Free case (owner)'); reassign.addEventListener('click', () => act('/lease', { action: 'reassign' }, 'Case freed for another reviewer.')); }
+  ws.replaceChildren(el('h2', { class: 'sec' }, 'Verification workspace · ' + c.id), el('div', { class: 'ws' }, left,
+    el('div', { class: 'panel' }, el('h3', {}, 'Independent merchant evidence'), smsList, f,
+      el('div', { class: 'row' }, take, release, reassign, verify),
+      el('h3', {}, 'Other decisions'), el('div', { class: 'row' }, decide('resubmission_requested', 'Request clearer receipt or reference', 'ghost'), decide('transaction_already_used', 'Reject: transaction already used', 'danger'), decide('insufficient_amount', 'Reject: insufficient amount', 'danger'),
+        decide('wrong_receiving_account', 'Reject: wrong receiving account', 'danger'), decide('failed_payment', 'Reject: failed, reversed or invalid', 'danger'), decide('payment_not_found', 'Reject: payment not found', 'danger'), esc))));
+}
+function custShell() {
+  const q = el('input', { type: 'search', id: 'cust-q', placeholder: 'Telegram ID, enrollment ID, reference or name', 'aria-label': 'Search customers' });
+  let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { desk.cust.q = q.value.trim(); desk.cust.page = 0; custList(); }, 300); });
+  const sel = (key, label, opts) => { const s = el('select', { 'aria-label': label }, ...opts.map(([v, l]) => el('option', { value: v }, l))); s.addEventListener('change', () => { desk.cust[key] = s.value; desk.cust.page = 0; custList(); }); return s; };
+  $('desk-body').replaceChildren(el('div', { class: 'sup', style: 'display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem' }, q,
+    sel('source', 'Source', [['', 'All sources'], ...ACTIVE.map((k) => [k, labels[k] || k])]),
+    sel('provider', 'Provider', [['', 'Any provider'], ['cbe', 'CBE'], ['telebirr', 'Telebirr']]),
+    sel('pay', 'Payment', [['', 'Any payment status'], ['pending_payment', 'Awaiting payment'], ['paid', 'Paid'], ['refunded', 'Refunded']])), el('div', { id: 'cust-list' }), el('div', { class: 'row', id: 'cust-pages' }));
+  custList();
+}
+async function custList() {
+  if (!$('cust-list')) return;
+  try {
+    const p = desk.cust, r = await get('/dashboard/api/customers?' + new URLSearchParams({ q: p.q, source: p.source, provider: p.provider, pay: p.pay, page: String(p.page) }));
+    $('cust-list').replaceChildren(r.customers.length ? table([
+      { h: 'Customer', f: (x) => (x.display_name || '(no Telegram name)') + ' · ' + x.telegram_user_id }, { h: 'Enrollment', f: (x) => x.enrollment_id }, { h: 'Source', f: (x) => r.labels[x.pricing_basis] || x.pricing_basis || '-' },
+      { h: 'Fee', n: 1, f: (x) => etb(x.price_minor) }, { h: 'Provider', f: (x) => x.provider ? x.provider.toUpperCase() : '-' }, { h: 'Payment', f: (x) => x.enrollment_status.replace('_', ' ') + (x.claim_status ? ' · claim ' + x.claim_status + (x.route === 'manual' ? ' (manual)' : '') : '') },
+      { h: 'Invitation delivered', f: (x) => x.invite_delivered_at ? when(x.invite_delivered_at) : '-' }, { h: 'Joined', f: (x) => x.joined_at ? when(x.joined_at) : '-' }], r.customers) : el('p', { class: 'empty panel' }, 'No customer matches.'));
+    const pages = $('cust-pages'); pages.replaceChildren();
+    if (p.page > 0) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Previous'); b.addEventListener('click', () => { p.page--; custList(); }); pages.append(b); }
+    if (r.more) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Next'); b.addEventListener('click', () => { p.page++; custList(); }); pages.append(b); }
+  } catch (e) { deskErr(e); }
+}
+async function deskLoad() { deskShell(); deskRender(); if (me.cbeReview) await deskPoll(); }
+
 function show() {
   const want = location.hash.slice(1);
   const page = PAGES.includes(want) && allowed(want) ? want : PAGES.find(allowed) || 'overview';
   for (const p of PAGES) $(p).hidden = p !== page;
-  document.querySelector('.filters').hidden = page === 'support';
+  document.querySelector('.filters').hidden = page === 'support' || page === 'desk';
   if (page === 'support') supLoad();
+  if (page === 'desk') deskLoad();
   $('title').textContent = TITLES[page]; document.title = TITLES[page] + ' · M_S Trading analytics';
   for (const a of document.querySelectorAll('.nav a')) { if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
 }

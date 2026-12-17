@@ -13,7 +13,7 @@ describe('0012 and 0013 on an existing database', () => {
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const at = files.findIndex((f) => f.startsWith('0012_'));
     // 0014 (MC-LIVE-TESTING-018B, triggers only) and 0015 (MC-LIVE-CORRECTIONS-021, added sms_candidates columns) are the later ones; no duplicate number
-    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014', '0015']);
+    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014', '0015', '0016', '0017']);
     expect(new Set(files.map((f) => f.slice(0, 4))).size).toBe(files.length);
     for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     seed(d);
@@ -39,6 +39,9 @@ describe('0012 and 0013 on an existing database', () => {
     const sc = after.sms_candidates as Record<string, unknown>[];
     expect(sc.map((r) => added.map((k) => r[k]))).toEqual([[null, 0, null, null, null, null]]);
     for (const r of sc) for (const k of added) delete r[k];
+    // 0016 (MC-INTEGRATED-RELEASE-022) only ADDS nullable columns: existing claims and SMS get NULL (route NULL = automatic).
+    const added16 = { payment_claims: ['route', 'queued_at', 'reopened_from', 'manual_state', 'assigned_to', 'lease_expires_at', 'updated_at'], sms_candidates: ['reserved_by', 'reserved_for', 'reserved_until'] };
+    for (const [t, cols] of Object.entries(added16)) for (const r of after[t] as Record<string, unknown>[]) for (const k of cols) { expect(r[k]).toBeNull(); delete r[k]; }
     expect(after).toEqual(before);
     // 0014 replaced two triggers only: the paid enrollment above is still immutable, with or without any authorization row.
     expect(() => x(`UPDATE enrollments SET price_minor = 1 WHERE id = 'e_mig1'`)).toThrow(/immutable/);

@@ -6,7 +6,7 @@ import { syncAdminMenu } from '../admin/menu.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
 import { endCompose } from '../support/index.ts';
-import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, sendReply, sourceRecorded, sourceRefused, unknownCommand, type BotReply } from './customer.ts';
+import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, releaseChat, sendReply, sourceRecorded, sourceRefused, unknownCommand, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -30,11 +30,13 @@ export interface Update {
 }
 
 async function reply(env: Env, chatId: string, r: BotReply) {
-  if (r === '') return; // a handler that already sent its own message (the video)
+  if (r === '') return void (await releaseChat(env.DB, chatId)); // a handler that already sent its own message (the video), or the invitation answers
   try {
     await sendReply(env, chatId, r);
   } catch {
     // Replies are best-effort; state changes were already committed and audited.
+  } finally {
+    await releaseChat(env.DB, chatId); // MC-TELEGRAM-RACE-001: messages held behind this reply (an invitation) may go now
   }
 }
 

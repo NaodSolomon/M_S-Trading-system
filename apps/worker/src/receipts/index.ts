@@ -10,7 +10,7 @@ import { ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outb
 import { downloadFile, FileTooLargeError } from '../telegram/client.ts';
 import { processOutbox } from '../jobs/outbox.ts';
 import { onReceiptFinished } from '../telegram/customer.ts'; // cycle is fine: used only inside functions
-import { expireClaimAttempts } from '../payments/index.ts';
+import { expireClaimAttempts, manualCbeOn } from '../payments/index.ts';
 import { smsExtractionDue } from '../merchant/sms-extraction.ts';
 
 const MB = 1024 * 1024;
@@ -55,7 +55,8 @@ export function attachmentOf(m: { photo?: PhotoSize[]; document?: TgDocument }):
   const d = m.document;
   if (!d) return null;
   const mime = (d.mime_type ?? '').toLowerCase();
-  const kind = mime === 'application/pdf' ? 'pdf' : IMAGE_MIME.includes(mime) ? 'image' : null;
+  // 022: a ".pdf" name is a PDF whatever MIME type it declares, so a renamed type cannot route a PDF down the image path.
+  const kind = mime === 'application/pdf' || /\.pdf$/i.test(d.file_name ?? '') ? 'pdf' : IMAGE_MIME.includes(mime) ? 'image' : null;
   const limit = kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes;
   if (!kind || d.file_size === undefined || d.file_size > limit) return { kind: 'unsupported' };
   return { kind, fileId: d.file_id, fileUniqueId: d.file_unique_id, fileSize: d.file_size };
@@ -200,7 +201,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const now = nowIso();
     // MC-CRITICAL-PAYMENT-AUDIT-013: an official CBE receipt waiting to be read is announced on this 2-second poll, so the
     // processor reads it at once instead of on its own 30-second timer (too slow inside a customer's verification deadline).
-    if (await db.prepare(`SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'pending' AND next_attempt_at <= ? LIMIT 1`).bind(now).first()) c.header('x-enrichment-due', '1');
+    if (!(await manualCbeOn(c.env)) && (await db.prepare(`SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'pending' AND next_attempt_at <= ? LIMIT 1`).bind(now).first())) c.header('x-enrichment-due', '1');
     if (await smsExtractionDue(c.env)) c.header('x-sms-extraction-due', '1'); // MC-LIVE-CORRECTIONS-021: same for a merchant SMS awaiting Mistral
     const job = await db
       .prepare(`SELECT id, kind, provider, created_at FROM receipt_jobs WHERE (status = 'queued' OR (status = 'processing' AND lease_expires_at < ? AND attempts < ?)) AND created_at >= ? ORDER BY created_at LIMIT 1`)
@@ -226,6 +227,12 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     if (!job) return c.json({ error: 'not_leased' }, 409);
     try {
       const bytes = await downloadFile(c.env, job.file_id, job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes);
+      // 022: PDF intake off: a PDF that arrived as an image (bytes, not the declared type) never reaches the reader. The job ends
+      // here with pdf_disabled and the customer is asked for a screenshot or the reference. PDF jobs queued before the switch drain.
+      if (job.kind !== 'pdf' && !config(c.env).pdfReceipts && isPdfBytes(bytes)) {
+        await refusePdfJob(c.env, c.req.param('id'));
+        return c.json({ error: 'unsupported' }, 415);
+      }
       return c.body(bytes, 200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
     } catch (e) {
       if (e instanceof FileTooLargeError) return c.json({ error: 'too_large' }, 413);
@@ -272,3 +279,15 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
 
 /** Queues the customer's next-step message for a finished job; rendered at delivery in their current language. */
 export const queueFlowNotice = (db: D1Database, tgId: string, jobId: string) => outboxStmt(db, 'flow_notice', `receipt:${jobId}`, { chatId: tgId, jobId });
+
+const isPdfBytes = (b: ArrayBuffer | Uint8Array) => {
+  const u = b instanceof Uint8Array ? b : new Uint8Array(b);
+  return u.length >= 5 && String.fromCharCode(...u.subarray(0, 5)) === '%PDF-';
+};
+/** Ends a leased image job whose bytes are a PDF (PDF intake off): failed with pdf_disabled, customer answered once. */
+async function refusePdfJob(env: Env, id: string) {
+  const job = await env.DB.prepare(`SELECT telegram_user_id FROM receipt_jobs WHERE id = ? AND status = 'processing'`).bind(id).first<{ telegram_user_id: string }>();
+  if (!job) return;
+  const upd = await env.DB.prepare(`UPDATE receipt_jobs SET status = 'failed', error = 'pdf_disabled', finished_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'processing'`).bind(nowIso(), id).run();
+  if (upd.meta.changes === 1) await onReceiptFinished(env, job.telegram_user_id, id);
+}

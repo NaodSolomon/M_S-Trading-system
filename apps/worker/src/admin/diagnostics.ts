@@ -2,7 +2,9 @@
 // payment pipeline currently stops. Read-only. Counts, states, reason codes and record ids only: no SMS text, receipt
 // content, names, account numbers, references or tokens.
 import { ATTEMPT_DEADLINE_MS, clock, config, getSetting, type Env } from '../core.ts';
+import { emailHealth } from '../reports/gmail.ts';
 import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
+import { deviceHealth, healthLines } from '../device/health.ts';
 
 const TEMPLATE = { cbe: 'cbe-receipt-v1', telebirr: 'backend-sms-v1' } as const;
 export type PolicyProvider = keyof typeof TEMPLATE;
@@ -69,9 +71,14 @@ export async function diagnose(env: Env): Promise<string> {
   };
   const [cbe, telebirr] = [await verificationPolicy(env, 'cbe'), await verificationPolicy(env, 'telebirr')];
   const devices = await db.prepare(`SELECT id, status, last_seen_at, last_status FROM devices ORDER BY created_at DESC LIMIT 5`).all<{ id: string; status: string; last_seen_at: string | null; last_status: string | null }>();
-  const deviceLines = devices.results.map((d) => {
+  const health = new Map((await deviceHealth(env)).map((h) => [h.id, h])); // MC-TELEBIRR-RECEIVER-001 stage counters
+  const deviceLines = devices.results.flatMap((d) => {
     const s = d.last_status ? (JSON.parse(d.last_status) as { smsPermission?: boolean; queueDepth?: number; appVersion?: string; stages?: { received?: number } }) : null;
-    return `  ${d.id} ${d.status}, last contact ${ago(d.last_seen_at)}${s ? `, SMS permission ${s.smsPermission ? 'yes' : 'NO'}, waiting on phone ${s.queueDepth ?? '?'}, SMS seen by phone ${s.stages?.received ?? '?'}, app ${s.appVersion ?? '?'}` : ', no status report yet (open the app, Sync now)'}`;
+    const h = health.get(d.id);
+    return [
+      `  ${d.id} ${d.status}, last contact ${ago(d.last_seen_at)}${s ? `, SMS permission ${s.smsPermission ? 'yes' : 'NO'}, waiting on phone ${s.queueDepth ?? '?'}, SMS seen by phone ${s.stages?.received ?? '?'}, app ${s.appVersion ?? '?'}` : ', no status report yet (open the app, Sync now)'}`,
+      ...(h && d.status === 'active' ? healthLines(h, ago).map((l) => `  ${l}`) : []),
+    ];
   });
   const attempts = await db
     .prepare(
@@ -89,6 +96,8 @@ export async function diagnose(env: Env): Promise<string> {
     }
   };
   const seen = await getSetting(db, 'receipt_processor_seen_at');
+  const mail = await emailHealth(env); // MC-EMAIL-GMAIL-001: states and counts only, never a token or recipient
+  const manual = await db.prepare(`SELECT count(*) n, min(coalesce(queued_at, created_at)) oldest FROM payment_claims WHERE route = 'manual' AND status IN ('pending', 'review')`).first<{ n: number; oldest: string | null }>();
   return [
     'Payment pipeline, last 24 hours (states and reason codes only)',
     `1 Policy: CBE ${policyLine(cbe)} | Telebirr ${policyLine(telebirr)}`,
@@ -102,9 +111,12 @@ export async function diagnose(env: Env): Promise<string> {
     `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(`SELECT status || coalesce(' ' || error, '') k, count(*) n FROM receipt_jobs WHERE created_at >= ? GROUP BY k`, since)}`,
     `7 Claims refused at submission: ${await groups(`SELECT coalesce(json_extract(detail, '$.reason'), '?') k, count(*) n FROM audit_log WHERE action = 'claim_refused' AND at >= ? GROUP BY k`, since)}`,
     `8 Claims: ${await groups(`SELECT status || coalesce(' ' || review_reason, '') k, count(*) n FROM payment_claims WHERE created_at >= ? GROUP BY k`, since)}`,
+    // MC-INTEGRATED-RELEASE-022: manual CBE queue (no time limit; decided on the dashboard).
+    `8b Manual CBE verification: ${(await getSetting(db, 'manual_cbe')) === 'on' ? 'ON' : 'off'}, open cases ${manual?.n ?? 0}${manual?.oldest ? `, oldest queued ${ago(manual.oldest)}` : ''}`,
     `9 Allocations ${(await db.prepare('SELECT count(*) n FROM allocations WHERE created_at >= ?').bind(since).first<{ n: number }>())?.n ?? 0}; invitations: ${await groups(`SELECT status k, count(*) n FROM outbox WHERE kind = 'issue_invite' AND created_at >= ? GROUP BY status`, since)}`,
     `Deadline per attempt: ${ATTEMPT_DEADLINE_MS / 1000} s. Last events (newest first):`,
     ...(attempts.results.length ? attempts.results.map((a) => `  ${a.at.slice(11, 19)}Z ${a.action} ${a.subject ?? ''} ${reasonOf(a.detail)}`.trimEnd()) : ['  none']),
+    `10 Email: ${mail.provider}${mail.configured ? '' : ' (setup incomplete)'}, authorization ${mail.authorization}, reports ${mail.reportMode}, queued ${mail.queued}, failed ${mail.failed}, unknown outcome ${mail.ambiguous}${mail.lastFailureReason ? `, last failure ${mail.lastFailureReason}` : ''}, last accepted ${ago(mail.lastAcceptedAt)}`,
     'One claim in detail: /claim <claimId>',
   ].join('\n');
 }

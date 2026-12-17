@@ -164,6 +164,62 @@ export const MESSAGES = {
     en: '⚠️ This payment cannot be used for another enrollment. Please contact support if you believe this is a mistake.',
     am: '⚠️ ይህ ክፍያ ለሌላ ምዝገባ ጥቅም ላይ ሊውል አይችልም። ይህ ስህተት ነው ብለው ካመኑ እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።',
   },
+  // ---- MC-INTEGRATED-RELEASE-022: manual CBE verification and PDF intake (English wording from the work order; Amharic proposed) ----
+  claim_manual: {
+    ids: 'P-022-01',
+    approved: false,
+    en: '⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed.',
+    am: '⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።',
+  },
+  transaction_used: {
+    ids: 'P-022-02',
+    approved: false,
+    en: '⚠️ This transaction has already been used. If you believe this is an error, contact support.',
+    am: '⚠️ ይህ ግብይት ቀድሞውኑ ጥቅም ላይ ውሏል። ይህ ስህተት ነው ብለው ካመኑ የደንበኞች ድጋፍን ያነጋግሩ።',
+  },
+  manual_resubmit: {
+    ids: 'P-022-03',
+    approved: false,
+    en: '📷 We need clearer payment details. Please send a clear screenshot of your payment receipt or enter your transaction reference number. You do not need to pay again.',
+    am: '📷 ይበልጥ ግልጽ የሆነ የክፍያ ዝርዝር እንፈልጋለን። እባክዎ ግልጽ የሆነ የክፍያ ደረሰኝ ቅጽበታዊ ገጽ እይታ (Screenshot) ይላኩ ወይም የግብይት ማጣቀሻ ቁጥርዎን ያስገቡ። እንደገና መክፈል አያስፈልግዎትም።',
+  },
+  manual_not_found: {
+    ids: 'P-022-04',
+    approved: false,
+    en: '⚠️ We checked the merchant account and could not find this payment. If you have already paid, please do not pay again. You can submit it again after 24 hours, or contact support.',
+    am: '⚠️ የነጋዴውን ሂሳብ አጣርተን ይህን ክፍያ ማግኘት አልቻልንም። አስቀድመው ከከፈሉ እባክዎ እንደገና አይክፈሉ። ከ24 ሰዓት በኋላ እንደገና ማስገባት ይችላሉ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
+  },
+  manual_reopen_wait: {
+    ids: 'P-022-05',
+    approved: false,
+    en: '⚠️ This payment was checked and could not be found. You can submit it again after {retry_at_EAT}. If you have already paid, please do not pay again; contact support for help.',
+    am: '⚠️ ይህ ክፍያ ተጣርቶ ሊገኝ አልቻለም። ከ{retry_at_EAT} በኋላ እንደገና ማስገባት ይችላሉ። አስቀድመው ከከፈሉ እባክዎ እንደገና አይክፈሉ፤ ለእርዳታ የደንበኞች ድጋፍን ያነጋግሩ።',
+  },
+  pdf_not_supported: {
+    ids: 'P-022-06',
+    approved: false,
+    en: 'PDF receipts are currently not supported. Please send a screenshot of your payment receipt or enter your transaction reference number manually.',
+    am: 'የPDF ደረሰኞች በአሁኑ ጊዜ አይደገፉም። እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ይላኩ ወይም የግብይት ማጣቀሻ ቁጥርዎን በእጅ ያስገቡ።',
+  },
+  // EN-17, EN-47 and P-TG-02 without "PDF", used while PDF_RECEIPT_ENABLED is off (the approved texts return when it is on).
+  send_receipt_image: {
+    ids: 'P-022-07',
+    approved: false,
+    en: '✉️ Please send a screenshot of your payment receipt, or enter your transaction reference, transaction number or transaction ID.',
+    am: `✉️ እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።`,
+  },
+  file_unsupported_image: {
+    ids: 'P-022-08',
+    approved: false,
+    en: '⚠️ We could not open this file. Please send a screenshot (image) within the file size limit, or enter the transaction reference manually.',
+    am: '⚠️ ይህንን ፋይል መክፈት አልቻልንም። እባክዎ ከተፈቀደው የፋይል መጠን ያልበለጠ ቅጽበታዊ ገጽ እይታ (Screenshot) ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥሩን በእጅ ያስገቡ።',
+  },
+  status_step_receipt_image: {
+    ids: 'P-022-09',
+    approved: false,
+    en: '⌛ Your enrollment is pending payment verification.\n\nYou have not finished submitting your payment details. Tap Continue to send a screenshot of your receipt, or to enter your transaction reference.',
+    am: '⌛ ምዝገባዎ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።\n\nየክፍያ ዝርዝርዎን አስገብተው አልጨረሱም። የደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ለመላክ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን ለማስገባት «ቀጥል» የሚለውን ይንኩ።',
+  },
 
   // ---- 06 Private channel invitation (sent only with the actual link; no "preparing" or "on its way" messages) ----
   access_granted: {

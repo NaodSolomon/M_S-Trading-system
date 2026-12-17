@@ -252,9 +252,9 @@ describe('roles and access (WO-223)', () => {
     const finance = await session(FINANCE);
     const viewer = await session(VIEWER);
     const me = (c: string) => call(env, 'GET', '/dashboard/api/me', undefined, c).then((r) => r.json);
-    expect(await me(support)).toEqual({ role: 'support', analytics: false, support: true });
-    expect(await me(finance)).toEqual({ role: 'finance', analytics: true, support: false });
-    expect(await me(viewer)).toEqual({ role: 'viewer', analytics: true, support: false });
+    expect(await me(support)).toEqual({ role: 'support', analytics: false, support: true, customers: true, cbeReview: false, cbeSwitch: false });
+    expect(await me(finance)).toEqual({ role: 'finance', analytics: true, support: false, customers: false, cbeReview: false, cbeSwitch: false });
+    expect(await me(viewer)).toEqual({ role: 'viewer', analytics: true, support: false, customers: false, cbeReview: false, cbeSwitch: false });
 
     for (const path of ['/dashboard/api/analytics', '/dashboard/api/operations', '/dashboard/api/reports', '/dashboard/api/export.csv']) {
       expect((await call(env, 'GET', path, undefined, support)).status, path).toBe(403);
