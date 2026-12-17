@@ -1,0 +1,183 @@
+{
+  "baseline": "fix/mc-support-dashboard-scroll-030b @ a54db59",
+  "generatedFor": "2026-12-13T09:00:00.000Z",
+  "dataset": {
+    "enrollments": 60,
+    "cbeSms": 81,
+    "allocations": 25,
+    "smsBySelection": [
+      {
+        "status": "accepted",
+        "n": 25
+      },
+      {
+        "status": "pending",
+        "n": 53
+      },
+      {
+        "status": "rejected",
+        "n": 3
+      }
+    ],
+    "claimsByStatus": [
+      {
+        "status": "approved",
+        "n": 25
+      },
+      {
+        "status": "pending",
+        "n": 23
+      },
+      {
+        "status": "rejected",
+        "n": 14
+      }
+    ],
+    "expiredTextSms": 15,
+    "disputedSms": 3,
+    "reservedSms": 2,
+    "joinApprovals": 17
+  },
+  "ui": {
+    "wrongAmt": "Support: insufficient_amount",
+    "okMsg": "Verified. The invitation is queued.",
+    "decided": {
+      "C8": "Reject: insufficient amount: recorded; the customer was told.",
+      "C9": "Reject: transaction already used: recorded; the customer was told.",
+      "C10": "Reject: payment not found: recorded; the customer was told.",
+      "C11": "Reject: wrong receiving account: recorded; the customer was told.",
+      "C12": "Reject: failed, reversed or invalid: recorded; the customer was told.",
+      "C13": "Request clearer receipt or reference: recorded; the customer was told."
+    },
+    "escMsg": "Escalated to the owner.",
+    "relMsg": "Released.",
+    "heldText": "Another reviewer holds this case (tg:9310003). Actions are disabled until it is released.",
+    "dupDisabled": true
+  },
+  "customers": {
+    "C01-en": {
+      "claim": null,
+      "allocations": 0,
+      "lastBotMessage": "✉️ Please send a screenshot of your payment receipt, or enter your transaction reference, transaction number or transaction ID."
+    },
+    "C02-en": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed."
+    },
+    "C03-en": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed."
+    },
+    "C05-en": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed."
+    },
+    "C06-en": {
+      "claim": "approved",
+      "allocations": 1,
+      "lastBotMessage": "🎉 Your payment has been verified. Welcome to 2027 The Elite Circle Masterclass! Open your personal invitation and select Request to join. Your invitation expir"
+    },
+    "C08-en": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ The payment amount does not match your enrollment fee. Please contact support so we can review your payment."
+    },
+    "C09-en": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ This transaction has already been used. If you believe this is an error, contact support."
+    },
+    "C10-en": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ This payment was checked and could not be found. You can submit it again after 14/12/2026 12:00. If you have already paid, please do not pay again; contact s"
+    },
+    "C11-en": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support."
+    },
+    "C12-en": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ We could not verify your payment details. Please submit the correct receipt or transaction reference, or contact support."
+    },
+    "C13-en": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed."
+    },
+    "C15-en": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ Your payment is awaiting manual verification. You do not need to send it again. We will notify you when it is reviewed."
+    },
+    "C01-am": {
+      "claim": null,
+      "allocations": 0,
+      "lastBotMessage": "✉️ እባክዎ የክፍያ ደረሰኝዎን ቅጽበታዊ ገጽ እይታ (Screenshot) ይላኩ፣ ወይም የግብይት ማጣቀሻ ቁጥርዎን (Transaction reference / Transaction number / Transaction ID) ያስገቡ።"
+    },
+    "C02-am": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።"
+    },
+    "C03-am": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።"
+    },
+    "C05-am": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።"
+    },
+    "C06-am": {
+      "claim": "approved",
+      "allocations": 1,
+      "lastBotMessage": "🎉 ክፍያዎ ተረጋግጧል። እንኳን ወደ 2027 The Elite Circle Masterclass በደህና መጡ! የግል መጋበዣዎን ይክፈቱና «Request to join» የሚለውን ይምረጡ። መጋበዣዎ በ 14/12/2026 12:00 (በአዲስ አበባ ሰዓት አቆጣጠር) "
+    },
+    "C08-am": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ የተከፈለው የገንዘብ መጠን ከምዝገባ ክፍያዎ ጋር አይመሳሰልም። ክፍያዎን እንድንገመግም እባክዎ የደንበኞች ድጋፍን ያነጋግሩ።"
+    },
+    "C09-am": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ ይህ ግብይት ቀድሞውኑ ጥቅም ላይ ውሏል። ይህ ስህተት ነው ብለው ካመኑ የደንበኞች ድጋፍን ያነጋግሩ።"
+    },
+    "C10-am": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ ይህ ክፍያ ተጣርቶ ሊገኝ አልቻለም። ከ14/12/2026 12:00 በኋላ እንደገና ማስገባት ይችላሉ። አስቀድመው ከከፈሉ እባክዎ እንደገና አይክፈሉ፤ ለእርዳታ የደንበኞች ድጋፍን ያነጋግሩ።"
+    },
+    "C11-am": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።"
+    },
+    "C12-am": {
+      "claim": "rejected",
+      "allocations": 0,
+      "lastBotMessage": "⚠️ የክፍያ ዝርዝርዎን ማረጋገጥ አልቻልንም። እባክዎ ትክክለኛውን ደረሰኝ ወይም የግብይት ማጣቀሻ ቁጥር እንደገና ያስገቡ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።"
+    },
+    "C13-am": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።"
+    },
+    "C15-am": {
+      "claim": "pending",
+      "allocations": 0,
+      "lastBotMessage": "⏳ ክፍያዎ በእጅ ማረጋገጫ በመጠባበቅ ላይ ነው። እንደገና መላክ አያስፈልግዎትም። ሲገመገም እናሳውቅዎታለን።"
+    }
+  },
+  "seedFailures": [],
+  "defects": [
+    "Workspace “likely SMS” list showed 20 suggestions but not the customer’s own matching SMS: the list is the 20 OLDEST same-amount SMS since one hour before enrollment (dashboard/cbe.ts, ORDER BY occurred_at LIMIT 20). With many same-amount SMS waiting, the newest matching SMS is not offered; the reviewer must type its ID from the Merchant SMS tab, and there is no reserve button there."
+  ]
+}

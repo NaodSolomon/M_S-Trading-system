@@ -1,0 +1,6 @@
+{
+  "expandedSmsStillOpenAfterNewSmsAndRefreshes": true,
+  "liveStatusAfterAnotherReviewerTook": "Another reviewer holds this case (tg:9310004). Actions are disabled until it is released.",
+  "typedInputsKept": true,
+  "verifyEnabledAgainAfterRelease": true
+}
