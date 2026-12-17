@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
+import { cbeFallback, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
 import { runOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -21,8 +22,10 @@ const LEASE_MS = 3 * 60_000;
  * CBE outages of hours are common, and three attempts within 35 minutes turned them into manual work. Eight attempts over about 68.6 hours
  * stay inside the 7-day SMS retention (the original SMS, and so the link, is gone after that: sms_unavailable). Access refusals (401/403),
  * unreadable or contradictory receipts are never retried. One HTTPS request per attempt.
+ * 033C: one quick retry after 30 s first, so a one-off failure (crashed browser, single timeout) can still meet the customer's 120 s
+ * automatic deadline; measured in the 033 load harness, a 5-minute first wait always turned it into verification_timeout.
  */
-export const ENRICHMENT_RETRY_MS = [5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000, 12 * 3600_000, 24 * 3600_000, 24 * 3600_000] as const;
+export const ENRICHMENT_RETRY_MS = [30_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000, 12 * 3600_000, 24 * 3600_000, 24 * 3600_000] as const;
 export const ENRICHMENT_MAX_ATTEMPTS = ENRICHMENT_RETRY_MS.length + 1;
 const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
 const ERRORS = ['host_not_allowed', 'redirect_not_allowed', 'private_destination', 'too_many_redirects', 'timeout', 'unavailable', 'network', 'http_error', 'too_large', 'unsupported', 'unreadable', 'internal'] as const;
@@ -97,7 +100,7 @@ export const enrichmentResult = z.discriminatedUnion('ok', [
       .strict(),
   }),
   // 027: CBE's own HTTP status code (a number only; never a body, header or link), for the audit and the admin alert.
-  z.object({ ok: z.literal(false), error: z.enum(ERRORS), httpStatus: z.number().int().min(100).max(599).optional() }),
+  z.object({ ok: z.literal(false), error: z.enum(ERRORS), httpStatus: z.number().int().min(100).max(599).optional(), refused: z.boolean().optional() }), // 033F: 401/403/access challenge
 ]);
 export type EnrichmentResult = z.infer<typeof enrichmentResult>;
 
@@ -123,6 +126,13 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
     const next = new Date(clock.now() + (ENRICHMENT_RETRY_MS[row.attempts - 1] ?? ENRICHMENT_RETRY_MS[1])).toISOString();
     const u = await db.prepare(`UPDATE merchant_transactions SET enrichment_status = ?, next_attempt_at = ?, last_error = ?, ${release} ${mine}`).bind(retry ? 'pending' : 'failed', retry ? next : now, r.error, now, row.id, lease).run();
     if (u.meta.changes !== 1) return false;
+    // 033F: a refusal ends automatic CBE at once (latched; never resumed without the owner); repeated final failures do too.
+    const refused = r.refused === true || r.httpStatus === 401 || r.httpStatus === 403;
+    if (refused) await cbeFallback(env, 'access_refused', { httpStatus: r.httpStatus ?? null });
+    else if (!retry) {
+      const n = (await db.prepare(`SELECT count(*) n FROM merchant_transactions WHERE enrichment_status = 'failed' AND updated_at > ? AND coalesce(last_error, '') NOT IN ('sms_unavailable', 'sms_already_used')`).bind(new Date(clock.now() - 3600_000).toISOString()).first<{ n: number }>())?.n ?? 0;
+      if (n >= FAILURES_FOR_FALLBACK) await cbeFallback(env, 'retrieval_failures', { failuresLastHour: n });
+    }
     if (!retry)
       await db.batch([
         auditStmt(db, 'system', 'merchant_receipt_failed', row.id, { error: r.error, attempts: row.attempts, httpStatus: r.httpStatus ?? null }),
@@ -237,13 +247,18 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
     for (let i = 0; i < 5; i++) {
       const job = await db
         .prepare(
-          `SELECT m.id, m.receipt_key, s.body FROM merchant_transactions m LEFT JOIN sms_candidates s ON s.id = m.sms_candidate_id
+          `SELECT m.id, m.receipt_key, m.created_at, s.body, s.verification_status AS sms_status, s.credit_id FROM merchant_transactions m LEFT JOIN sms_candidates s ON s.id = m.sms_candidate_id
            WHERE (m.enrichment_status = 'pending' AND m.next_attempt_at <= ?) OR (m.enrichment_status = 'processing' AND m.lease_expires_at < ? AND m.attempts < ?)
            ORDER BY m.created_at LIMIT 1`,
         )
         .bind(now, now, ENRICHMENT_MAX_ATTEMPTS)
-        .first<{ id: string; receipt_key: string; body: string | null }>();
+        .first<{ id: string; receipt_key: string; created_at: string; body: string | null; sms_status: string | null; credit_id: string | null }>();
       if (!job) return c.body(null, 204);
+      // 033F: an SMS already used for a payment (for example by a reviewer while Manual was in effect) is never sent to the bank again.
+      if (job.credit_id) { // the SMS already backs a credit; a rejected SMS keeps its own path below (sms_unavailable)
+        await db.prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', last_error = 'sms_already_used', updated_at = ? WHERE id = ? AND enrichment_status IN ('pending', 'processing')`).bind(now, job.id).run();
+        continue;
+      }
       // The link is re-read from the unchanged original SMS and must hash to the queued one.
       const url = job.body ? cbeReceiptUrl(job.body) : null;
       if (!url || (await sha256Hex(url)) !== job.receipt_key) {
@@ -256,7 +271,7 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
         .bind(lease, new Date(clock.now() + LEASE_MS).toISOString(), now, job.id, now, now, ENRICHMENT_MAX_ATTEMPTS)
         .run();
       if (r.meta.changes !== 1) return c.body(null, 204); // another poller won
-      return c.json({ id: job.id, lease, leaseMs: LEASE_MS, url }, 200, { 'cache-control': 'no-store' });
+      return c.json({ id: job.id, lease, leaseMs: LEASE_MS, url, ageMs: Math.max(0, clock.now() - Date.parse(job.created_at)) }, 200, { 'cache-control': 'no-store' }); // ageMs: SMS recorded -> leased (033N)
     }
     return c.body(null, 204);
   });

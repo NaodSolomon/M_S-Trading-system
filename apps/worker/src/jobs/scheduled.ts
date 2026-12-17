@@ -1,4 +1,5 @@
 import { clock, rawSmsCutoff, SMS_ARRIVAL, type Env } from '../core.ts';
+import { checkCbeAutomatic } from '../payments/cbe-mode.ts';
 import { runOutbox } from './outbox.ts';
 import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
 import { expireClaimAttempts, tryMatchClaim } from '../payments/index.ts';
@@ -15,7 +16,8 @@ export async function runScheduled(env: Env, _cron: string) {
   await recognizeCandidates(env);
   await requeueEnrichment(env); // retained CBE SMS whose official receipt was never queued
   await expireClaimAttempts(env); // never a manual CBE case (route='manual' has no deadline)
-  await alertAgedCases(env); // 022: one internal alert per manual case past 5 minutes; nothing is decided by time
+  await alertAgedCases(env);
+  await checkCbeAutomatic(env); // 033F: a processor silent for 3 minutes while Automatic CBE is in effect -> manual fallback // 022: one internal alert per manual case past 5 minutes; nothing is decided by time
   // Every tick: idempotent, so a missed 00:05 EAT run is caught up by the next tick.
   // The former 6-hour Telegram affiliate reports are no longer sent (WO-048); /report keeps an on-demand preview.
   await generateDailyReports(env);

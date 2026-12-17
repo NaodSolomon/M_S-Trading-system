@@ -1,6 +1,7 @@
 // MC-CRITICAL-PAYMENT-AUDIT-013 (WO-02/16). Why automatic verification is on, off or unable to approve, and where the
 // payment pipeline currently stops. Read-only. Counts, states, reason codes and record ids only: no SMS text, receipt
 // content, names, account numbers, references or tokens.
+import { cbeModeState } from '../payments/cbe-mode.ts';
 import { ATTEMPT_DEADLINE_MS, clock, config, getSetting, type Env } from '../core.ts';
 import { emailHealth } from '../reports/gmail.ts';
 import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
@@ -98,6 +99,15 @@ export async function diagnose(env: Env): Promise<string> {
   const seen = await getSetting(db, 'receipt_processor_seen_at');
   const mail = await emailHealth(env); // MC-EMAIL-GMAIL-001: states and counts only, never a token or recipient
   const manual = await db.prepare(`SELECT count(*) n, min(coalesce(queued_at, created_at)) oldest FROM payment_claims WHERE route = 'manual' AND status IN ('pending', 'review')`).first<{ n: number; oldest: string | null }>();
+  // 033N: CBE mode and receipt queue, and how long verified claims took per provider (timings only, bounded to 2,000 rows).
+  const mode = await cbeModeState(env);
+  const cbeQueue = await db.prepare(`SELECT sum(enrichment_status = 'pending') pending, sum(enrichment_status = 'processing') active, min(CASE WHEN enrichment_status = 'pending' THEN created_at END) oldest FROM merchant_transactions WHERE created_at >= ?`).bind(since).first<{ pending: number | null; active: number | null; oldest: string | null }>();
+  const lat = await db.prepare(`SELECT p.provider, (julianday(a.created_at) - julianday(p.created_at)) * 86400000 ms FROM allocations a JOIN payment_claims p ON p.id = a.claim_id WHERE a.created_at >= ? ORDER BY a.created_at DESC LIMIT 2000`).bind(since).all<{ provider: string; ms: number }>();
+  const latLine = (['telebirr', 'cbe'] as const).map((pr) => {
+    const xs = lat.results.filter((r) => r.provider === pr).map((r) => Math.max(0, Math.round(r.ms))).sort((x, y) => x - y);
+    const at = (q: number) => Math.round(xs[Math.min(xs.length - 1, Math.ceil(q * xs.length) - 1)]! / 1000);
+    return xs.length ? `${pr} n ${xs.length}, p50 ${at(0.5)} s, p95 ${at(0.95)} s, max ${Math.round(xs[xs.length - 1]! / 1000)} s` : `${pr} none`;
+  }).join(' | ');
   return [
     'Payment pipeline, last 24 hours (states and reason codes only)',
     `1 Policy: CBE ${policyLine(cbe)} | Telebirr ${policyLine(telebirr)}`,
@@ -107,6 +117,7 @@ export async function diagnose(env: Env): Promise<string> {
     // MC-LIVE-CORRECTIONS-021: where the SMS fields came from (deterministic at capture, or Mistral text extraction and its state).
     `3b Merchant SMS extraction: ${config(env).smsExtraction === 'mistral' ? `mistral, ${await groups(`SELECT coalesce(extraction_status, 'at_capture') || coalesce(' ' || extraction_error, '') k, count(*) n FROM sms_candidates WHERE received_at >= ? GROUP BY k`, since)}` : 'deterministic at capture'}`,
     `4 CBE official receipts: ${await groups(`SELECT enrichment_status || '/' || verification_status || coalesce(' ' || last_error, '') || coalesce(' ' || review_reason, '') k, count(*) n FROM merchant_transactions WHERE created_at >= ? GROUP BY k`, since)}`,
+    `4b CBE mode: ${mode.status}${mode.hold ? ` (${mode.hold})` : ''}; processor retrieval ${(await getSetting(db, 'receipt_processor_cbe')) ?? 'unknown'}; receipts waiting ${cbeQueue?.pending ?? 0}, in progress ${cbeQueue?.active ?? 0}${cbeQueue?.oldest ? `, oldest waiting since ${ago(cbeQueue.oldest)}` : ''}`,
     `5 Merchant credits: ${await groups(`SELECT provider || ' ' || status || ' ' || coalesce(template_id, '?') k, count(*) n FROM incoming_credits WHERE received_at >= ? GROUP BY k`, since)}`,
     `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(`SELECT status || coalesce(' ' || error, '') k, count(*) n FROM receipt_jobs WHERE created_at >= ? GROUP BY k`, since)}`,
     `7 Claims refused at submission: ${await groups(`SELECT coalesce(json_extract(detail, '$.reason'), '?') k, count(*) n FROM audit_log WHERE action = 'claim_refused' AND at >= ? GROUP BY k`, since)}`,
@@ -114,6 +125,7 @@ export async function diagnose(env: Env): Promise<string> {
     // MC-INTEGRATED-RELEASE-022: manual CBE queue (no time limit; decided on the dashboard).
     `8b Manual CBE verification: ${(await getSetting(db, 'manual_cbe')) === 'on' ? 'ON' : 'off'}, open cases ${manual?.n ?? 0}${manual?.oldest ? `, oldest queued ${ago(manual.oldest)}` : ''}`,
     `9 Allocations ${(await db.prepare('SELECT count(*) n FROM allocations WHERE created_at >= ?').bind(since).first<{ n: number }>())?.n ?? 0}; invitations: ${await groups(`SELECT status k, count(*) n FROM outbox WHERE kind = 'issue_invite' AND created_at >= ? GROUP BY status`, since)}`,
+    `9b Claim to allocation (automatic and manual): ${latLine}`,
     `Deadline per attempt: ${ATTEMPT_DEADLINE_MS / 1000} s. Last events (newest first):`,
     ...(attempts.results.length ? attempts.results.map((a) => `  ${a.at.slice(11, 19)}Z ${a.action} ${a.subject ?? ''} ${reasonOf(a.detail)}`.trimEnd()) : ['  none']),
     `10 Email: ${mail.provider}${mail.configured ? '' : ' (setup incomplete)'}, authorization ${mail.authorization}, reports ${mail.reportMode}, queued ${mail.queued}, failed ${mail.failed}, unknown outcome ${mail.ambiguous}${mail.lastFailureReason ? `, last failure ${mail.lastFailureReason}` : ''}, last accepted ${ago(mail.lastAcceptedAt)}`,

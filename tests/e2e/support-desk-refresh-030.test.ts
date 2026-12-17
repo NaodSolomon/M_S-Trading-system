@@ -151,7 +151,8 @@ describe('030: the Support desk keeps the reviewer’s workspace through 3-secon
     db.raw.prepare(`UPDATE sms_candidates SET occurred_at = ?, received_at = ? WHERE id = ?`).run(old, old, sid);
     await cycles(1);
     expect(await page.locator(`[data-sms-text="${sid}"]`).count()).toBe(0);
-    expect(await page.locator(`[data-key="sms:${sid}"]`).isVisible()).toBe(true);
+    // 033I changed this from "the View button is back": expired text is now labelled as such, with how to verify without it.
+    expect(await page.locator(`[data-expired="${sid}"]`).isVisible()).toBe(true);
     await page.context().close();
   });
 
@@ -215,6 +216,7 @@ describe('030: the Support desk keeps the reviewer’s workspace through 3-secon
     await cbeMerchantSms('v2-REFRESH0300004');
     const sid2 = lastSms();
     await cycles(1);
+    await page.locator('#desk-ws [data-back]').first().click(); // 033G: the queue is behind "Back to queue" while a case is open
     await page.locator(`[data-key="rev:${id2}"]`).click();
     await ws('#ws-live').waitFor();
     await ws('#ws-sms').fill(sid); // the SMS already used above

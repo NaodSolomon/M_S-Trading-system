@@ -6,7 +6,7 @@ import { CATEGORIES, csvCell, resolveRange, type Category, type RangeKey } from 
 import { audit, can, clock, config, getCampaign, getSetting, liveEmailProblems, missingConfig, roleOf, type Env } from '../core.ts';
 import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { computeAnalytics, loadDataset } from '../analytics/index.ts';
-import { mountDashboardAuth, requirePerm, requireViewer, sessionViewer } from './auth.ts';
+import { mountDashboardAuth, requirePerm, requireViewer, sessionExpiresAt, sessionViewer } from './auth.ts';
 import { mountSupport } from '../support/routes.ts';
 import { mountCbeSupport } from './cbe.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
@@ -84,6 +84,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       cbeReview: can(c.env, me, 'cbe_review'),
       cbeSwitch: can(c.env, me, 'cbe_switch'),
       actor: `tg:${me}`, // 030: the page tells its own case leases and SMS reservations from another reviewer's
+      sessionExpiresAt: await sessionExpiresAt(c),
     });
   });
   mountSupport(app);

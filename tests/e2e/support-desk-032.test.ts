@@ -65,7 +65,7 @@ beforeEach(async () => {
   ({ env, db } = makeEnv(ENV));
   clock.now = () => T0;
   phone = await pairDevice(env);
-  Object.assign(net, { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null });
+  Object.assign(net, { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null, loseAnswer: null, posts: 0, smsText: 0 });
   expect((await dash(await session(OWNER), 'POST', '/cbe/mode', { manual: true })).status).toBe(200);
 });
 
@@ -187,7 +187,7 @@ if (!available) console.warn('support-desk-032 browser tests SKIPPED: no Chromiu
 const t = available ? it : it.skip;
 let browser: Browser;
 let page: Page;
-const net: { state: number; customers: number; search: number; verify: number; failState: number; holdSearch: Promise<void> | null; holdDetail: Promise<void> | null } = { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null };
+const net: { state: number; customers: number; search: number; verify: number; failState: number; holdSearch: Promise<void> | null; holdDetail: Promise<void> | null; loseAnswer: string | null; posts: number; smsText: number } = { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null, loseAnswer: null, posts: 0, smsText: 0 };
 beforeAll(async () => {
   if (available) browser = await engine.launch(launchOpts);
 });
@@ -218,7 +218,11 @@ async function open(tgId: string, viewport = { width: 1440, height: 900 }) {
     if (url.pathname === '/dashboard/api/cbe/sms' && net.holdSearch) await net.holdSearch; // an answer that arrives late
     if (/^\/dashboard\/api\/cbe\/claims\/[^/]+$/.test(url.pathname) && net.holdDetail) await net.holdDetail;
     if (/\/verify$/.test(url.pathname)) net.verify++;
+    if (req.method() === 'POST') net.posts++;
+    if (/^\/dashboard\/api\/cbe\/sms\/[^/]+$/.test(url.pathname)) net.smsText++;
     const r = await app.request(url.pathname + url.search, { method: req.method(), headers, body: req.postData() ?? undefined }, env);
+    // 033J: the server carries the action out, then the connection drops before its answer reaches the page.
+    if (net.loseAnswer && req.method() === 'POST' && url.pathname.endsWith(net.loseAnswer)) { net.loseAnswer = null; return route.abort('connectionreset'); }
     const body = Buffer.from(await r.arrayBuffer());
     if (isState) net.state++;
     if (url.pathname === '/dashboard/api/cbe/sms') net.search++;
@@ -450,10 +454,13 @@ describe('032: the Support desk reconciles in place, searches all evidence and t
     await ws('#ws-note').fill('note for case A');
     let release!: () => void;
     net.holdDetail = new Promise((r) => (release = r));
+    // 033G changed the path: an open case hides the queue, so the reviewer goes Back to queue (discarding A's note) before opening B.
+    await page.locator('#desk-ws [data-back]').first().click();
     await page.locator(`[data-key="rev:${b}"]`).click();
     expect(await page.locator('#desk-ws #ws-note').count()).toBe(0); // case A's form is gone while B loads
     expect(await page.locator('#desk-ws').textContent()).toContain('Loading case');
     net.holdDetail = null;
+    await page.locator('#desk-ws [data-back]').first().click(); // back while B is still loading
     await page.locator(`[data-key="rev:${c}"]`).click(); // C opened before B's answer arrives
     await ws('#ws-note').waitFor();
     release();
@@ -480,5 +487,114 @@ describe('032: the Support desk reconciles in place, searches all evidence and t
       }
       await page.context().close();
     }
+  });
+});
+
+describe('033: dedicated workspace, exact SMS lookup, expired text and session end', { timeout: 120_000 }, () => {
+  const visible = (sel: string) => page.locator(sel).first().isVisible();
+  t('033G: an open case has the page to itself; Back to queue keeps the queue position, asks before discarding typed input, and 100+ cases stay usable', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 105; i++) ids.push(await caseFor(`79330${String(i).padStart(5, '0')}`, `FT26SYN${String(i).padStart(4, '0')}Z`));
+    await open(REV);
+    expect(await page.locator('#desk-body tr[data-row^="claim:"], #desk-body [data-row^="claim:"]').count()).toBeGreaterThanOrEqual(105);
+    const far = ids[90]!;
+    await page.locator(`[data-key="rev:${far}"]`).scrollIntoViewIfNeeded();
+    const queueY = await (page.evaluate('scrollY') as Promise<number>);
+    expect(queueY).toBeGreaterThan(500);
+    let dialogs = 0;
+    page.on('dialog', () => void dialogs++);
+    await page.locator(`[data-key="rev:${far}"]`).click();
+    await page.locator('#desk-ws #ws-note').waitFor();
+    expect(await visible('#desk-body')).toBe(false); // the queue and the tabs are out of the way
+    expect(await page.locator('#desk > .tabs').isVisible()).toBe(false);
+    expect(await page.locator('#desk-ws [data-back]').count()).toBe(1);
+    await cycles(2); // refreshes keep the dedicated view
+    expect(await visible('#desk-body')).toBe(false);
+    await page.locator('#desk-ws [data-back]').click(); // nothing typed: no question
+    expect(dialogs).toBe(0);
+    await page.locator('#desk-body table, #desk-body [data-row]').first().waitFor();
+    expect(Math.abs((await (page.evaluate('scrollY') as Promise<number>)) - queueY)).toBeLessThan(40);
+    await page.locator(`[data-key="rev:${ids[3]}"]`).click();
+    await page.locator('#desk-ws #ws-note').fill('half-written note');
+    await page.locator('#desk-ws [data-close]').click(); // the bottom button is Back to queue too
+    expect(dialogs).toBe(1); // typed input: asked first (accepted here)
+    expect(await page.locator('#desk-ws').textContent()).toBe('');
+    expect(await visible('#desk-body')).toBe(true);
+    await page.context().close();
+  });
+
+  t('033H/I: an SMS ID typed in the workspace shows its exact status (available, this case, another case, used, disputed, expired text, not found) without fetching any SMS text', async () => {
+    const id = await caseFor('7933100001', 'FT26SYN0001A');
+    const other = await caseFor('7933100002', 'FT26SYN0002B');
+    await smsBatch(6);
+    const sms = (db.raw.prepare(`SELECT id FROM sms_candidates WHERE provider = 'cbe' ORDER BY rowid`).all() as { id: string }[]).map((r) => r.id);
+    const [free, mine, theirs, used, disputed, expired] = sms as [string, string, string, string, string, string];
+    const rev2 = await session(REV2), rev1 = await session(REV);
+    expect((await dash(rev1, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' })).status).toBe(200);
+    expect((await dash(rev1, 'POST', `/cbe/sms/${mine}/reserve`, { claimId: id, action: 'reserve' })).status).toBe(200);
+    expect((await dash(rev2, 'POST', `/cbe/claims/${other}/lease`, { action: 'take' })).status).toBe(200);
+    expect((await dash(rev2, 'POST', `/cbe/sms/${theirs}/reserve`, { claimId: other, action: 'reserve' })).status).toBe(200);
+    db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'accepted' WHERE id = ?`).run(used);
+    db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'rejected' WHERE id = ?`).run(disputed);
+    db.raw.prepare(`UPDATE sms_candidates SET body = NULL WHERE id = ?`).run(expired); // what the 30-day retention does
+    await open(REV);
+    await page.locator(`[data-key="rev:${id}"]`).click();
+    await page.locator('#desk-ws #ws-sms').waitFor();
+    const before = net.smsText;
+    const statusOf = async (value: string, want: RegExp) => {
+      await page.locator('#ws-sms').fill(value);
+      await page.clock.runFor(400);
+      await expect.poll(async () => (await page.locator('#ws-chosen').textContent()) ?? '', { timeout: 5_000 }).toMatch(want);
+    };
+    await statusOf(free, /available/);
+    await statusOf(mine, /reserved for this case/);
+    await statusOf(theirs, /reserved for another case/);
+    await statusOf(used, /· used/);
+    await statusOf(disputed, /disputed/);
+    await statusOf(expired, /available · text expired \(facts kept\)/);
+    await statusOf('sms_doesnotexist01', /not found/);
+    expect(await page.locator('#ws-why').textContent()).toContain('No merchant SMS has this ID');
+    await statusOf('bad id!', /not a valid SMS ID/);
+    expect(net.smsText).toBe(before); // statuses only: no SMS text was requested
+    // 033I: the Merchant SMS tab labels expired text instead of offering a View button.
+    await page.locator('#desk-ws [data-back]').click();
+    await page.locator('#desk > .tabs button', { hasText: 'Merchant SMS' }).click();
+    await page.locator(`[data-expired="${expired}"]`).waitFor();
+    expect(await page.locator(`[data-expired="${expired}"]`).getAttribute('title')).toContain('retention');
+    expect(await page.locator(`[data-key="sms:${expired}"]`).count()).toBe(0);
+    await page.context().close();
+  });
+
+  t('033J: a warning 15 minutes before the 8-hour session ends; at the end the page wipes evidence and typed input and submits nothing; a lost answer is reported as unknown, not as failure', async () => {
+    const id = await caseFor('7933200001', 'FT26SYN0001A');
+    await smsBatch(2);
+    // This reviewer's session was opened 7 h 50 min ago (sessions last 8 h from sign-in and are not extended).
+    await open(REV);
+    db.raw.prepare(`UPDATE dashboard_sessions SET expires_at = ?`).run(new Date(T0 + 10 * 60_000).toISOString());
+    await page.reload();
+    await page.locator('#desk-body table').first().waitFor();
+    await page.clock.runFor(1_100);
+    await page.locator('[data-expiry]').waitFor();
+    expect(await page.locator('[data-expiry]').textContent()).toMatch(/Finish or release your current case.*\/dashboard.*not extended/);
+    // An action whose answer is lost: the server took the case, the page cannot know.
+    await page.locator(`[data-key="rev:${id}"]`).click();
+    await page.locator('#desk-ws button[data-act="take"]').waitFor();
+    net.loseAnswer = '/lease';
+    await page.locator('#desk-ws button[data-act="take"]').click();
+    await expect.poll(async () => (await page.locator('#ws-fb').textContent()) ?? '', { timeout: 5_000 }).toContain('may or may not have been recorded');
+    await cycles(1);
+    expect(await page.locator('#ws-live').textContent()).toContain('You hold this case'); // the refresh shows what actually happened
+    // Typing when the session ends: everything sensitive goes, nothing is sent.
+    await page.locator('#ws-note').fill('draft that must not be submitted');
+    const posts = net.posts;
+    clock.now = () => T0 + 10 * 60_000 + 1_000; // both clocks move past the end of the session
+    await page.clock.setSystemTime(T0 + 10 * 60_000 + 1_000);
+    await page.clock.runFor(1_100);
+    await expect.poll(async () => (await page.locator('#desk-msg').textContent()) ?? '', { timeout: 5_000 }).toContain('session has ended');
+    expect(await page.locator('#desk-ws').textContent()).toBe('');
+    expect(await page.locator('#ws-note, [data-sms-text], #desk-body tr').count()).toBe(0);
+    expect(net.posts).toBe(posts);
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toMatch(/draft|sms|code=/i);
+    await page.context().close();
   });
 });

@@ -91,6 +91,14 @@ export async function sessionViewer(c: C): Promise<string | null> {
   return s.telegram_user_id;
 }
 
+/** 033J: when this session ends (fixed 8 h from sign-in; never extended), so the page can warn before it does. */
+export async function sessionExpiresAt(c: C): Promise<string | null> {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const s = await c.env.DB.prepare('SELECT expires_at FROM dashboard_sessions WHERE token_hash = ?').bind(await sha256Hex(token)).first<{ expires_at: string }>();
+  return s?.expires_at ?? null;
+}
+
 /** Middleware: every dashboard page and API call is authorized server-side. */
 export async function requireViewer(c: C, next: Next) {
   const viewer = await sessionViewer(c);

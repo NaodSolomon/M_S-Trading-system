@@ -141,7 +141,7 @@ describe('enrichment outcomes', () => {
     const { candidateId } = await capture();
     const down = failing('unavailable');
     expect(await enrichOnce(down)).toBe('done');
-    expect(tx(candidateId)).toMatchObject({ enrichment_status: 'pending', attempts: 1, last_error: 'unavailable', next_attempt_at: new Date(T0 + 5 * 60_000).toISOString() });
+    expect(tx(candidateId)).toMatchObject({ enrichment_status: 'pending', attempts: 1, last_error: 'unavailable', next_attempt_at: new Date(T0 + 30_000).toISOString() }); // 033C: a quick first retry
     expect(await enrichOnce(down)).toBe('idle'); // not before the backoff
     let at = T0;
     for (const [i, wait] of ENRICHMENT_RETRY_MS.entries()) {
@@ -153,7 +153,7 @@ describe('enrichment outcomes', () => {
       const last = i === ENRICHMENT_RETRY_MS.length - 1;
       expect(tx(candidateId)).toMatchObject({ enrichment_status: last ? 'failed' : 'pending', attempts: i + 2 });
     }
-    expect(at - T0).toBe((68 * 60 + 35) * 60_000); // 5 m, 30 m, 2 h, 6 h, 12 h, 24 h, 24 h
+    expect(at - T0).toBe((68 * 60 + 35) * 60_000 + 30_000); // 033C added 30 s first: 30 s, 5 m, 30 m, 2 h, 6 h, 12 h, 24 h, 24 h
     expect(at - T0).toBeLessThan(7 * 86400_000); // inside the SMS retention
     expect(tx(candidateId)).toMatchObject({ enrichment_status: 'failed', attempts: ENRICHMENT_MAX_ATTEMPTS, last_error: 'unavailable' });
     expect(down).toHaveBeenCalledTimes(ENRICHMENT_MAX_ATTEMPTS);

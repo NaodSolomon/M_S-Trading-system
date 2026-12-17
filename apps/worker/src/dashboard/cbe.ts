@@ -4,9 +4,10 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { normalizeReference, parseEtbToMinor } from '@mc/domain';
-import { auditStmt, can, clock, config, getSetting, nowIso, setSetting, sha256Hex, type Env } from '../core.ts';
+import { auditStmt, can, clock, config, getSetting, nowIso, sha256Hex, type Env } from '../core.ts';
 import { requirePerm, sessionViewer } from './auth.ts';
 import { manualCbeOn, verificationAvailable } from '../payments/index.ts';
+import { cbeModeState, requestCbeMode } from '../payments/cbe-mode.ts';
 import { decisionDelivery, escalateManual, manualQueue, merchantSmsDetail, merchantSmsList, rejectManual, REJECT_CODES, releaseCase, releaseSms, reserveSms, searchMerchantSms, SMS_STATES, takeCase, verifyManual, type VerifyInput } from '../payments/manual.ts';
 import { downloadFile } from '../telegram/client.ts';
 import { RECEIPT_LIMITS, PROCESSOR_STALE_MS } from '../receipts/index.ts';
@@ -45,7 +46,8 @@ const Decision = z.object({ code: z.enum(REJECT_CODES), note: z.string().max(500
 const Note = z.object({ note: z.string().min(3).max(500) }).strict();
 const Lease = z.object({ action: z.enum(['take', 'renew', 'release', 'reassign']) }).strict();
 const Reserve = z.object({ claimId: z.string().regex(ID), action: z.enum(['reserve', 'release']) }).strict();
-const Mode = z.object({ manual: z.boolean() }).strict();
+// 033F: { mode, confirm? } (the unified switch); { manual } still accepted (pre-033 pages and scripts): true = Manual, false = Automatic.
+const Mode = z.union([z.object({ manual: z.boolean() }).strict(), z.object({ mode: z.enum(['automatic', 'manual']), confirm: z.boolean().optional() }).strict()]);
 
 /** Automatic CBE is "ready" only if it is configured and authorized; it is never assumed. */
 async function automaticCbeReady(env: Env) {
@@ -56,9 +58,10 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
   // Consolidated state for the 3-second poll: switch, queue, SMS list, source health. ETag: an unchanged state costs one 304.
   app.get('/dashboard/api/cbe/state', requirePerm('cbe_review'), async (c) => {
     const env = c.env;
-    const [manual, queue, sms, devices, seen] = await Promise.all([manualCbeOn(env), manualQueue(env), merchantSmsList(env), deviceHealth(env).then((d) => d.filter((x) => x.status === 'active')), getSetting(env.DB, 'receipt_processor_seen_at')]);
+    const [manual, queue, sms, devices, seen, mode] = await Promise.all([manualCbeOn(env), manualQueue(env), merchantSmsList(env), deviceHealth(env).then((d) => d.filter((x) => x.status === 'active')), getSetting(env.DB, 'receipt_processor_seen_at'), cbeModeState(env)]);
     const state = {
       manualMode: manual,
+      cbeMode: { requested: mode.requested, effective: mode.effective, status: mode.status, hold: mode.hold, confirmRequired: mode.confirmRequired, readiness: { ...mode.readiness, processorLastPollAt: undefined } }, // 033F (the poll time moves every 30 s: kept out of the tag)
       automaticReady: await automaticCbeReady(env),
       queue,
       sms,
@@ -215,11 +218,12 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
   app.post('/dashboard/api/cbe/mode', requirePerm('cbe_switch'), async (c) => {
     const b = await body(c, Mode);
     if (b instanceof Response) return b;
-    const db = c.env.DB;
-    const open = (await db.prepare(`SELECT count(*) n FROM payment_claims WHERE route = 'manual' AND status IN ('pending', 'review')`).first<{ n: number }>())?.n ?? 0;
-    await setSetting(db, 'manual_cbe', b.manual ? 'on' : 'off');
-    await auditStmt(db, await actorOf(c), b.manual ? 'manual_cbe_on' : 'manual_cbe_off', null, { openManualCases: open }).run();
-    return c.json({ manualMode: b.manual, openManualCases: open, automaticReady: await automaticCbeReady(c.env) });
+    const mode = 'mode' in b ? b.mode : b.manual ? 'manual' : 'automatic';
+    const r = await requestCbeMode(c.env, await actorOf(c), mode, 'confirm' in b && b.confirm === true);
+    const open = (await c.env.DB.prepare(`SELECT count(*) n FROM payment_claims WHERE route = 'manual' AND status IN ('pending', 'review')`).first<{ n: number }>())?.n ?? 0;
+    // manualMode is what is IN EFFECT (Automatic requested but not ready keeps Manual): never reported as switched when it is not.
+    const out = { manualMode: r.state.effective === 'manual', openManualCases: open, automaticReady: await automaticCbeReady(c.env), cbeMode: r.state };
+    return 'error' in r ? c.json({ error: r.error, ...out }, 409) : c.json(out);
   });
 
   // All customers, every funnel. Status only: no receipts, SMS or bank details. Paginated and indexed; search by exact id, reference or name.
@@ -265,5 +269,8 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
     return c.json({ customers: rows.results.slice(0, 50), more: rows.results.length > 50, page, labels: categoryLabels(c.env) });
   });
 
-  app.get('/dashboard/api/cbe/mode', requirePerm('customers'), async (c) => c.json({ manualMode: await manualCbeOn(c.env), automaticReady: await automaticCbeReady(c.env), pdfReceipts: config(c.env).pdfReceipts }));
+  app.get('/dashboard/api/cbe/mode', requirePerm('customers'), async (c) => {
+    const m = await cbeModeState(c.env);
+    return c.json({ manualMode: await manualCbeOn(c.env), automaticReady: await automaticCbeReady(c.env), pdfReceipts: config(c.env).pdfReceipts, cbeMode: { requested: m.requested, effective: m.effective, status: m.status, hold: m.hold } });
+  });
 }
