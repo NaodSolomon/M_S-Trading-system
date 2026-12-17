@@ -86,7 +86,10 @@ function check(v, s, path, errs) {
   if (kind === 'string' && v.length > MAX_STR) errs.push(`${path}: too long`);
   if (kind === 'integer' && (v < 0 || v > 1000)) errs.push(`${path}: out of range`);
   if (kind === 'array') {
-    if (v.length > MAX_ITEMS) errs.push(`${path}: too many items`);
+    // MC-037O: a list keyed by a field enum (field_evidence, uncertain_fields, contradictions) holds one entry per field, room for a
+    // field printed twice; 12 rejected every complete receipt-v2 reply (15 fields). Other lists keep MAX_ITEMS.
+    const fields = s.items?.enum ?? s.items?.properties?.field?.enum;
+    if (v.length > (fields ? Math.max(MAX_ITEMS, 2 * fields.length) : MAX_ITEMS)) errs.push(`${path}: too many items`);
     v.forEach((x, i) => check(x, s.items, `${path}[${i}]`, errs));
   }
   if (kind === 'object') {
