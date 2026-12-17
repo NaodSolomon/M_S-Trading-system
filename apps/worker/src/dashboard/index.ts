@@ -83,6 +83,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       customers: can(c.env, me, 'customers'),
       cbeReview: can(c.env, me, 'cbe_review'),
       cbeSwitch: can(c.env, me, 'cbe_switch'),
+      actor: `tg:${me}`, // 030: the page tells its own case leases and SMS reservations from another reviewer's
     });
   });
   mountSupport(app);
