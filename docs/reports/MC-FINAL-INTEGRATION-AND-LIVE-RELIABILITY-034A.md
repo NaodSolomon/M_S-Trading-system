@@ -262,3 +262,56 @@ The APK was not installed or distributed. The version label in the header reads 
 8. Before launch: `DEMO_RESET_ON_START=false`, `TEST_RESET_ENABLED=false`.
 
 Deployment, rollback and the full checklist: `docs/runbooks/final-integration-and-live-reliability-034a.md`.
+
+## 14. Addendum MC-TEST-DATABASE-FULL-RESET-034B
+
+**Founder decision:** round-2 is a testing database, and every new payment test uses a fresh transfer. This addendum adds **Reset all testing data** to the existing Testing tools page. There is no production preparation and no Android change.
+
+- **Where it lives:** `apps/worker/src/dashboard/testing.ts` (`wipeAll`, plus two routes), the panel in `dashboard/page.ts`, and the SMS-time cut-off in `device/index.ts`.
+- **Gates:** the same five server-side gates as the 034A reset.
+  - The request must also carry `confirm: true` and the phrase `RESET`.
+  - The page shows record counts before the confirmation, then "Done" and the last reset time.
+- **Deleted, in foreign-key order inside one D1 batch:**
+  - joins, invites, entitlements;
+  - commission earnings, manual verifications, allocations;
+  - credit observations, SMS candidates, merchant transactions, incoming credits;
+  - payment claims, receipt jobs (including OCR results);
+  - bot conversations, flows and prompts;
+  - support drafts, messages and tickets;
+  - attribution corrections, enrollments, participants;
+  - influencer reports, outbox, rate-limit counters;
+  - per-customer settings keys.
+- **History guards:** three tables refuse DELETE by trigger. The batch drops each guard, deletes, and recreates it from its stored `sqlite_master` definition, so the guard is in place before commit. If a guard is missing, the reset refuses to run.
+- **Preserved:**
+  - devices, pairing keys, nonces and diagnostics;
+  - merchant account links;
+  - campaigns, prices, affiliates;
+  - all other settings (auto-match, CBE mode, testing marker);
+  - dashboard logins and sessions;
+  - Telegram update ids;
+  - the audit log (it gains one `test_data_reset` row);
+  - schema, indexes, constraints and triggers.
+  - Gmail, Mistral, CBE browser and Telegram configuration live in Worker and VPS settings and are not touched.
+- **Fresh session:** `settings.test_reset_at` holds the reset time.
+  - A device event whose SMS time is earlier is refused (`before_test_reset`) and leaves the phone queue.
+  - Late receipt, CBE-enrichment and SMS-extraction results need their leased row, which no longer exists, so they are refused and recreate nothing.
+- **External Telegram state is not changed:** earlier test members stay in the group and created invite links stay valid. Runbook §9a lists the manual steps.
+
+**Tests** (`live-reliability-034a`, 2 new, 10/10 in the file). The tests check that:
+- a reviewer, production, a missing marker and a missing confirmation phrase are all refused and nothing is deleted;
+- Telebirr, CBE and affiliate-commission activity is fully cleared;
+- the phone, its link, prices, affiliates, marker, nonces and the owner session are kept, and the three guards exist afterwards;
+- a reset during an in-flight CBE retrieval leaves nothing recreated;
+- an old queued SMS is refused;
+- the same Telegram account registers from the start at its affiliate price;
+- fresh Telebirr and CBE payments are credited, matched, approved and invited without re-pairing or re-linking.
+
+**Regression and dry run:**
+- Full verify, first run: 1,346 passed, 2 failed. Both failures were timeouts under parallel load in unrelated files (`telegram-native`, `receipt-benchmark`); both files pass alone (38/38). Second run: **1,348 passed, 2 known skips, 0 failed** (exit 0).
+- Worker dry run: passed (1,460 KiB).
+
+**Deploy:** Worker only, with no migration and no processor or APK change. Fast-forward staging, dry run and deploy as in §3 of the runbook. The `TEST_RESET_ENABLED` flag and the database marker from §9 must already be set.
+
+**Limits:**
+- The cut-off uses the phone's SMS time, so a badly wrong phone clock could misclassify a message.
+- DDL inside a D1 batch was proven locally on SQLite only. If D1 refused it, the batch fails as a whole and nothing is deleted.

@@ -4,7 +4,7 @@
 import type { Context, Hono } from 'hono';
 import { deviceEvent, deviceEventsEnvelope, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolvedReference } from '@mc/domain';
-import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clientOf, clock, config, getSetting, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { matchOpenClaims } from '../payments/sms-match.ts';
 import { recognizeCandidates } from '../merchant/candidates.ts';
@@ -96,6 +96,10 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
   const occurred = Date.parse(ev.occurredAt);
   if (occurred > clock.now() + FRESHNESS_MS) return ack('rejected', 'future_timestamp');
   if (occurred < clock.now() - MAX_EVENT_AGE_MS) return ack('rejected', 'too_old');
+  // 034B: after "Reset all testing data", an SMS received before the reset (still queued on the phone, or recovered from its inbox)
+  // must not repopulate the cleared data. 'rejected' is final on the phone, so it leaves the queue. Absent in production.
+  const resetAt = await getSetting(db, 'test_reset_at');
+  if (resetAt && occurred < Date.parse(resetAt)) return ack('rejected', 'before_test_reset');
 
   if (ev.type === 'unparsed') {
     // Allowlisted sender, unknown template. Content was never sent; a human checks the merchant app.

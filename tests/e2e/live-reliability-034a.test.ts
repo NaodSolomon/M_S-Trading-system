@@ -240,3 +240,97 @@ describe('034A: Testing tools reset', () => {
     expect(n('outbox')).toBe(outboxBefore);
   });
 });
+
+// ---- 034B: Reset all testing data ---------------------------------------------------------------------------------------
+const wipePreview = (cookie: string) => call(env, 'POST', '/dashboard/api/testing/wipe/preview', {}, cookie);
+const wipe = (cookie: string, body: unknown = { confirm: true, phrase: 'RESET' }) => call(env, 'POST', '/dashboard/api/testing/wipe', body, cookie);
+const ACTIVITY = ['joins', 'invites', 'entitlements', 'commission_earnings', 'manual_verifications', 'allocations', 'credit_observations', 'sms_candidates', 'merchant_transactions', 'incoming_credits', 'payment_claims', 'receipt_jobs', 'bot_conversations', 'bot_flows', 'bot_prompts', 'support_tickets', 'attribution_corrections', 'enrollments', 'participants', 'influencer_reports', 'outbox'];
+const cbeDetail = (id: string) => vi.fn(async () => ({ ok: true, data: transactionDetail({ id, amountCredited: '3150.00', amountCreditedWithCurrency: 'ETB3150.00', debitAmount: '3150.00', amountDebited: '3151.20', amountDebitedWithCurrency: 'ETB3151.20', debitAccountHolder: 'Test Customer', debitAccountNo: '1********1234', dateTimes: [new Date(clock.now() - 40_000).toISOString()] }) }));
+const enrich = (detail: ReturnType<typeof vi.fn>) => createEnrichmentWorker({ api, reader: noReader, retrieve: pageRetrieve as never, detail: detail as never, pageFallback: false }).runOnce();
+
+describe('034B: Reset all testing data', () => {
+  beforeEach(() => boot({ TEST_RESET_ENABLED: 'true', DASHBOARD_ROLES: `${REVIEWER}:reviewer` }));
+
+  it('same gates as the Testing tools: reviewer, production, missing marker and a malformed confirmation are refused and nothing is deleted', async () => {
+    await register('7990340020');
+    const owner = await session(ADMIN);
+    expect((await wipe(owner)).json).toMatchObject({ error: 'test_reset_unavailable', failed: ['database'] });
+    markTestDb();
+    expect((await wipe(await session(REVIEWER))).status).toBe(403);
+    expect((await wipe(owner, { confirm: true })).status).toBe(400); // the typed phrase is required
+    expect(n('participants')).toBe(1);
+    await boot({ TEST_RESET_ENABLED: 'true', ENVIRONMENT: 'production' });
+    markTestDb();
+    await register('7990340021');
+    expect((await wipe(await session(ADMIN))).status).toBe(403);
+    expect(n('participants')).toBe(1);
+  });
+
+  it('clears Telebirr and CBE activity (commissions included), keeps the paired phone, its link, prices, affiliates, settings and the owner session; old SMS and an in-flight retrieval cannot bring anything back; fresh Telebirr and CBE payments then work', async () => {
+    markTestDb();
+    await linkTelebirr();
+    // Previous testing activity: an affiliate Telebirr payment (commission), a CBE payment, an unpaid registration, notifications.
+    await sms('127', TELEBIRR('DLH4OT6UXA', '3,000.00'));
+    const aff = '7990340030';
+    await startIn(env, aff, 'en', 'ref_CREATOR');
+    await tap(env, aff, BUTTONS.register.en);
+    await tap(env, aff, BUTTONS.complete.en);
+    await typeReference(aff, 'telebirr', 'DLH4OT6UXA');
+    await sms('CBE', CBE('v2-FICTIONALOLD0001'));
+    await enrich(cbeDetail('FT26SYN0034B'));
+    const cbeUser = '7990340031';
+    await register(cbeUser);
+    await typeReference(cbeUser, 'CBE', 'FT26SYN0034B');
+    await register('7990340032');
+    expect(money()).toMatchObject({ alloc: 2, ent: 2, comm: 1, paid: 2 });
+    // A queued CBE SMS whose retrieval is in flight when the reset happens.
+    await sms('CBE', CBE('v2-FICTIONALOLD0002'));
+    const queuedOld = { eventId: 'sms-034b-old-queued', type: 'sms_raw', sender: '127', parts: 2, occurredAt: new Date(clock.now() - 60_000).toISOString(), body: TELEBIRR('DLH4OT6UXQ') };
+
+    const owner = await session(ADMIN);
+    const p = await wipePreview(owner);
+    expect(p.json.counts).toMatchObject({ participants: 3, enrollments: 3, incoming_credits: 3, allocations: 2, commission_earnings: 1, merchant_transactions: 2 });
+    const keep = () => ({ devices: n('devices'), links: n(`merchant_account_associations WHERE status = 'active'`), campaigns: q('SELECT * FROM campaigns'), affiliates: q('SELECT * FROM affiliates'), marker: n(`settings WHERE key = 'test_reset_database'`), nonces: n('device_nonces') });
+    const kept = keep();
+    const auditBefore = n('audit_log');
+
+    clock.now = () => NOW + 60_000;
+    let wiped: { status: number; json: Record<string, unknown> } | undefined;
+    const inFlight = vi.fn(async () => {
+      wiped = await wipe(owner); // the owner resets while the processor is reading the old receipt
+      return (await cbeDetail('FT26SYN0034Z')()) as never;
+    });
+    await enrich(inFlight);
+    expect(wiped!.status).toBe(200);
+    expect(wiped!.json).toMatchObject({ deleted: { participants: 3, commission_earnings: 1 } });
+    for (const t of ACTIVITY) expect(n(t), t).toBe(0); // the late result found no leased row: nothing was recreated
+    expect(n(`settings WHERE key LIKE 'demo_%' OR key LIKE 'intro_video:%'`)).toBe(0);
+    expect(keep()).toEqual(kept);
+    expect(n('audit_log')).toBe(auditBefore + 1); // append-only history kept; the reset itself is recorded
+    expect(q(`SELECT count(*) n FROM sqlite_master WHERE type = 'trigger' AND name IN ('commission_no_delete', 'manual_verifications_no_delete', 'corrections_no_delete')`)).toEqual({ n: 3 });
+    expect((await call(env, 'GET', '/dashboard/api/me', undefined, owner)).status).toBe(200); // the owner stays signed in
+    expect((await call(env, 'GET', '/dashboard/api/testing', undefined, owner)).json).toMatchObject({ lastResetAt: new Date(NOW + 60_000).toISOString() });
+
+    // The phone's old queued SMS (received before the reset) is refused for good; nothing reappears.
+    expect((await sendEvents(env, phone, [queuedOld])).json.acks![0]).toMatchObject({ status: 'rejected', reason: 'before_test_reset' });
+    expect(n('sms_candidates')).toBe(0);
+
+    // The same Telegram account starts again from the beginning, and fresh payments work without re-pairing or re-linking.
+    clock.now = () => NOW + 120_000;
+    await startIn(env, aff, 'en', 'ref_CREATOR');
+    await tap(env, aff, BUTTONS.register.en);
+    await tap(env, aff, BUTTONS.complete.en);
+    expect(q(`SELECT price_minor, status FROM enrollments`)).toEqual({ price_minor: 300000, status: 'pending_payment' });
+    expect((await sms('127', TELEBIRR('DLH4OT6UXN', '3,000.00'))).json.acks![0]).toMatchObject({ status: 'accepted' });
+    await typeReference(aff, 'telebirr', 'DLH4OT6UXN');
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1, paid: 1 });
+
+    expect((await sms('CBE', CBE('v2-FICTIONALNEW0001'))).json.acks![0]).toMatchObject({ status: 'accepted' });
+    await enrich(cbeDetail('FT26SYN0034N'));
+    await register(cbeUser);
+    await typeReference(cbeUser, 'CBE', 'FT26SYN0034N');
+    expect(money()).toMatchObject({ alloc: 2, ent: 2, paid: 2 });
+    await processOutbox(env);
+    expect(n('invites')).toBe(2);
+  });
+});

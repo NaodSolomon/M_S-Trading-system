@@ -224,7 +224,57 @@ To use it:
 Notes:
 - **`DEMO_RESET_ON_START=true`** is still in the round-2 config. Every `/start` already runs the same non-financial reset for the person who sends it. Keep it or switch it off; Testing tools work either way.
 - **Fresh accounts** are never needed. To test with a brand-new identity, use another Telegram account.
-- **A full wipe is not provided.** The round-2 database holds genuine payments. A clean database needs a separate D1 database and Worker of its own; that is not part of this release.
+- **For a full clean start, use "Reset all testing data"** (034B, below).
+
+### 9a. Reset all testing data (034B)
+
+You decided that round-2 is a testing database and that every new payment test uses a fresh transfer. This action clears all testing activity in one step.
+
+- **Gates:** the same five gates as above, re-checked by the server.
+- **Confirmation:** a dialog lists the record counts first.
+- **Deleted:**
+  - participants, enrollments, conversation and bot state (`bot_conversations`, `bot_flows`, `bot_prompts`);
+  - payment claims, receipt jobs and their OCR results;
+  - merchant SMS (`sms_candidates`), merchant transactions (CBE enrichment jobs and results), credits and credit observations;
+  - allocations, entitlements, invites and joins;
+  - commission earnings, influencer report records and manual verifications;
+  - support tickets, messages and drafts;
+  - attribution corrections, all outbox notifications and rate-limit counters;
+  - the per-customer settings (`demo_replay:*`, `demo_choice:*`, `intro_video:*`, `enrollment_reselect:*`).
+  - Freeing the claims and credits frees every previously used transaction reference.
+- **Kept:**
+  - devices and pairing keys, device nonces and diagnostics, merchant account links;
+  - campaigns, prices and affiliates;
+  - every other setting (auto-match, CBE mode, the testing marker, admin menus, processor status);
+  - dashboard logins and sessions (you stay signed in);
+  - Telegram update ids;
+  - the append-only audit log, which records the reset as `test_data_reset` with the deleted counts;
+  - the schema, indexes, constraints and triggers.
+- **How the history guards are handled:** `commission_earnings`, `manual_verifications` and `attribution_corrections` normally refuse deletion. The reset drops those three guard triggers, deletes and recreates each from its own stored definition, all inside one atomic batch. If any step fails, nothing changes.
+- **Fresh session:** the reset time is stored as `test_reset_at`.
+  - Any merchant SMS whose SMS time is before it is refused with `before_test_reset`. That covers one still queued on the phone or recovered from its inbox. The phone then drops it from its queue.
+  - SMS received after the reset are processed normally.
+  - A receipt or CBE result that the processor was still working on finds no job row and is refused (`not_leased`). Nothing is recreated.
+  - The phone's own SMS inbox is never touched.
+- **Not changed outside the database:** Telegram is not contacted, so earlier test members stay in the private group, and invitation links already created stay valid until they expire or you revoke them.
+
+Use it:
+1. Make sure nobody is mid-payment-test. A customer tapping a button during the reset may get an error and must press `/start` again.
+2. Open a **new** `/dashboard` link from the bot, then go to **Testing tools**, then **Reset all testing data**. Read the counts and press **OK**.
+3. The page shows "Done" and the new **Last full reset** time. Customers, Payments and the Support desk are now empty. Merchant devices still show as connected.
+4. Before the next group-admission test, in Telegram:
+   - remove the earlier test accounts from the private group (group, then Members, then Remove);
+   - optionally revoke old invite links (group, then Invite links).
+   - Otherwise an account that is still a member sees the group without going through the join request.
+5. On the test phone: `/start`, choose a language, register and pay with a **new** transfer.
+
+Verify the reset from the command line if you wish (read-only):
+
+```powershell
+npx wrangler d1 execute DB --remote --config $CFG --command "SELECT (SELECT count(*) FROM participants) participants, (SELECT count(*) FROM incoming_credits) credits, (SELECT count(*) FROM devices WHERE status='active') devices, (SELECT count(*) FROM merchant_account_associations WHERE status='active') links, (SELECT value FROM settings WHERE key='test_reset_at') reset_at"
+```
+
+Undo: none. Take the D1 backup in §2 first if you may want the old test data back (Time Travel: `npx wrangler d1 time-travel restore`).
 
 ## 10. Production configuration (pre-launch checklist)
 

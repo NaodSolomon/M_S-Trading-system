@@ -1144,7 +1144,27 @@ async function testLoad() {
   };
   one.addEventListener('click', () => { if (/^[0-9]{1,20}$/.test(tg.value.trim())) run('one'); else out.replaceChildren(el('p', { class: 'banner error' }, 'Enter a numeric Telegram user ID.')); });
   all.addEventListener('click', () => run('all'));
-  box.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Reset test enrollments'),
+  // 034B: full reset of testing activity. Devices, pairing, merchant account links, prices, affiliates and settings stay.
+  const wipeOut = el('div', { id: 'wipe-out', role: 'status', 'aria-live': 'polite' });
+  const lastAt = el('p', { class: 'note', id: 'wipe-last' }, 'Last full reset: ' + (g.lastResetAt ? when(g.lastResetAt) : 'never'));
+  const wipe = el('button', { class: 'btn', type: 'button', 'data-test': 'wipe' }, 'Reset all testing data');
+  if (!g.available) wipe.disabled = true;
+  wipe.addEventListener('click', async () => {
+    wipeOut.replaceChildren(el('p', { class: 'note' }, 'Counting…'));
+    const p = await testCall('/dashboard/api/testing/wipe/preview', {});
+    if (p.status !== 200) { wipeOut.replaceChildren(el('p', { class: 'banner error' }, 'Not available: ' + (p.body.failed || [p.body.error]).join(', '))); return; }
+    const lines = Object.keys(p.body.counts).filter((k) => p.body.counts[k]).map((k) => k.replace(/_/g, ' ') + ': ' + p.body.counts[k]);
+    const msg = 'Delete ALL testing activity on this database?\n\n' + (lines.join('\n') || 'Nothing recorded yet.') + '\n\nKept: merchant phone pairing, merchant account links, administrators, prices, affiliates and settings. Merchant SMS received before now will be refused if the phone sends them again. Telegram group members are NOT removed. Nothing is sent to customers.\n\nThis cannot be undone.';
+    if (!confirm(msg)) { wipeOut.replaceChildren(el('p', { class: 'note' }, 'Cancelled. Nothing was changed.')); return; }
+    const r = await testCall('/dashboard/api/testing/wipe', { confirm: true, phrase: 'RESET' });
+    if (r.status !== 200) { wipeOut.replaceChildren(el('p', { class: 'banner error' }, 'Not done: ' + (r.body.failed || [r.body.error || 'error ' + r.status]).join(', '))); return; }
+    lastAt.textContent = 'Last full reset: ' + when(r.body.at);
+    wipeOut.replaceChildren(el('p', { class: 'banner ok', 'data-wipe-done': '1' }, 'Done. All testing activity was cleared. Open the bot and press /start to begin a new registration; use a new transfer for each payment test.'));
+  });
+  box.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Reset all testing data'),
+    el('p', { class: 'note' }, 'Clears every registration, payment claim, receipt, merchant SMS, credit, invitation, commission, support case and pending notification, so testing starts from an empty journey. The merchant phone stays paired and linked.'),
+    lastAt, el('div', { class: 'row' }, wipe), wipeOut),
+  el('div', { class: 'panel' }, el('h2', {}, 'Reset test enrollments'),
     el('p', { class: 'note' }, 'Lets you repeat the registration journey with existing test accounts. Paid accounts are only replayed. Accounts with a claim or receipt being verified are skipped.'),
     el('p', {}, g.available ? 'Available on this deployment.' : 'Unavailable: every condition below must be met.'), gates,
     el('div', { class: 'row' }, tg, one), el('div', { class: 'row' }, all), out));

@@ -1,4 +1,5 @@
-// 034A: the owner's "Testing tools" (dashboard). Repeats the enrollment journey with existing Telegram test accounts by running the
+// 034A: the owner's "Testing tools" (dashboard). 034B adds "Reset all testing data" (wipeAll below), which DOES delete payment activity.
+// The per-account reset below: Repeats the enrollment journey with existing Telegram test accounts by running the
 // same reset as DEMO_RESET_ON_START (telegram/customer.ts resetJourney): conversation and attribution state only. Claims, credits,
 // allocations, commissions, invitations, entitlements, merchant SMS, devices, associations, settings and the audit log are never
 // deleted, so a used transaction reference stays used and a genuine payment stays paid. Nothing is sent (no Telegram, email, Mistral
@@ -58,8 +59,47 @@ const Scope = z.discriminatedUnion('scope', [
 ]);
 const Reset = z.intersection(Scope, z.object({ confirm: z.literal(true), expectEligible: z.number().int().min(0) }));
 
+// 034B: "Reset all testing data" (founder decision: the round-2 database is a testing database; every new payment test is a fresh
+// transfer). Deletes all customer journey and payment activity, children before parents (D1 enforces foreign keys). Kept: devices,
+// pairing, nonces, merchant account links, campaigns, prices, affiliates, settings (except the per-customer keys below), dashboard
+// logins and sessions, Telegram update ids and the append-only audit log, which records the reset itself.
+export const TEST_RESET_AT = 'test_reset_at'; // device events whose SMS time is before this are refused (device/index.ts)
+const WIPE = [
+  'joins', 'invites', 'entitlements', 'commission_earnings', 'manual_verifications', 'allocations', 'credit_observations', 'sms_candidates',
+  'merchant_transactions', 'incoming_credits', 'payment_claims', 'receipt_jobs', 'bot_conversations', 'bot_flows', 'bot_prompts',
+  'support_compose', 'support_messages', 'support_tickets', 'attribution_corrections', 'enrollments', 'participants', 'influencer_reports',
+  'outbox', 'rate_events',
+] as const;
+const USER_SETTINGS = `key LIKE 'demo_replay:%' OR key LIKE 'demo_choice:%' OR key LIKE 'intro_video:%' OR key LIKE 'enrollment_reselect:%'`;
+// These three tables refuse DELETE by trigger (history guards). The reset drops each trigger, deletes and recreates it from its own
+// stored definition inside the same atomic batch, so the guard is back in place before the batch commits (or nothing changes).
+const GUARDS = ['commission_no_delete', 'manual_verifications_no_delete', 'corrections_no_delete'];
+
+async function wipeCounts(env: Env) {
+  const sql = WIPE.map((t) => `SELECT '${t}' t, count(*) n FROM ${t}`).concat(`SELECT 'customer_settings' t, count(*) n FROM settings WHERE ${USER_SETTINGS}`).join(' UNION ALL ');
+  const rows = (await env.DB.prepare(sql).all<{ t: string; n: number }>()).results;
+  return Object.fromEntries(rows.map((r) => [r.t, r.n])) as Record<string, number>;
+}
+
+async function wipeAll(env: Env, actor: string) {
+  const db = env.DB;
+  const guards = (await db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN (${GUARDS.map(() => '?').join(',')})`).bind(...GUARDS).all<{ name: string; sql: string }>()).results;
+  if (guards.length !== GUARDS.length) throw new Error('unexpected schema: a delete guard trigger is missing');
+  const before = await wipeCounts(env);
+  const at = new Date(clock.now()).toISOString();
+  await db.batch([
+    ...guards.map((g) => db.prepare(`DROP TRIGGER ${g.name}`)),
+    ...WIPE.map((t) => db.prepare(`DELETE FROM ${t}`)),
+    db.prepare(`DELETE FROM settings WHERE ${USER_SETTINGS}`),
+    ...guards.map((g) => db.prepare(g.sql)),
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').bind(TEST_RESET_AT, at),
+    auditStmt(db, actor, 'test_data_reset', null, { deleted: before, at }),
+  ]);
+  return { deleted: before, at };
+}
+
 export function mountTesting(app: Hono<{ Bindings: Env }>) {
-  app.get('/dashboard/api/testing', requirePerm('test_reset'), async (c) => c.json(await testResetGates(c)));
+  app.get('/dashboard/api/testing', requirePerm('test_reset'), async (c) => c.json({ ...(await testResetGates(c)), lastResetAt: await getSetting(c.env.DB, TEST_RESET_AT) }));
 
   const guarded = async (c: C, schema: z.ZodType) => {
     if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: 'json_required' }, 415);
@@ -90,5 +130,17 @@ export function mountTesting(app: Hono<{ Bindings: Env }>) {
     for (const t of p.batch) done[await resetJourney(c.env, t.tg, g.actor, 'test_reset')]++;
     await auditStmt(c.env.DB, g.actor, 'test_reset_run', g.body.scope === 'one' ? g.body.telegramUserId : 'all', { done, more: p.more }).run();
     return c.json({ done, more: p.more });
+  });
+
+  app.post('/dashboard/api/testing/wipe/preview', requirePerm('test_reset'), async (c) => {
+    const g = await guarded(c, z.object({}));
+    if (g instanceof Response) return g;
+    return c.json({ counts: await wipeCounts(c.env), lastResetAt: await getSetting(c.env.DB, TEST_RESET_AT) });
+  });
+
+  app.post('/dashboard/api/testing/wipe', requirePerm('test_reset'), async (c) => {
+    const g = await guarded(c, z.object({ confirm: z.literal(true), phrase: z.literal('RESET') }));
+    if (g instanceof Response) return g;
+    return c.json(await wipeAll(c.env, g.actor));
   });
 }
