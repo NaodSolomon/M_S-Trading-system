@@ -1,10 +1,10 @@
 // Telegram webhook: secret-authenticated, update_id-deduplicated. The bot never solicits payment.
 import type { Hono } from 'hono';
-import { audit, isTelegramUserId, timingSafeEqual, type Env } from '../core.ts';
+import { audit, isTelegramUserId, outboxStmt, randomId, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin, videoIdentifier } from '../admin/index.ts';
 import { syncAdminMenu } from '../admin/menu.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
-import { mockTelegram, telegram } from './client.ts';
+import { mockTelegram, telegram, TelegramApiError } from './client.ts';
 import { endCompose } from '../support/index.ts';
 import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, releaseChat, sendReply, sourceRecorded, sourceRefused, unknownCommand, withHoldScope, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
@@ -33,8 +33,13 @@ async function reply(env: Env, chatId: string, r: BotReply) {
   if (r === '') return void (await releaseChat(env.DB, chatId)); // a handler that already sent its own message (the video), or the invitation answers
   try {
     await sendReply(env, chatId, r);
-  } catch {
-    // Replies are best-effort; state changes were already committed and audited.
+  } catch (e) {
+    // Replies are best-effort; state changes were already committed and audited. 029A: a reply Telegram refused with 429 (or held
+    // by the shared pause) was not delivered, so it is kept in the outbox and sent once the pause ends. The webhook still answers
+    // at once. A timeout or lost answer may have been delivered: not re-sent.
+    if (e instanceof TelegramApiError && e.code === 429) {
+      await outboxStmt(env.DB, 'reply', `reply:${randomId('', 16)}`, { chatId, reply: r, fromPart: (e as { sentParts?: number }).sentParts ?? 0 }).run();
+    }
   } finally {
     await releaseChat(env.DB, chatId); // MC-TELEGRAM-RACE-001: messages held behind this reply (an invitation) may go now
   }

@@ -12,6 +12,7 @@ export interface Env {
   DB: D1Database;
   ENVIRONMENT?: string;
   TELEGRAM_MODE?: string; // disabled | mock | live
+  TELEGRAM_TIMEOUT_MS?: string; // 029A: per Telegram request (default 8000, 1000-30000); uploads 20 s
   OUTBOX_REQUEST_BATCH?: string; // 028B: outbox items per request-triggered run (default 25, max 100)
   OUTBOX_SCHEDULED_BATCH?: string; // 028B: outbox items per cron run (default 25, max 100)
   TELEGRAM_BOT_TOKEN?: string;

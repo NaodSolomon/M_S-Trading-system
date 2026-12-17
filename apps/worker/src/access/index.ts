@@ -1,7 +1,7 @@
 // Identity-bound admission: one expiring creates_join_request link per entitlement, approved only for the
 // Telegram user it was issued to, revoked after use. Payment, invitation and actual join are separate states.
 import { auditStmt, clock, config, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
-import { telegram, TelegramApiError } from '../telegram/client.ts';
+import { telegram, TelegramApiError, TelegramUncertainError } from '../telegram/client.ts';
 import { customerLanguage } from '../attribution/index.ts';
 import { addisDateTime, label, t } from '../telegram/messages.ts';
 
@@ -88,7 +88,9 @@ export async function issueInvite(env: Env, entitlementId: string): Promise<'sen
       reply_markup: { inline_keyboard: [[{ text: label(lang, 'join'), url: inv.invite_link }], [{ text: label(lang, 'support'), callback_data: 'n:support' }]] },
     });
   } catch (e) {
-    await db.prepare('UPDATE invites SET notified_at = NULL WHERE id = ?').bind(inv.id).run(); // not delivered: let the retry announce it
+    // Definitely not delivered: let the retry announce it. 029A: an unknown outcome (timeout, lost answer) stays announced, so the
+    // same link is never sent twice automatically; the customer gets it again with /access (no new link while this one is valid).
+    if (!(e instanceof TelegramUncertainError)) await db.prepare('UPDATE invites SET notified_at = NULL WHERE id = ?').bind(inv.id).run();
     throw e;
   }
   return 'sent';

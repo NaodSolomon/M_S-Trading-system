@@ -784,11 +784,12 @@ export async function renderNotice(env: Env, chatId: string, p: { view?: string;
  * last part. A failed part stops the rest (no gap, no reordering) and throws; the caller decides whether that matters.
  * Every reply that can be long (About) is read-only, so asking again (/about, /help) is the recovery.
  */
-export async function sendReply(env: Env, chatId: string, r: BotReply) {
+export async function sendReply(env: Env, chatId: string, r: BotReply, fromPart = 0) {
   const { text, reply_markup, parse_mode } = typeof r === 'string' ? { text: r, reply_markup: undefined, parse_mode: undefined } : r;
   const parts = parse_mode ? splitMessage(text) : splitMessage(text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).map(unescapeHtml);
   const send = telegram(env);
   for (const [i, part] of parts.entries()) {
+    if (i < fromPart) continue; // 029A: a deferred reply resumes after the parts already delivered
     const last = i === parts.length - 1;
     const body = (text: string, markup: unknown) => ({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(parse_mode ? { parse_mode } : {}), ...(markup ? { reply_markup: markup } : {}) });
     const markup = last ? reply_markup : undefined;
@@ -798,11 +799,15 @@ export async function sendReply(env: Env, chatId: string, r: BotReply) {
         await send('sendMessage', body(withCustomEmoji(part), markup));
         continue;
       } catch (e) {
-        if (!(e instanceof TelegramApiError && e.code === 400)) throw e;
+        if (!(e instanceof TelegramApiError && e.code === 400)) throw Object.assign(e as Error, { sentParts: i });
         if (markup) (markup as { inline_keyboard: Button[][] }).inline_keyboard.forEach((row) => row.forEach((b) => delete b.icon_custom_emoji_id));
       }
     }
-    await send('sendMessage', body(part, markup));
+    try {
+      await send('sendMessage', body(part, markup));
+    } catch (e) {
+      throw Object.assign(e as Error, { sentParts: i }); // 029A: how many parts went out before the failure
+    }
   }
 }
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clock, config, outboxStmt, type Env } from '../../apps/worker/src/core.ts';
 import { OUTBOX_BUDGET_MS, TELEGRAM_PAUSE_KEY, processOutbox, runOutbox } from '../../apps/worker/src/jobs/outbox.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
-import { TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
+import { recordTelegramPause, TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
 import { makeEnv, mockTelegram, T0 } from '../helpers/env.ts';
 
 const STAGING = { OUTBOX_REQUEST_BATCH: '50', OUTBOX_SCHEDULED_BATCH: '100' };
@@ -141,18 +141,40 @@ describe('028B Telegram 429', () => {
     expect(q(`SELECT count(*) n FROM outbox WHERE status <> 'sent'`).n).toBe(0);
   });
 
-  it('a later, shorter 429 never shortens a pause another run set; no Retry-After = 1 s; an absurd one is capped at 1 hour', async () => {
-    await queue(chats(3));
-    const pauses: number[] = [];
-    for (const ra of [30, 5, undefined, 999_999]) {
+  // 029A (founder work order, Task 4): the former 1-hour cap and the 1 s default are replaced by the full Retry-After and, for an
+  // unusable value, a 5 s wait for that item only.
+  it('Retry-After of 7 s, 30 s and over an hour is honoured in full; a shorter one never shortens a longer pause; no attempt spent', async () => {
+    await queue(chats(1));
+    const pause = () => Number((db.raw.prepare(`SELECT value FROM settings WHERE key = ?`).get(TELEGRAM_PAUSE_KEY) as { value: string } | undefined)?.value ?? 0);
+    const row = () => db.raw.prepare(`SELECT attempts, status, next_attempt_at FROM outbox`).get();
+    for (const ra of [7, 30, 3 * 3600 + 5]) {
+      t = Math.max(t, pause()) + 1;
+      db.raw.prepare(`UPDATE outbox SET next_attempt_at = ?`).run(new Date(t).toISOString());
       mockTelegram.fail = (m) => (m === 'sendMessage' ? new TelegramApiError('sendMessage', 'Too Many Requests', 429, ra) : undefined);
-      db.raw.prepare(`UPDATE outbox SET next_attempt_at = ? WHERE status = 'pending'`).run(new Date(t).toISOString());
-      db.raw.prepare(`DELETE FROM settings WHERE key = ? AND ? = 1`).run(TELEGRAM_PAUSE_KEY, ra === 5 ? 0 : 1);
-      await runOutbox(env, 'request');
-      pauses.push(Number((db.raw.prepare(`SELECT value FROM settings WHERE key = ?`).get(TELEGRAM_PAUSE_KEY) as { value: string }).value) - t);
+      expect(await runOutbox(env, 'request')).toEqual({ sent: 0, failed: 0, stopped: 'rate_limited' });
+      expect(pause()).toBe(t + ra * 1000);
+      expect(row()).toEqual({ attempts: 0, status: 'pending', next_attempt_at: new Date(t + ra * 1000).toISOString() });
     }
-    expect(pauses).toEqual([30_000, 30_000, 1_000, 3_600_000]);
-    expect(q(`SELECT max(attempts) m FROM outbox`).m).toBe(0);
+    const long = pause();
+    await recordTelegramPause(db, t + 5_000); // another invocation's shorter 429
+    expect(pause()).toBe(long);
+    t = long - 1;
+    expect((await runOutbox(env, 'request')).sent).toBe(0); // nothing due, nothing sent, until the full pause has passed
+    mockTelegram.fail = null;
+    t = long + 1;
+    expect((await runOutbox(env, 'request')).sent).toBe(1);
+  });
+
+  it('missing, zero, negative, non-numeric or unrepresentable Retry-After: that item waits 5 s, no shared pause, no attempt spent', async () => {
+    await queue(chats(1));
+    for (const ra of [undefined, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1e300, '30']) {
+      t += 10_000;
+      db.raw.prepare(`UPDATE outbox SET next_attempt_at = ?`).run(new Date(t).toISOString());
+      mockTelegram.fail = (m) => (m === 'sendMessage' ? new TelegramApiError('sendMessage', 'Too Many Requests', 429, ra as number) : undefined);
+      await runOutbox(env, 'request');
+      expect(db.raw.prepare(`SELECT value FROM settings WHERE key = ?`).get(TELEGRAM_PAUSE_KEY)).toBeUndefined();
+      expect(db.raw.prepare(`SELECT attempts, status, next_attempt_at FROM outbox`).get()).toEqual({ attempts: 0, status: 'pending', next_attempt_at: new Date(t + 5_000).toISOString() });
+    }
   });
 
   it('a Telegram pause does not hold back Gmail report items; a non-429 error keeps the former retry handling', async () => {
@@ -163,6 +185,7 @@ describe('028B Telegram 429', () => {
     expect(q(`SELECT count(*) n FROM outbox WHERE kind = 'notify' AND status = 'pending' AND attempts = 0`).n).toBe(1);
     expect(q(`SELECT count(*) n FROM outbox WHERE kind = 'influencer_report' AND (status <> 'pending' OR attempts > 0)`).n).toBe(1); // it ran
     db.raw.prepare(`DELETE FROM settings WHERE key = ?`).run(TELEGRAM_PAUSE_KEY);
+    t += 1_000; // 029A: the pause is re-read from D1 at most once a second
     mockTelegram.fail = (m) => (m === 'sendMessage' ? new TelegramApiError('sendMessage', 'Forbidden: bot was blocked by the user', 403) : undefined);
     await processOutbox(env);
     expect(db.raw.prepare(`SELECT attempts, status FROM outbox WHERE kind = 'notify'`).get()).toEqual({ attempts: 1, status: 'pending' });
@@ -174,8 +197,9 @@ describe('028B Telegram 429', () => {
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT count(*) n FROM outbox WHERE status = 'sent'`).n).toBe(100);
     // The rest of the cron tick (matching, expiry, retention, reports) with nothing else queued, in D1 statements:
-    const rest = queries - q0 - 100 * 3;
+    const rest = queries - q0 - 100 * 2; // 029A: a plain message is 2 statements (lease + result); the pause read is cached per run
     console.log(`cron tick besides the outbox: ${rest} D1 statements`);
+    expect(rest).toBeGreaterThan(0);
     expect(rest).toBeLessThan(100);
   });
 });

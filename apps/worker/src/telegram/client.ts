@@ -1,7 +1,8 @@
 // Minimal Telegram Bot API transport. Modes: disabled (default, every call fails), mock (local/test,
 // records calls, never touches the network), live (only after WO-13 approval).
 // shortcut: plain fetch instead of grammY — we call ~7 methods; adopt grammY if bot UX grows.
-import type { Env } from '../core.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { clock, type Env } from '../core.ts';
 
 export class TelegramDisabledError extends Error {
   constructor() {
@@ -19,6 +20,80 @@ export class TelegramApiError extends Error {
   ) {
     super(`${method}: ${code} ${description}`);
   }
+}
+/**
+ * 029A: the request timed out, the connection failed or the answer was unreadable. Telegram may or may not have acted on it
+ * (a lost response after delivery looks the same), so the caller must not assume either outcome.
+ */
+export class TelegramUncertainError extends Error {
+  constructor(
+    readonly method: string,
+    readonly reason: 'timeout' | 'network' | 'unreadable',
+  ) {
+    super(`${method}: outcome unknown (${reason})`);
+  }
+}
+
+// ---- 029A: timeouts and the shared rate-limit pause ----------------------------------------------------------------
+const UPLOAD_TIMEOUT_MS = 20_000; // sendDocument uploads a CSV
+const timeoutMs = (env: Env) => {
+  const v = Number(env.TELEGRAM_TIMEOUT_MS);
+  return env.TELEGRAM_TIMEOUT_MS?.trim() && Number.isInteger(v) ? Math.min(Math.max(v, 1_000), 30_000) : 8_000;
+};
+/** Not sent: the outbox run is out of time. The outbox releases the item untouched (no attempt) for the next run. */
+export class TelegramDeadlineError extends TelegramDisabledError {
+  override message = 'telegram: run deadline reached, not sent';
+}
+const MIN_REQUEST_MS = 1_000;
+/** The absolute deadline of the current outbox run: no Telegram request outlives it. */
+const deadlineScope = new AsyncLocalStorage<number>();
+export const withTelegramDeadline = <T>(deadline: number, fn: () => Promise<T>) => deadlineScope.run(deadline, fn);
+
+/** Provider-wide pause (epoch ms in `settings`) after a 429, shared by every Worker invocation. */
+export const TELEGRAM_PAUSE_KEY = 'telegram_pause_until';
+const MAX_DATE_MS = 8.64e15;
+/** Telegram's retry_after in ms, or null when missing, malformed, not positive or past the representable date range. */
+export function retryAfterMs(v: unknown, now = clock.now()): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return null;
+  const ms = Math.ceil(v) * 1000;
+  return now + ms <= MAX_DATE_MS ? ms : null;
+}
+// One D1 read per second per isolate at most (no polling per message); a pause this isolate recorded is known at once.
+const pauseCache = new WeakMap<object, { until: number; checkedAt: number }>();
+export async function telegramPausedUntil(db: D1Database): Promise<number> {
+  const c = pauseCache.get(db);
+  if (c && clock.now() - c.checkedAt < 1_000) return c.until;
+  let until = c?.until ?? 0;
+  try {
+    // D1 is authoritative (it already keeps the longest pause); a cleared row ends the pause.
+    until = Number((await db.prepare('SELECT value FROM settings WHERE key = ?').bind(TELEGRAM_PAUSE_KEY).first<{ value: string }>())?.value ?? 0) || 0;
+  } catch {
+    // unreadable: send; Telegram answers 429 again if the limit still applies
+  }
+  pauseCache.set(db, { until, checkedAt: clock.now() });
+  return until;
+}
+/** Extends (never shortens) the shared pause. */
+export async function recordTelegramPause(db: D1Database, until: number) {
+  pauseCache.set(db, { until: Math.max(until, pauseCache.get(db)?.until ?? 0), checkedAt: clock.now() });
+  await db
+    .prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CASE WHEN CAST(value AS INTEGER) > CAST(excluded.value AS INTEGER) THEN value ELSE excluded.value END`)
+    .bind(TELEGRAM_PAUSE_KEY, String(until))
+    .run();
+}
+/** Every call, mock or live: refused locally (a definite 429, nothing sent) while paused; a 429 with retry_after extends the pause. */
+function guarded(env: Env, call: TelegramCall): TelegramCall {
+  return async (method, params) => {
+    const until = await telegramPausedUntil(env.DB);
+    if (until > clock.now()) throw new TelegramApiError(method, 'Too Many Requests: shared pause', 429, Math.ceil((until - clock.now()) / 1000));
+    try {
+      return await call(method, params);
+    } catch (e) {
+      const ms = e instanceof TelegramApiError && e.code === 429 ? retryAfterMs(e.retryAfter) : null;
+      if (ms) await recordTelegramPause(env.DB, clock.now() + ms).catch(() => {});
+      throw e;
+    }
+  };
 }
 
 export type TelegramCall = (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -59,14 +134,14 @@ async function mockCall(method: string, params: Record<string, unknown>): Promis
 
 export function telegram(env: Env): TelegramCall {
   const mode = env.TELEGRAM_MODE ?? 'disabled';
-  if (mode === 'mock') return mockCall;
+  if (mode === 'mock') return guarded(env, mockCall);
   if (mode !== 'live' || !env.TELEGRAM_BOT_TOKEN) {
     return async () => {
       throw new TelegramDisabledError();
     };
   }
   const base = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/`;
-  return async (method, params) => {
+  return guarded(env, async (method, params) => {
     let body: BodyInit;
     let headers: HeadersInit | undefined;
     if (method === 'sendDocument' && typeof params.document === 'string') {
@@ -78,12 +153,24 @@ export function telegram(env: Env): TelegramCall {
       body = JSON.stringify(params);
       headers = { 'content-type': 'application/json' };
     }
-    // Network errors propagate as-is (ambiguous outcome); ok:false becomes TelegramApiError (definite).
-    const res = await fetch(base + method, { method: 'POST', body, headers });
-    const json = (await res.json()) as { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: number } };
-    if (!json.ok) throw new TelegramApiError(method, json.description ?? 'unknown', json.error_code ?? res.status, json.parameters?.retry_after);
+    // 029A: bounded by TELEGRAM_TIMEOUT_MS (uploads 20 s) and by the outbox run's own deadline, whichever is sooner.
+    const deadline = deadlineScope.getStore();
+    if (deadline !== undefined && deadline - clock.now() < MIN_REQUEST_MS) throw new TelegramDeadlineError();
+    const ms = Math.max(MIN_REQUEST_MS, Math.min(method === 'sendDocument' ? UPLOAD_TIMEOUT_MS : timeoutMs(env), deadline === undefined ? Infinity : deadline - clock.now()));
+    // ok:false is a definite answer (TelegramApiError); no answer, a cut connection or an unreadable body is uncertain.
+    let json: { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: number } };
+    let status = 0;
+    try {
+      const res = await fetch(base + method, { method: 'POST', body, headers, signal: AbortSignal.timeout(ms) });
+      status = res.status;
+      json = (await res.json()) as typeof json;
+    } catch (e) {
+      const name = (e as Error)?.name;
+      throw new TelegramUncertainError(method, name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : status ? 'unreadable' : 'network');
+    }
+    if (!json?.ok) throw new TelegramApiError(method, json?.description ?? 'unknown', json?.error_code ?? status, json?.parameters?.retry_after);
     return json.result;
-  };
+  });
 }
 
 export async function sendMessage(env: Env, chatId: string, text: string) {
