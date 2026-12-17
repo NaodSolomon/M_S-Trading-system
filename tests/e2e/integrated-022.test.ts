@@ -299,6 +299,30 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     expect((await app.request('/dashboard/api/cbe/state', { headers: { cookie: rev, 'if-none-match': tag } }, env)).status).toBe(200);
   });
 
+  it('only the lease holder releases or escalates; SMS evidence for an open case is kept at most 7 days past its purge date', async () => {
+    await manualOn();
+    await register('7922000081');
+    await typeReference('7922000081', 'CBE', FT);
+    await cbeMerchantSms();
+    const [rev, rev2] = [await session(REV), await session(REV2)];
+    const id = claimOf('7922000081').id;
+    await dash(rev, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });
+    await dash(rev, 'POST', `/cbe/sms/${smsId()}/reserve`, { claimId: id, action: 'reserve' });
+    expect((await dash(rev2, 'POST', `/cbe/claims/${id}/lease`, { action: 'release' })).json).toEqual({ error: 'not_holder' });
+    expect((await dash(rev2, 'POST', `/cbe/claims/${id}/escalate`, { note: 'not mine' })).json).toEqual({ error: 'lease_required' });
+    expect(q(`SELECT reserved_by FROM sms_candidates WHERE id = ?`, smsId())).toEqual({ reserved_by: `tg:${REV}` });
+    expect(q(`SELECT assigned_to FROM payment_claims WHERE id = ?`, id)).toEqual({ assigned_to: `tg:${REV}` });
+    expect((await dash(rev, 'POST', `/cbe/claims/${id}/escalate`, { note: 'amount unclear' })).status).toBe(200);
+    // Retention: past purge_after the matching SMS stays while the case is open, but never more than 7 days longer.
+    const purge = q<{ purge_after: string }>(`SELECT purge_after FROM sms_candidates WHERE id = ?`, smsId()).purge_after;
+    at(Date.parse(purge) - T0 + 86_400_000);
+    await runScheduled(env, '*/1 * * * *');
+    expect(n('sms_candidates')).toBe(1);
+    at(Date.parse(purge) - T0 + 8 * 86_400_000);
+    await runScheduled(env, '*/1 * * * *');
+    expect(n('sms_candidates')).toBe(0);
+  });
+
   it('the customer list stays fast with 3,000 customers and pages by 50', async () => {
     const ins = db.raw.prepare(`INSERT INTO participants (id, telegram_user_id, created_at) VALUES (?, ?, ?)`);
     const enr = db.raw.prepare(`INSERT INTO enrollments (id, campaign_id, participant_id, price_minor, currency, status, web_key_hash, created_at, pricing_basis) VALUES (?, 'mc1', ?, 300000, 'ETB', 'pending_payment', ?, ?, 'influencer2')`);

@@ -91,6 +91,7 @@ export async function takeCase(env: Env, actor: string, claimId: string) {
 /** Releases the case (its own lease, or any lease with force: owner reassignment), and the SMS reserved for it. */
 export async function releaseCase(env: Env, actor: string, claimId: string, force = false) {
   const db = env.DB;
+  if (!force && !(await holdsLease(env, actor, claimId))) return { error: 'not_holder' as const }; // never touches another reviewer's case or reservations
   const r = await db.batch([
     db.prepare(`UPDATE payment_claims SET assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND route = 'manual' AND (assigned_to = ? OR ?)`).bind(nowIso(), claimId, actor, force ? 1 : 0),
     db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL`).bind(claimId),
@@ -258,6 +259,7 @@ export async function rejectManual(env: Env, actor: string, claimId: string, cod
 
 export async function escalateManual(env: Env, actor: string, claimId: string, note: string) {
   const db = env.DB;
+  if (!(await holdsLease(env, actor, claimId))) return { error: 'lease_required' as const }; // the holder escalates; nobody clears another's lease
   const r = await db.batch([
     db.prepare(`UPDATE payment_claims SET manual_state = 'escalated', assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND route = 'manual' AND status IN ('pending', 'review')`).bind(nowIso(), claimId),
     db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL`).bind(claimId),
