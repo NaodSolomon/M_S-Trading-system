@@ -1,0 +1,88 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment-038
+
+(node:28600) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/e2e/allocation-consistency-038.test.ts (3 tests | 3 failed) 158ms
+   ❯ MC-038A: the live defect, reproduced with a barrier (3)
+     × allocation_conflict (incident A shape): B passed every check, paused before its allocation batch, A allocated, B resumed 78ms
+     × credit_allocated (incident B shape): B read the claim as pending, paused before reading the credit, A allocated, B resumed 39ms
+     × the inline submission answer is not "claim ended" when another operation approved the claim meanwhile 40ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > allocation_conflict (incident A shape): B passed every check, paused before its allocation batch, A allocated, B resumed
+AssertionError: expected { claim: 'approved', …(7) } to deeply equal { claim: 'approved', …(7) }
+
+- Expected
++ Received
+
+  {
+-   "adminAlert": 0,
++   "adminAlert": 1,
+    "allocations": 1,
+    "claim": "approved",
+-   "customerNotice": 0,
++   "customerNotice": 1,
+    "entitlements": 1,
+    "invites": 1,
+-   "rejectedAudit": 0,
+-   "sentRejection": 0,
++   "rejectedAudit": 1,
++   "sentRejection": 1,
+  }
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:111:35
+    109|     await loser;
+    110|     await processOutbox(env);
+    111|     expect(effects(c.claimId, u)).toEqual(SUCCESS);
+       |                                   ^
+    112|   });
+    113|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > credit_allocated (incident B shape): B read the claim as pending, paused before reading the credit, A allocated, B resumed
+AssertionError: expected 'rejected' to be 'approved' // Object.is equality
+
+Expected: "approved"
+Received: "rejected"
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:122:25
+    120|     expect(await tryMatchClaim(env, c.claimId)).toBe('approved');
+    121|     B.release();
+    122|     expect(await loser).toBe('approved'); // the stale operation repor…
+       |                         ^
+    123|     await processOutbox(env);
+    124|     expect(effects(c.claimId, u)).toEqual(SUCCESS);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > the inline submission answer is not "claim ended" when another operation approved the claim meanwhile
+AssertionError: expected { claimId: 'c_vgtiwnj3tctx', …(1) } to match object { outcome: 'approved' }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "outcome": "approved",
++   "outcome": "rejected",
+  }
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:143:15
+    141|     S.release();
+    142|     const r = await submission;
+    143|     expect(r).toMatchObject({ outcome: 'approved' });
+       |               ^
+    144|     const claimId = 'claimId' in r ? r.claimId : '';
+    145|     expect(effects(claimId, u)).toMatchObject({ claim: 'approved', all…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  01:34:50
+   Duration  625ms (import 42%, tests 33%, transform 24%, worker 1%)
+

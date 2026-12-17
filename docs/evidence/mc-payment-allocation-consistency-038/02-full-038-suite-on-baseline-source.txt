@@ -1,0 +1,171 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment-038
+
+(node:13864) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/e2e/allocation-consistency-038.test.ts (17 tests | 7 failed) 654ms
+   ❯ MC-038A: the live defect, reproduced with a barrier (3)
+     × allocation_conflict (incident A shape): B passed every check, paused before its allocation batch, A allocated, B resumed 68ms
+     × credit_allocated (incident B shape): B read the claim as pending, paused before reading the credit, A allocated, B resumed 37ms
+     × the inline submission answer is not "claim ended" when another operation approved the claim meanwhile 38ms
+   ❯ MC-038B: idempotent allocation (cases 1-6) (4)
+     × cases 1, 2, 4: THREE overlapping operations on one claim, paused at different points, end in one allocation and no rejection trace 47ms
+     × case 1: a stale verification_timeout (deadline computed before another operation allocated) does not reject or notify 39ms
+     × cases 3, 5: a DIFFERENT claim for the same credit (the competing-claim case) gets no allocation; one rejection trace for both, no extra from the stale one 37ms
+   ❯ MC-038D: underpayment, the merchant credit amount is authoritative (10)
+     × D10: two overlapping verifications of an underpaid claim: one rejection, one audit row, one notice, no allocation 37ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > allocation_conflict (incident A shape): B passed every check, paused before its allocation batch, A allocated, B resumed
+AssertionError: expected { claim: 'approved', …(7) } to deeply equal { claim: 'approved', …(7) }
+
+- Expected
++ Received
+
+  {
+-   "adminAlert": 0,
++   "adminAlert": 1,
+    "allocations": 1,
+    "claim": "approved",
+-   "customerNotice": 0,
++   "customerNotice": 1,
+    "entitlements": 1,
+    "invites": 1,
+-   "rejectedAudit": 0,
+-   "sentRejection": 0,
++   "rejectedAudit": 1,
++   "sentRejection": 1,
+  }
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:123:35
+    121|     await loser;
+    122|     await processOutbox(env);
+    123|     expect(effects(c.claimId, u)).toEqual(SUCCESS);
+       |                                   ^
+    124|   });
+    125|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > credit_allocated (incident B shape): B read the claim as pending, paused before reading the credit, A allocated, B resumed
+AssertionError: expected 'rejected' to be 'approved' // Object.is equality
+
+Expected: "approved"
+Received: "rejected"
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:134:25
+    132|     expect(await tryMatchClaim(env, c.claimId)).toBe('approved');
+    133|     B.release();
+    134|     expect(await loser).toBe('approved'); // the stale operation repor…
+       |                         ^
+    135|     await processOutbox(env);
+    136|     expect(effects(c.claimId, u)).toEqual(SUCCESS);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038A: the live defect, reproduced with a barrier > the inline submission answer is not "claim ended" when another operation approved the claim meanwhile
+AssertionError: expected { claimId: 'c_p7vk42etq9x3', …(1) } to match object { outcome: 'approved' }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "outcome": "approved",
++   "outcome": "rejected",
+  }
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:155:15
+    153|     S.release();
+    154|     const r = await submission;
+    155|     expect(r).toMatchObject({ outcome: 'approved' });
+       |               ^
+    156|     const claimId = 'claimId' in r ? r.claimId : '';
+    157|     expect(effects(claimId, u)).toMatchObject({ claim: 'approved', all…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038B: idempotent allocation (cases 1-6) > cases 1, 2, 4: THREE overlapping operations on one claim, paused at different points, end in one allocation and no rejection trace
+AssertionError: expected 'rejected' to be 'approved' // Object.is equality
+
+Expected: "approved"
+Received: "rejected"
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:174:22
+    172|     C.release();
+    173|     await b;
+    174|     expect(await cc).toBe('approved'); // its allocation was refused; …
+       |                      ^
+    175|     await processOutbox(env);
+    176|     expect(effects(c.claimId, u)).toEqual(SUCCESS);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038B: idempotent allocation (cases 1-6) > case 1: a stale verification_timeout (deadline computed before another operation allocated) does not reject or notify
+AssertionError: expected 'rejected' to be 'approved' // Object.is equality
+
+Expected: "approved"
+Received: "rejected"
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:193:25
+    191|     expect(await allocate(env, { claimId: c.claimId, creditId: c.credi…
+    192|     B.release();
+    193|     expect(await loser).toBe('approved');
+       |                         ^
+    194|     clock.now = now0;
+    195|     await processOutbox(env);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038B: idempotent allocation (cases 1-6) > cases 3, 5: a DIFFERENT claim for the same credit (the competing-claim case) gets no allocation; one rejection trace for both, no extra from the stale one
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:215:102
+    213|     expect(q<{ status: string }>('SELECT status FROM payment_claims WH…
+    214|     expect(q<{ status: string }>('SELECT status FROM payment_claims WH…
+    215|     expect(n(`audit_log WHERE action = 'claim_auto_rejected' AND subje…
+       |                                                                                                      ^
+    216|     expect(n(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'alert:…
+    217|     expect(n(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'alert:…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  tests/e2e/allocation-consistency-038.test.ts > MC-038D: underpayment, the merchant credit amount is authoritative > D10: two overlapping verifications of an underpaid claim: one rejection, one audit row, one notice, no allocation
+AssertionError: expected { claim: 'rejected', …(7) } to match object { claim: 'rejected', …(4) }
+(3 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "allocations": 0,
+    "claim": "rejected",
+    "customerNotice": 1,
+-   "rejectedAudit": 1,
++   "rejectedAudit": 2,
+    "sentRejection": 1,
+  }
+
+ ❯ tests/e2e/allocation-consistency-038.test.ts:294:35
+    292|     expect(await loser).toBe('rejected'); // the claim's real state
+    293|     await processOutbox(env);
+    294|     expect(effects(c.claimId, u)).toMatchObject({ claim: 'rejected', a…
+       |                                   ^
+    295|   });
+    296| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  7 failed | 10 passed (17)
+   Start at  01:40:44
+   Duration  1.10s (tests 68%, import 20%, transform 11%)
+
