@@ -12,6 +12,8 @@ export interface Env {
   DB: D1Database;
   ENVIRONMENT?: string;
   TELEGRAM_MODE?: string; // disabled | mock | live
+  OUTBOX_REQUEST_BATCH?: string; // 028B: outbox items per request-triggered run (default 25, max 100)
+  OUTBOX_SCHEDULED_BATCH?: string; // 028B: outbox items per cron run (default 25, max 100)
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
@@ -93,6 +95,8 @@ const PERMS = {
 } as const satisfies Record<string, readonly DashboardRole[]>;
 export type DashboardPerm = keyof typeof PERMS;
 
+const outboxBatch = (v: string | undefined) => (/^\d+$/.test(v?.trim() ?? '') ? Math.min(Math.max(Number(v), 1), 100) : 25);
+
 export function config(env: Env) {
   const production = env.ENVIRONMENT === 'production';
   // SEC-05: synthetic payments only where the environment says it is local or test; unset or misspelled refuses them.
@@ -113,6 +117,10 @@ export function config(env: Env) {
     smsExtraction: env.MERCHANT_SMS_EXTRACTION === 'mistral' ? ('mistral' as const) : ('deterministic' as const),
     smsRetentionDays: RAW_SMS_RETENTION_DAYS, // 024: fixed; never extended by a claim, reservation, view, retry or duplicate
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
+    // 028B: outbox items per run. Unset or invalid = 25 (the former fixed size, and the rollback). At most 100: one item needs
+    // about 6-8 D1 queries and Workers Paid allows 1,000 per invocation (tests/e2e/outbox-028b.test.ts measures it).
+    outboxRequestBatch: outboxBatch(env.OUTBOX_REQUEST_BATCH),
+    outboxScheduledBatch: outboxBatch(env.OUTBOX_SCHEDULED_BATCH),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
     viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),
     dashboardRoles: Object.fromEntries(

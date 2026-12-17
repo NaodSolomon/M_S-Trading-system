@@ -1,5 +1,5 @@
 import { clock, rawSmsCutoff, SMS_ARRIVAL, type Env } from '../core.ts';
-import { processOutbox } from './outbox.ts';
+import { runOutbox } from './outbox.ts';
 import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
 import { expireClaimAttempts, tryMatchClaim } from '../payments/index.ts';
 import { recognizeCandidates } from '../merchant/candidates.ts';
@@ -46,6 +46,6 @@ export async function runScheduled(env: Env, _cron: string) {
   ).all<{ id: string }>();
   for (const s of stuck.results) await tryMatchClaim(env, s.id);
   await sweepReceiptJobs(env); // receipt jobs nobody picked up -> N12; rows older than 7 days deleted
-  await processOutbox(env);
+  await runOutbox(env, 'scheduled');
   await deliverDailyReports(env);
 }

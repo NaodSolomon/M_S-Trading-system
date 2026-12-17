@@ -1,7 +1,6 @@
 // Durable side effects (Telegram calls) with bounded retries. At-least-once, not exactly-once:
 // reports whose send outcome is unknown are marked 'ambiguous' and only re-sent by an admin.
-import { alertAdmins, clock, config, nowIso, outboxStmt, type Env } from '../core.ts';
-import { issueInvite } from '../access/index.ts';
+import { alertAdmins, clock, config, nowIso, outboxStmt, type Env } from '../core.ts';import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
 import { releaseChat, renderNotice, sendReply, withHoldScope } from '../telegram/customer.ts';
 import { deliverStaffReply } from '../support/index.ts';
@@ -48,15 +47,53 @@ interface OutboxRow {
   chat_id: string | null;
 }
 
-export async function processOutbox(env: Env, limit = 25): Promise<{ sent: number; failed: number }> {
+/**
+ * 028B: wall-time budget per run. A request-triggered run lives in waitUntil (Cloudflare: 30 s after the response), so it stops
+ * starting items at 20 s; the cron run (every minute) at 45 s. Items not started stay pending and untouched for the next run.
+ */
+export const OUTBOX_BUDGET_MS = { request: 20_000, scheduled: 45_000 } as const;
+/** No item starts with less than this left (an item normally takes well under a second). */
+const ITEM_RESERVE_MS = 5_000;
+/** Provider-wide Telegram pause (epoch ms) after a 429, shared by every concurrent run through D1. */
+export const TELEGRAM_PAUSE_KEY = 'telegram_pause_until';
+const MAX_PAUSE_S = 3600;
+
+/** The entry point for callers: the configured batch size and time budget for a request-triggered or cron run. */
+export const runOutbox = (env: Env, trigger: 'request' | 'scheduled') =>
+  processOutbox(env, { limit: trigger === 'request' ? config(env).outboxRequestBatch : config(env).outboxScheduledBatch, budgetMs: OUTBOX_BUDGET_MS[trigger] });
+
+export interface OutboxRun {
+  sent: number;
+  failed: number;
+  /** 028B: why the run ended early, if it did (the remaining items stay pending). */
+  stopped?: 'budget' | 'rate_limited';
+}
+
+export async function processOutbox(env: Env, opts: { limit?: number; budgetMs?: number } = {}): Promise<OutboxRun> {
+  const { limit = 25, budgetMs = OUTBOX_BUDGET_MS.request } = opts;
   const db = env.DB;
+  const started = clock.now();
   const due = await db
     .prepare(`SELECT id, kind, payload, attempts, chat_id FROM outbox WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY created_at LIMIT ?`)
     .bind(nowIso(), limit)
     .all<OutboxRow>();
   let sent = 0;
   let failed = 0;
+  let stopped: OutboxRun['stopped'];
+  let paused = false; // once seen, no further pause lookups in this run
   for (const item of due.results) {
+    if (clock.now() - started > budgetMs - ITEM_RESERVE_MS) {
+      stopped = 'budget';
+      break;
+    }
+    if (item.kind !== 'influencer_report') {
+      // Email (Gmail) items do not use Telegram and are not paused by a Telegram 429.
+      paused ||= Number((await db.prepare('SELECT value FROM settings WHERE key = ?').bind(TELEGRAM_PAUSE_KEY).first<{ value: string }>())?.value ?? 0) > clock.now();
+      if (paused) {
+        stopped = 'rate_limited';
+        continue;
+      }
+    }
     // Lease: overlapping runs (cron + waitUntil) must not both handle one row.
     // sending_until (022, MC-TELEGRAM-RACE-001) marks the row as in flight for its chat until it finishes.
     const lease = await db
@@ -83,6 +120,20 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
         await db.prepare('UPDATE outbox SET next_attempt_at = ?, sending_until = NULL WHERE id = ?').bind(nowIso(), item.id).run();
         break;
       }
+      if (e instanceof TelegramApiError && e.code === 429) {
+        // Telegram refused the call (nothing was delivered): the item waits Retry-After without spending an attempt, and every
+        // run (this one and concurrent ones) stops sending to Telegram until then. Never an ambiguous re-send.
+        const until = clock.now() + Math.min(Math.max(Math.ceil(e.retryAfter ?? 1), 1), MAX_PAUSE_S) * 1000;
+        await db.batch([
+          db.prepare('UPDATE outbox SET next_attempt_at = ?, sending_until = NULL, last_error = ? WHERE id = ?').bind(new Date(until).toISOString(), String(e.message).slice(0, 200), item.id),
+          db
+            .prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CASE WHEN CAST(value AS INTEGER) > CAST(excluded.value AS INTEGER) THEN value ELSE excluded.value END`)
+            .bind(TELEGRAM_PAUSE_KEY, String(until)),
+        ]);
+        paused = true;
+        stopped = 'rate_limited';
+        continue;
+      }
       failed++;
       const attempts = item.attempts + 1;
       const definite = e instanceof TelegramApiError;
@@ -106,5 +157,5 @@ export async function processOutbox(env: Env, limit = 25): Promise<{ sent: numbe
       ]);
     }
   }
-  return { sent, failed };
+  return { sent, failed, ...(stopped ? { stopped } : {}) };
 }

@@ -9,6 +9,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { ATTEMPT_DEADLINE_MS, clock, type Env } from '../../apps/worker/src/core.ts';
 import { BUTTONS } from '../../apps/worker/src/telegram/messages.ts';
 import { SMS_EXTRACTION_MAX_ATTEMPTS } from '../../apps/worker/src/merchant/sms-extraction.ts';
+import { runOutbox } from '../../apps/worker/src/jobs/outbox.ts';
 import { createPoller } from '../../services/receipt-processor/poller.mjs';
 // @ts-expect-error untyped .mjs
 import { createRoutedReader } from '../../services/receipt-processor/routed.mjs';
@@ -584,16 +585,30 @@ describe('027 independent verification pipeline under mixed load (real Worker co
     }
     while ((await readOfficialJson(detail as never)) === 'done');
     t = performance.now();
-    // The outbox sends at most 25 items per run, one after another (cron each minute, plus one run after each request that queued
-    // work, via waitUntil). Here: two runs at once, then runs until nothing is left (what the cron and request runs would do).
+    // 028B: the staging batch sizes (50 per request-triggered run, 100 per cron run). A request run and a cron run at once, then
+    // cron runs until nothing is left. D1 statements are counted (batch statements one by one: an upper bound).
+    const staged = { ...env, OUTBOX_REQUEST_BATCH: '50', OUTBOX_SCHEDULED_BATCH: '100' };
+    const queued = n(`outbox WHERE status = 'pending'`);
+    const raw = (env.DB as unknown as { raw: { prepare: (s: string) => unknown } }).raw;
+    const prepare = raw.prepare.bind(raw);
+    let queries = 0;
+    raw.prepare = (s: string) => (queries++, prepare(s));
     let runs = 2;
-    let sent = (await Promise.all([processOutbox(env), processOutbox(env)])).reduce((a, r) => a + r.sent, 0);
-    for (let r = (await processOutbox(env)).sent; r > 0 && runs < 60; r = (await processOutbox(env)).sent) {
+    let sent = (await Promise.all([runOutbox(staged, 'request'), runOutbox(staged, 'scheduled')])).reduce((a, r) => a + r.sent, 0);
+    for (let r = (await runOutbox(staged, 'scheduled')).sent; r > 0 && runs < 60; r = (await runOutbox(staged, 'scheduled')).sent) {
       runs++;
       sent += r;
     }
+    raw.prepare = prepare;
     const tOutbox = ms(t);
     expect(n(`outbox WHERE status = 'pending'`)).toBe(0);
+    expect(queries / sent).toBeLessThan(10); // 100 items per cron run stays under Workers Paid's 1,000 D1 queries per invocation
+    // No "verifying" notice reaches a customer after their invitation.
+    for (const u of users) {
+      const msgs = mockTelegram.calls.filter((c) => c.method === 'sendMessage' && String(c.params.chat_id) === u).map((c) => String(c.params.text));
+      const invite = msgs.findIndex((m) => /t\.me\/\+mock/.test(JSON.stringify(mockTelegram.calls.find((c) => c.params.text === m)?.params.reply_markup ?? '')));
+      expect(msgs.slice(invite + 1).some((m) => m.includes('Verifying Your Payment'))).toBe(false);
+    }
 
     expect(money()).toMatchObject({ alloc: N, ent: N, comm: N, paid: N });
     expect(detail).toHaveBeenCalledTimes(N / 2); // one official request per unique CBE SMS, none per claim
@@ -616,7 +631,7 @@ describe('027 independent verification pipeline under mixed load (real Worker co
       merchantSmsIngest: { n: timing.merchant!.length, totalMs: null, p50: pct(timing.merchant!, 50), p95: pct(timing.merchant!, 95), max: Math.max(...timing.merchant!) },
       cbeEnrichment: { n: timing.enrich!.length, totalMs: tEnrich, p50: null, p95: null, max: null },
       typedClaimToDecision: { n: N, totalMs: tClaim, p50: pct(timing.claim!, 50), p95: pct(timing.claim!, 95), max: Math.max(...timing.claim!) },
-      outbox: { n: sent, totalMs: tOutbox, p50: null, p95: null, max: runs },
+      outbox: { n: sent, totalMs: tOutbox, p50: queued, p95: Math.round(queries / sent), max: runs }, // p50 = backlog, p95 = D1 queries per item
     });
   }, 120_000);
 });

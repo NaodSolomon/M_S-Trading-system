@@ -14,6 +14,8 @@ export class TelegramApiError extends Error {
     readonly method: string,
     readonly description: string,
     readonly code: number,
+    /** 028B: Telegram's `parameters.retry_after` (seconds) on a 429. */
+    readonly retryAfter?: number,
   ) {
     super(`${method}: ${code} ${description}`);
   }
@@ -78,8 +80,8 @@ export function telegram(env: Env): TelegramCall {
     }
     // Network errors propagate as-is (ambiguous outcome); ok:false becomes TelegramApiError (definite).
     const res = await fetch(base + method, { method: 'POST', body, headers });
-    const json = (await res.json()) as { ok: boolean; result?: unknown; description?: string; error_code?: number };
-    if (!json.ok) throw new TelegramApiError(method, json.description ?? 'unknown', json.error_code ?? res.status);
+    const json = (await res.json()) as { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: number } };
+    if (!json.ok) throw new TelegramApiError(method, json.description ?? 'unknown', json.error_code ?? res.status, json.parameters?.retry_after);
     return json.result;
   };
 }

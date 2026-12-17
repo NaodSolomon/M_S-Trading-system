@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { FALLBACK_REASONS } from '@mc/domain';
 import { ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outboxStmt, randomId, setSetting, timingSafeEqual, type Env } from '../core.ts';
 import { downloadFile, FileTooLargeError } from '../telegram/client.ts';
-import { processOutbox } from '../jobs/outbox.ts';
+import { runOutbox } from '../jobs/outbox.ts';
 import { onReceiptFinished } from '../telegram/customer.ts'; // cycle is fine: used only inside functions
 import { expireClaimAttempts, manualCbeOn } from '../payments/index.ts';
 import { smsExtractionDue } from '../merchant/sms-extraction.ts';
@@ -193,7 +193,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     const expired = (await sweepReceiptJobs(c.env)) + (await expireClaimAttempts(c.env));
     if (expired) {
       try {
-        c.executionCtx.waitUntil(processOutbox(c.env));
+        c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
       } catch {
         // no ExecutionContext in unit tests; cron drains the outbox
       }
@@ -255,7 +255,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     if (!job) {
       if (await sweepReceiptJobs(c.env)) {
         try {
-          c.executionCtx.waitUntil(processOutbox(c.env));
+          c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
         } catch {
           // no ExecutionContext in unit tests; cron drains the outbox
         }
@@ -270,7 +270,7 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
     if (upd.meta.changes !== 1) return c.json({ error: 'not_leased' }, 409);
     await onReceiptFinished(c.env, job.telegram_user_id, id);
     try {
-      c.executionCtx.waitUntil(processOutbox(c.env));
+      c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
     } catch {
       // no ExecutionContext in unit tests; cron drains the outbox
     }

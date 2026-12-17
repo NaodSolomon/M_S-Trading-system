@@ -9,7 +9,7 @@ import { endCompose } from '../support/index.ts';
 import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, releaseChat, sendReply, sourceRecorded, sourceRefused, unknownCommand, withHoldScope, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
-import { processOutbox } from '../jobs/outbox.ts';
+import { runOutbox } from '../jobs/outbox.ts';
 
 export interface VideoObject { file_id: string; file_unique_id: string; file_size?: number; duration?: number; mime_type?: string; file_name?: string }
 
@@ -154,7 +154,7 @@ export function mountWebhook(app: Hono<{ Bindings: Env }>) {
     await handleUpdate(c.env, u); // throws -> 500 -> Telegram retries; handlers are idempotent
     await db.prepare('INSERT OR IGNORE INTO telegram_updates (update_id, received_at) VALUES (?, ?)').bind(u.update_id, new Date().toISOString()).run();
     try {
-      c.executionCtx.waitUntil(processOutbox(c.env));
+      c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
     } catch {
       // no ExecutionContext in unit tests; cron drains the outbox
     }

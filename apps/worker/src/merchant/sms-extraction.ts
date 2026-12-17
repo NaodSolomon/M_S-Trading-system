@@ -7,7 +7,7 @@
 // credit by itself, approves a claim or allocates.
 import type { Hono } from 'hono';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, type Env } from '../core.ts';
-import { processOutbox } from '../jobs/outbox.ts';
+import { runOutbox } from '../jobs/outbox.ts';
 import { matchOpenClaims } from '../payments/sms-match.ts';
 import { minimizeSms, SMS_RETRYABLE, smsAiResult, validateSmsExtraction } from '../device/sms-ai.ts';
 import { recognizeCandidates } from './candidates.ts';
@@ -118,7 +118,7 @@ export function mountSmsExtraction(app: Hono<{ Bindings: Env }>) {
     if (row.provider === 'telebirr') await recognizeCandidates(c.env, row.id); // the unchanged automatic recognition (active association)
     await matchOpenClaims(c.env, row.provider);
     try {
-      c.executionCtx.waitUntil(processOutbox(c.env));
+      c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
     } catch {
       // no ExecutionContext in unit tests; cron drains the outbox
     }

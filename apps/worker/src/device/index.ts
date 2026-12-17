@@ -8,7 +8,7 @@ import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, ran
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
 import { matchOpenClaims } from '../payments/sms-match.ts';
 import { recognizeCandidates } from '../merchant/candidates.ts';
-import { processOutbox } from '../jobs/outbox.ts';
+import { runOutbox } from '../jobs/outbox.ts';
 import { NEVER_CAPTURE, extractSms } from './sms.ts';
 import { enrichmentStmt } from '../merchant/index.ts';
 import { pendingCandidateStmt } from '../merchant/sms-extraction.ts';
@@ -275,7 +275,7 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     }
     await recordAcks(c.env, req.deviceId, acks); // MC-TELEBIRR-RECEIVER-001: server-side receipt counters (never throws)
     try {
-      c.executionCtx.waitUntil(processOutbox(c.env));
+      c.executionCtx.waitUntil(runOutbox(c.env, 'request'));
     } catch {
       // no ExecutionContext in unit tests
     }
