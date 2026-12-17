@@ -8,9 +8,16 @@ import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
 import { BUTTONS } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
-import { ADMIN, call, command, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap } from '../helpers/env.ts';
+import { ADMIN, call, command, lastButtons, lastReply, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
 import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
 import { cbeSms } from '../fixtures/cbe-enrichment.ts';
+import { cbePdfPages, fictionalPdf, v2CbePdf } from '../fixtures/pdf-037.ts';
+// @ts-expect-error untyped .mjs
+import { contractFields } from '../../services/receipt-processor/contract.mjs';
+// @ts-expect-error untyped .mjs
+import { markdownText } from '../../services/receipt-processor/extraction.mjs';
+// @ts-expect-error untyped .mjs
+import { workerResult } from '../../services/receipt-processor/fields.mjs';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -240,5 +247,42 @@ describe('033F unified CBE verification mode', { timeout: 60_000 }, () => {
     expect(claimOf('7933000011')).toMatchObject({ status: 'approved', route: 'auto' });
     expect(n(`allocations WHERE claim_id = ?`, claimOf('7933000011').id)).toBe(1);
     expect(n(`entitlements`)).toBe(1);
+  });
+});
+
+// MC-037: a CBE PDF in Manual mode goes to the same reviewer case as a screenshot. FICTIONAL PDF in the genuine layout; the fields
+// are what the processor's receipt-v2 contract returns for it (Mistral MOCKED), posted on the processor's own result route.
+describe('037G manual CBE: a PDF receipt joins the existing review case and decision rules', { timeout: 60_000 }, () => {
+  it('the reviewer sees the PDF read fields and kind (no broken image), the account rule still holds, one verified decision allocates once', async () => {
+    const owner = await session(OWNER);
+    const rev = await session(REV);
+    await mode(owner, 'manual');
+    const u = '7933700001';
+    await register(u);
+    await poll();
+    await tap(env, u, BUTTONS.receipt.en);
+    await tap(env, u, 'CBE');
+    const pdf = fictionalPdf(2);
+    mockTelegram.files.set('pdf-037-manual', pdf);
+    await webhook(env, { message: { document: { file_id: 'pdf-037-manual', file_unique_id: 'pdf-037-manual', file_size: pdf.length, mime_type: 'application/pdf', file_name: 'receipt.pdf' }, chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
+    const job = (await (await poll()).json()) as { id: string; lease: string; kind: string };
+    expect(job.kind).toBe('pdf');
+    expect((await api(`/receipts/jobs/${job.id}/file`, { headers: { 'x-receipt-lease': job.lease } })).status).toBe(200);
+    const read = workerResult({ ok: true, ...contractFields(v2CbePdf(), markdownText(cbePdfPages().map((markdown) => ({ markdown })))) });
+    expect((await api(`/receipts/jobs/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease }, body: JSON.stringify(read) })).status).toBe(200);
+    const { id, route, status } = claimOf(u);
+    expect([route, status]).toEqual(['manual', 'pending']);
+    const c = (await dash(rev, 'GET', `/cbe/claims/${id}`)).json as { claim: Record<string, unknown> };
+    expect(c.claim).toMatchObject({ entry_method: 'receipt', receipt_kind: 'pdf', receipt_reference: 'FT26SYN0001A', receipt_amount_minor: 300000, receipt_receiver_suffix: '2065' });
+    expect((await dash(rev, 'GET', `/cbe/claims/${id}/receipt`)).status).toBe(404); // images only; the PDF's read fields are shown instead
+    await cbeMerchantSms();
+    const sid = q<{ id: string }>(`SELECT id FROM sms_candidates WHERE provider = 'cbe' ORDER BY rowid DESC LIMIT 1`).id;
+    expect((await dash(rev, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' })).status).toBe(200);
+    const verify = (receiverSuffix: string) => dash(rev, 'POST', `/cbe/claims/${id}/verify`, { smsCandidateId: sid, reference: 'FT26SYN0001A', amount: '3,000.00', currency: 'ETB', receiverSuffix, statusWord: 'Completed', transactionAt: new Date(T0).toISOString(), evidenceSource: 'sms_and_official_receipt', confirmIndependent: true });
+    expect((await verify('9999')).json).toMatchObject({ error: 'wrong_receiving_account' }); // not a configured CBE account
+    expect(n(`allocations`)).toBe(0);
+    expect((await verify('2065')).status).toBe(200);
+    expect((await verify('2065')).status).not.toBe(200); // decided once
+    expect([n(`allocations WHERE claim_id = ?`, id), n(`entitlements`), claimOf(u).status]).toEqual([1, 1, 'approved']);
   });
 });

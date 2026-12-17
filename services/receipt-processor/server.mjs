@@ -74,6 +74,13 @@ try {
   console.error(e.message);
   process.exit(2);
 }
+// MC-037: opt-in local reading in the Mistral-led mode, only when Mistral itself fails (unset / none = D-126: no local engine).
+const FAILURE_FALLBACK = (process.env.MISTRAL_FAILURE_FALLBACK ?? '').trim().toLowerCase() || 'none';
+if (!['none', 'local'].includes(FAILURE_FALLBACK) || (FAILURE_FALLBACK === 'local' && MODE !== 'mistral')) {
+  console.error('MISTRAL_FAILURE_FALLBACK must be none or local, and applies to RECEIPT_EXTRACTION_MODE=mistral only');
+  process.exit(2);
+}
+const LOCAL_ON_FAILURE = MODE === 'mistral' && FAILURE_FALLBACK === 'local';
 if (MODE === 'mistral' && !wantsManaged) {
   console.error('RECEIPT_EXTRACTION_MODE=mistral needs MANAGED_OCR=mistral and MISTRAL_API_KEY');
   process.exit(2);
@@ -145,7 +152,7 @@ let poller; // set below; the health port is bound first because it is the singl
 const health = createServer((req, res) => {
   // /health: liveness (always 200 while the process runs; the container health check uses it).
   // /ready: 200 only when polling the Worker works, 503 while reconnecting, disconnected or misconfigured.
-  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), extractionMode: MODE, ocrEngine: MODE === 'mistral' ? 'none' : OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff, merchantSms: sms?.health() ?? { enabled: false }, cbeEnrichment: cbeHealth() };
+  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), extractionMode: MODE, ocrEngine: MODE === 'mistral' ? (LOCAL_ON_FAILURE ? `${OCR_ENGINE} (on Mistral failure only)` : 'none') : OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff, merchantSms: sms?.health() ?? { enabled: false }, cbeEnrichment: cbeHealth() };
   if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   if (req.url === '/ready') return void res.writeHead(h.ready ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   res.writeHead(404).end();
@@ -159,10 +166,13 @@ await new Promise((resolve) => {
 });
 
 if (MODE === 'mistral') {
-  // No local engine is created at all. A lost or corrupt ledger means no reading: every customer is asked for the reference.
+  // No local engine is created at all (default). A lost or corrupt ledger means no reading: every customer is asked for the reference.
+  // MC-037 (MISTRAL_FAILURE_FALLBACK=local): the isolated local reader, spawned on its first use only, reads when Mistral failed;
+  // serialized because it is one child process (a timed-out job kills it for every job in it). Mistral replies stay parallel.
+  const local = LOCAL_ON_FAILURE ? serialReader(createIsolatedReader({ onEvent: (e) => log(e) })) : null;
   reader = managed
-    ? createRoutedReader({ local: noLocalEngine(), managed: managed.client, fallback: 'none', cache: managed.cache, log, mode: 'mistral' })
-    : { read: async () => ({ ok: false, error: 'unreadable' }), close: async () => {}, health: () => ({ extractionMode: 'mistral', ...managedOff }) };
+    ? createRoutedReader({ local: local ?? noLocalEngine(), managed: managed.client, fallback: local ? 'on_failure' : 'none', cache: managed.cache, log, mode: 'mistral' })
+    : (local ?? { read: async () => ({ ok: false, error: 'unreadable' }), close: async () => {}, health: () => ({ extractionMode: 'mistral', ...managedOff }) });
 } else {
   const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
   reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log, mode: 'legacy' }) : isolated;
@@ -234,7 +244,7 @@ async function smsLoop() {
   }
 }
 
-const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, no local engine` : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
+const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, ${LOCAL_ON_FAILURE ? `local ${OCR_ENGINE} only when Mistral fails` : 'no local engine'}` : LOCAL_ON_FAILURE ? 'managed OCR unavailable: local reading' : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
 log(`receipt processor polling ${WORKER.origin} with ${engine}, ${CONCURRENCY} receipt slot${CONCURRENCY > 1 ? 's' : ''}${CONCURRENCY > 1 && MODE !== 'mistral' ? ' (legacy reading stays one at a time)' : ''}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
 if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (${CBE_CONCURRENCY} retrieval slot${CBE_CONCURRENCY > 1 ? 's' : ''}${BROWSER_JSON ? `, ${PERSISTENT ? 'persistent browser' : 'browser per receipt'}` : ''}; announced on the 2 s job poll, idle fallback ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? `ON via ${BROWSER_JSON ? 'browser_json' : 'direct_json'}` : 'off'}; page fallback ${jsonOnly || BROWSER_JSON ? 'off' : 'on'})`);
 if (sms) log(ONCE ? 'merchant SMS extraction: not run with --once' : `merchant SMS extraction ON (${sms.health().model})`);

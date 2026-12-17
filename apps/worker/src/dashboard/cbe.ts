@@ -85,7 +85,7 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
       .prepare(
         `SELECT p.id, p.enrollment_id, p.reference_norm, p.status, p.created_at, p.queued_at, p.reopened_from, p.manual_state, p.assigned_to, p.lease_expires_at, p.review_reason,
                 p.entry_method, p.receipt_job_id, p.receipt_reference, p.receipt_amount_minor, p.receipt_receiver_suffix, p.receipt_status, p.receipt_flags, p.receipt_provider,
-                e.price_minor, e.status AS enrollment_status, e.pricing_basis, e.created_at AS enrollment_created_at, pa.telegram_user_id, pa.display_name
+                (SELECT j.kind FROM receipt_jobs j WHERE j.id = p.receipt_job_id) AS receipt_kind, e.price_minor, e.status AS enrollment_status, e.pricing_basis, e.created_at AS enrollment_created_at, pa.telegram_user_id, pa.display_name
          FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id JOIN participants pa ON pa.id = e.participant_id WHERE p.id = ? AND p.route = 'manual'`,
       )
       .bind(id)

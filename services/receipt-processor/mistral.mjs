@@ -17,6 +17,7 @@ import { annotationToFields, ANNOTATION_PROMPT, markdownText, RECEIPT_SCHEMA, SC
 import { CONTRACT_PROMPT, CONTRACT_SCHEMA, CONTRACT_VERSION, contractFields } from './contract.mjs';
 import { memoryBudget, openState } from './state.mjs';
 import { concurrencyFromEnv } from './poller.mjs';
+import { pdfPageCount } from './sniff.mjs';
 
 export const MISTRAL = {
   endpoint: 'https://api.mistral.ai/v1/ocr',
@@ -200,12 +201,13 @@ export function createMistralOcr({
     }
     state.inFlight++;
     try {
-      const pages = type === 'pdf' ? maxPages : 1;
+      // MC-037: only pages that exist (a 1- or 2-page receipt is not asked for page 3; out-of-range behaviour is undocumented).
+      const pages = type === 'pdf' ? Math.min(maxPages, pdfPageCount(bytes) ?? maxPages) : 1;
       const document = type === 'pdf' ? { type: 'document_url', document_url: `data:${MIME.pdf};base64,${Buffer.from(bytes).toString('base64')}` } : { type: 'image_url', image_url: `data:${MIME[type]};base64,${Buffer.from(bytes).toString('base64')}` };
       const body = JSON.stringify({
         model,
         document,
-        ...(type === 'pdf' ? { pages: Array.from({ length: maxPages }, (_, i) => i) } : {}),
+        ...(type === 'pdf' ? { pages: Array.from({ length: pages }, (_, i) => i) } : {}),
         include_image_base64: false,
         document_annotation_format: { type: 'json_schema', json_schema: { name: contract.version.replace(/-/g, '_'), schema: contract.schema, strict: true } },
         document_annotation_prompt: contract.prompt,

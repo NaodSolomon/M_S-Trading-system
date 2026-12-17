@@ -130,12 +130,14 @@ function timer() {
  * @param {object} o
  * @param {{ read(bytes: Uint8Array, opts?: object): Promise<any>, close(): Promise<void> }} o.local  isolated reader
  * @param {{ read(bytes: Uint8Array, type: string): Promise<any>, health(): object, cacheTag?: string }} o.managed
- * @param {'local'|'none'} [o.fallback]
+ * @param {'local'|'none'|'on_failure'} [o.fallback]  on_failure: Mistral-led mode only, local reading when Mistral failed
  * @param {{ get(k): any, set(k, v): void, stats?(): object }} [o.cache]  persistent cache (state.mjs); in-memory map if absent
  */
 export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now, mode = 'legacy' }) {
-  // MC-LIVE-CORRECTIONS-021: the Mistral-led mode has no second engine; a configuration that would run one is refused here too.
-  if (mode === 'mistral' && fallback !== 'none') throw new Error('RECEIPT_EXTRACTION_MODE=mistral runs no local engine (fallback must be none)');
+  // MC-LIVE-CORRECTIONS-021: the Mistral-led mode runs no second engine on a Mistral answer. MC-037: 'on_failure' (opt-in,
+  // MISTRAL_FAILURE_FALLBACK=local) reads locally only when Mistral itself failed (outage, timeout, invalid reply, circuit, budget);
+  // never as a recovery or second opinion on a reply Mistral gave. 'local' (layered recovery) stays refused in this mode.
+  if (mode === 'mistral' && fallback !== 'none' && fallback !== 'on_failure') throw new Error('RECEIPT_EXTRACTION_MODE=mistral runs no local engine on a Mistral answer (fallback must be none or on_failure)');
   const routes = { managed: 0, managed_cached: 0, quality_recovery: 0, local_native_fallback: 0, local_ocr_fallback: 0, manual_review: 0 };
   const counts = { managedComplete: 0, managedIncomplete: 0, managedConflict: 0, managedFailed: 0, recoveryAttempted: 0, recoverySkippedNoTime: 0, singleflightJoined: 0, cacheErrors: 0, localReads: 0 };
   const actions = { submit_reference: 0, ask_reference: 0, file_unsupported: 0, processing_unavailable: 0 };
@@ -272,9 +274,9 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       }
       counts.managedIncomplete++;
       // Quality recovery: a PDF's text layer is exact and quick; OCR only for images and scanned PDFs, only if time allows.
-      if (fallback === 'none' || !timeForLocal(end)) {
-        if (fallback !== 'none') counts.recoverySkippedNoTime++;
-        d.recovery.skipped = fallback === 'none' ? 'fallback_none' : 'no_time_in_lease';
+      if (fallback === 'none' || fallback === 'on_failure' || !timeForLocal(end)) {
+        if (fallback === 'local') counts.recoverySkippedNoTime++;
+        d.recovery.skipped = fallback === 'none' ? 'fallback_none' : fallback === 'on_failure' ? 'failure_only' : 'no_time_in_lease';
         return done(source, { ok: true, fields: m.fields, timingsMs: timings }, started, d);
       }
       counts.recoveryAttempted++;

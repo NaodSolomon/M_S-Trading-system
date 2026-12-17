@@ -34,3 +34,13 @@ export function imageSize(b, type) {
   }
   return null;
 }
+
+/**
+ * MC-037: a PDF's page count from its page objects, without decompressing anything; null when unknown (object streams can
+ * hide page objects). Mistral is then asked only for pages that exist. An incremental update can over-count: harmless (capped).
+ */
+export function pdfPageCount(b) {
+  const s = Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('latin1');
+  if (/\/ObjStm\b/.test(s)) return null;
+  return (s.match(/\/Type\s*\/Page(?![A-Za-z])/g) ?? []).length || null;
+}

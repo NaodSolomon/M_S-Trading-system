@@ -8,6 +8,11 @@ import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { deviceHealth, healthLines } from '../device/health.ts';
 
 const TEMPLATE = { cbe: 'cbe-receipt-v1', telebirr: 'backend-sms-v1' } as const;
+// MC-037: customer receipts by file kind (photo / image / pdf) and stage: failed jobs keep their error (download, unsupported, timeout...);
+// read jobs say whether a usable reference came out (reference_read) or why not (no_reference, uncertain, conflict). Codes only.
+const RECEIPT_STAGES = `SELECT kind || ' ' || status || coalesce(' ' || error, '') || CASE WHEN status <> 'done' THEN ''
+    WHEN json_extract(result, '$.conflict') THEN ' conflict' WHEN json_extract(result, '$.reference') IS NULL THEN ' no_reference'
+    WHEN json_extract(result, '$.uncertain') THEN ' uncertain' ELSE ' reference_read' END k, count(*) n FROM receipt_jobs WHERE created_at >= ? GROUP BY k`;
 export type PolicyProvider = keyof typeof TEMPLATE;
 
 export interface VerificationPolicy {
@@ -119,7 +124,7 @@ export async function diagnose(env: Env): Promise<string> {
     `4 CBE official receipts: ${await groups(`SELECT enrichment_status || '/' || verification_status || coalesce(' ' || last_error, '') || coalesce(' ' || review_reason, '') k, count(*) n FROM merchant_transactions WHERE created_at >= ? GROUP BY k`, since)}`,
     `4b CBE mode: ${mode.status}${mode.hold ? ` (${mode.hold})` : ''}; processor retrieval ${(await getSetting(db, 'receipt_processor_cbe')) ?? 'unknown'}; receipts waiting ${cbeQueue?.pending ?? 0}, in progress ${cbeQueue?.active ?? 0}${cbeQueue?.oldest ? `, oldest waiting since ${ago(cbeQueue.oldest)}` : ''}`,
     `5 Merchant credits: ${await groups(`SELECT provider || ' ' || status || ' ' || coalesce(template_id, '?') k, count(*) n FROM incoming_credits WHERE received_at >= ? GROUP BY k`, since)}`,
-    `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(`SELECT status || coalesce(' ' || error, '') k, count(*) n FROM receipt_jobs WHERE created_at >= ? GROUP BY k`, since)}`,
+    `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(RECEIPT_STAGES, since)}`,
     `7 Claims refused at submission: ${await groups(`SELECT coalesce(json_extract(detail, '$.reason'), '?') k, count(*) n FROM audit_log WHERE action = 'claim_refused' AND at >= ? GROUP BY k`, since)}`,
     `8 Claims: ${await groups(`SELECT status || coalesce(' ' || review_reason, '') k, count(*) n FROM payment_claims WHERE created_at >= ? GROUP BY k`, since)}`,
     // MC-INTEGRATED-RELEASE-022: manual CBE queue (no time limit; decided on the dashboard).

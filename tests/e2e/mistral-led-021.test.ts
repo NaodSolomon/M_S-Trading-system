@@ -25,6 +25,7 @@ import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
 import { cbeSms, receiptLink, transactionDetail } from '../fixtures/cbe-enrichment.ts';
 import { CBE_MD, screen, TB_MD, v2Cbe, v2Headline, v2Tb } from '../fixtures/receipt-v2.ts';
 import type { Ann } from '../fixtures/mistral-012.ts';
+import { cbePdfPages, fictionalPdf, tbInvoicePages, v2CbePdf, v2TbInvoice } from '../fixtures/pdf-037.ts';
 
 const TOKEN = 'synthetic-receipt-processor-token-0123456789';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -634,4 +635,196 @@ describe('027 independent verification pipeline under mixed load (real Worker co
       outbox: { n: sent, totalMs: tOutbox, p50: queued, p95: Math.round(queries / sent), max: runs }, // p50 = backlog, p95 = D1 queries per item
     });
   }, 120_000);
+});
+
+// ---- MC-037: PDF receipts through the same Mistral-led pipeline (FICTIONAL documents in the genuine layouts; Mistral MOCKED) ------
+describe('037 PDF receipts: same claim, merchant credit, allocation and invitation path as screenshots and typed references', () => {
+  type Body = { document: { type: string }; pages?: number[] };
+  const ocr = (ann: Ann, pages: string[]) => new Response(JSON.stringify({ model: 'mistral-ocr-4-1', pages: pages.map((markdown, index) => ({ index, markdown })), usage_info: { pages_processed: pages.length }, document_annotation: JSON.stringify(ann) }), { status: 200 });
+  /** The processor's Mistral-led router against the in-process Worker; `answer` sees each request (PDF or image). */
+  function readReceipts(answer: (b: Body) => Response, o: { fallback?: 'none' | 'on_failure'; concurrency?: number } = {}) {
+    const now = () => clock.now();
+    const bodies: Body[] = [];
+    const managed = createMistralOcr({ apiKey: 'test-mistral-key-NOT-REAL-0123456789', now, sleep: async () => {}, contract: CONTRACTS.mistral, maxConcurrency: o.concurrency ?? 1, log: (l: string) => LOG.push(l),
+      fetchImpl: vi.fn(async (_u: unknown, init: RequestInit) => { const b = JSON.parse(String(init.body)) as Body; bodies.push(b); return answer(b); }) });
+    const reader = createRoutedReader({ local: ocrLocal, managed, fallback: o.fallback ?? 'none', mode: 'mistral', now, log: (l: string) => LOG.push(l) });
+    return { bodies, run: createPoller({ api, reader, now, sleep: async () => {}, once: true, concurrency: o.concurrency ?? 1 }).run() };
+  }
+  async function sendPdf(u: string, provider: 'CBE' | 'telebirr', pages: number, id = `pdf-${++seq}`, again = false) {
+    await poll();
+    if (!again) {
+      await tap(env, u, BUTTONS.receipt.en);
+      await tap(env, u, provider);
+    }
+    const bytes = fictionalPdf(pages);
+    mockTelegram.files.set(id, bytes);
+    await webhook(env, { message: { document: { file_id: id, file_unique_id: id, file_size: bytes.length, mime_type: 'application/pdf', file_name: 'receipt.pdf' }, chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
+  }
+  const REPORTS: Partial<Env> = { PDF_RECEIPT_ENABLED: 'true', EMAIL_MODE: 'mock', INFLUENCER_REPORT_ENABLED: 'true', INFLUENCER_REPORT_MODE: 'per_payment', EMAIL_TEST_RECIPIENT: 'demo-recipient@mail.test', INFLUENCER_1_EMAIL: 'kmoney@mail.test' };
+  const TB = 'QAG3O3IIK1';
+  const LOG: string[] = [];
+
+  it('telebirr PDF (image-only invoice, Invoice No.): one credit, one allocation, one commission, one report, one invitation; other formats of the same payment add nothing', async () => {
+    await boot(REPORTS);
+    await linkPhone();
+    const [a, b, c] = ['7993700001', '7993700002', '7993700003'];
+    await register(a);
+    await telebirrPaid(TB);
+    await sendPdf(a, 'telebirr', 1);
+    const r = readReceipts(() => ocr(v2TbInvoice(), tbInvoicePages()));
+    await r.run;
+    expect(r.bodies.map((x) => [x.document.type, x.pages])).toEqual([['document_url', [0]]]); // the original PDF, its one page, one request
+    expect(claim(TB)).toMatchObject({ status: 'approved', decided_by: 'system', entry_method: 'receipt' });
+    expect(q(`SELECT kind, status FROM receipt_jobs`)).toEqual({ kind: 'pdf', status: 'done' });
+    expect(ocrLocal.read).not.toHaveBeenCalled();
+    await processOutbox(env);
+    expect(money()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 1, paid: 1 }); // the 10-birr association SMS is not a credit
+    expect(n(`outbox WHERE kind = 'influencer_report'`)).toBe(1);
+    expect(inviteLinkFor(a)).toBeTruthy();
+    // The same payment again: as a screenshot (b), typed (c), and the same PDF file twice (d): never a second allocation.
+    await register(b);
+    await sendReceipt(b, 'telebirr');
+    await readReceipts(() => ocr(v2Tb({ reference: TB }), [TB_MD.replace('QAS7K2M9PL', TB)])).run;
+    expect(claim(TB).status).not.toBe('approved');
+    await register(c);
+    await typeReference(c, 'telebirr', TB);
+    expect(claim(TB).status).not.toBe('approved');
+    const d = '7993700004';
+    await register(d);
+    await sendPdf(d, 'telebirr', 1, 'pdf-same-file');
+    await readReceipts(() => ocr(v2TbInvoice(), tbInvoicePages())).run;
+    await sendPdf(d, 'telebirr', 1, 'pdf-same-file', true); // the identical file again, straight into the chat
+    await readReceipts(() => ocr(v2TbInvoice(), tbInvoicePages())).run;
+    expect(n(`receipt_jobs WHERE file_unique_id = 'pdf-same-file'`)).toBe(1); // the same file is never read twice per enrollment
+    await processOutbox(env);
+    expect(money()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 1, paid: 1 });
+    expect(n(`outbox WHERE kind = 'influencer_report'`)).toBe(1);
+    expect(n(`allocations WHERE credit_id = (SELECT id FROM incoming_credits WHERE reference_norm = ?)`, TB)).toBe(1);
+    // 037K: the processor log names routes, categories and timings only: never the reference, an amount or a name.
+    expect(LOG.join('\n')).not.toMatch(/QAG3O3IIK1|3,0|SAMPLE|sample payer|8269/);
+  });
+
+  it('reference first, then a PDF of the same payment; screenshot first, then a PDF: the PDF never allocates again', async () => {
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await linkPhone();
+    const [a, b, c, d] = ['7993700011', '7993700012', '7993700013', '7993700014'];
+    await register(a);
+    await telebirrPaid(TB);
+    await typeReference(a, 'telebirr', TB);
+    expect(claim(TB).status).toBe('approved');
+    await register(b);
+    await sendPdf(b, 'telebirr', 1);
+    await readReceipts(() => ocr(v2TbInvoice(), tbInvoicePages())).run;
+    expect(claim(TB).status).not.toBe('approved');
+    await register(c);
+    await telebirrPaid('QAS7K2M9PL');
+    await sendReceipt(c, 'telebirr');
+    await readReceipts(() => ocr(v2Tb(), [TB_MD])).run;
+    expect(claim('QAS7K2M9PL').status).toBe('approved');
+    await register(d);
+    await sendPdf(d, 'telebirr', 1);
+    await readReceipts(() => ocr(v2TbInvoice({ reference: 'QAS7K2M9PL' }), tbInvoicePages({ ref: 'QAS7K2M9PL' }))).run;
+    expect(claim('QAS7K2M9PL').status).not.toBe('approved');
+    expect(money()).toMatchObject({ alloc: 2, paid: 2 });
+  });
+
+  it('CBE PDF, automatic mode (2 pages, footer page, FT printed twice): approved from the JSON-enriched credit; the PDF is sent once with pages 0-1', async () => {
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    const [a, b] = ['7993700021', '7993700022'];
+    await register(a);
+    smsAnswer = () => cbeSmsAnn();
+    await sms('CBE', cbeSms({ amount: '3,000.00' }));
+    await extractSms();
+    expect(await readOfficialJson()).toBe('done');
+    await sendPdf(a, 'CBE', 2);
+    const r = readReceipts(() => ocr(v2CbePdf(), cbePdfPages()));
+    await r.run;
+    expect(r.bodies.map((x) => x.pages)).toEqual([[0, 1]]);
+    expect(claim('FT26SYN0001A')).toMatchObject({ status: 'approved', decided_by: 'system', entry_method: 'receipt' });
+    await register(b);
+    await sendPdf(b, 'CBE', 2);
+    await readReceipts(() => ocr(v2CbePdf(), cbePdfPages())).run;
+    expect(claim('FT26SYN0001A').status).not.toBe('approved');
+    expect(money()).toMatchObject({ credits: 1, alloc: 1, paid: 1 });
+    expect([pageRetrieve.mock.calls.length, ocrLocal.read.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('CBE PDF that does not verify: wrong receiving account, insufficient principal, failed transfer, two transactions in one file: no allocation', async () => {
+    // (1) paid to another account: the merchant never receives it, so no credit exists; the deadline ends the attempt (Message B).
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await register('7993700031');
+    await sendPdf('7993700031', 'CBE', 2);
+    await readReceipts(() => ocr(v2CbePdf({ receiving_account_suffix: '9999' }), cbePdfPages({ receiver: '9999' }))).run;
+    expect(claim('FT26SYN0001A').status).toBe('pending');
+    clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
+    await poll();
+    expect(claim('FT26SYN0001A')).toMatchObject({ status: 'rejected', review_reason: 'verification_timeout' });
+    // (2) a real merchant credit, but the PDF's principal is below it (100 of 3,000): rejected on the principal, credit untouched.
+    clock.now = () => T0;
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await register('7993700032');
+    smsAnswer = () => cbeSmsAnn();
+    await sms('CBE', cbeSms({ amount: '3,000.00' }));
+    await extractSms();
+    await readOfficialJson();
+    await sendPdf('7993700032', 'CBE', 2);
+    await readReceipts(() => ocr(v2CbePdf({ principal: '100.00 ETB', total_debited: '100.61 ETB' }), cbePdfPages({ principal: '100.00', total: '100.61' }))).run;
+    expect(claim('FT26SYN0001A')).toMatchObject({ status: 'rejected', review_reason: 'receipt_principal_mismatch' });
+    expect(q(`SELECT status FROM incoming_credits`)).toEqual({ status: 'available' });
+    // (3) the official record says REVERSED: no credit is ever recorded, so a "Completed" PDF cannot approve anything.
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await register('7993700033');
+    smsAnswer = () => cbeSmsAnn();
+    await sms('CBE', cbeSms({ amount: '3,000.00' }));
+    await extractSms();
+    await readOfficialJson(async () => ({ ok: true, data: transactionDetail({ status: 'REVERSED' }) }));
+    await sendPdf('7993700033', 'CBE', 2);
+    await readReceipts(() => ocr(v2CbePdf(), cbePdfPages())).run;
+    expect(claim('FT26SYN0001A').status).toBe('pending');
+    // (4) two different FT references in one PDF: no reference is chosen; the customer is asked to type it, nothing is claimed.
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await register('7993700034');
+    await sendPdf('7993700034', 'CBE', 2);
+    await readReceipts(() => ocr(v2CbePdf(), cbePdfPages({ ft2: 'FT26SYN0002B' }))).run;
+    expect(n('payment_claims')).toBe(0);
+    await processOutbox(env);
+    expect(lastReply('7993700034')).toMatch(/could not read the transaction reference/);
+    expect(money().alloc).toBe(0);
+  });
+
+  it('Mistral down + MISTRAL_FAILURE_FALLBACK=local: the local reading feeds the same claim path; with Mistral up the local engine is never used', async () => {
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await linkPhone();
+    await register('7993700041');
+    await telebirrPaid('QAWRONG001'); // ocrLocal's (mock) reading of this file
+    await sendPdf('7993700041', 'telebirr', 1);
+    await readReceipts(() => new Response('{}', { status: 503 }), { fallback: 'on_failure' }).run;
+    expect(ocrLocal.read).toHaveBeenCalledTimes(1);
+    expect(claim('QAWRONG001')).toMatchObject({ status: 'approved', entry_method: 'receipt' });
+    ocrLocal.read.mockClear();
+    await register('7993700042');
+    await telebirrPaid(TB);
+    await sendPdf('7993700042', 'telebirr', 1);
+    await readReceipts(() => ocr(v2TbInvoice(), tbInvoicePages()), { fallback: 'on_failure' }).run;
+    expect(claim(TB).status).toBe('approved');
+    expect(ocrLocal.read).not.toHaveBeenCalled();
+  });
+
+  it('concurrent: a PDF and a screenshot of the same payment from two customers in parallel slots: exactly one allocation', async () => {
+    await boot({ PDF_RECEIPT_ENABLED: 'true' });
+    await linkPhone();
+    const [a, b] = ['7993700051', '7993700052'];
+    await register(a);
+    await register(b);
+    await telebirrPaid(TB);
+    await sendPdf(a, 'telebirr', 1);
+    db.raw.prepare(`UPDATE receipt_jobs SET status = 'cancelled'`).run(); // park a's job so b's poll() cannot lease it
+    await sendReceipt(b, 'telebirr');
+    db.raw.prepare(`UPDATE receipt_jobs SET status = 'queued' WHERE status = 'cancelled'`).run();
+    expect(n(`receipt_jobs WHERE status = 'queued'`)).toBe(2);
+    await readReceipts((x) => (x.document.type === 'document_url' ? ocr(v2TbInvoice(), tbInvoicePages()) : ocr(v2Tb({ reference: TB }), [TB_MD.replace('QAS7K2M9PL', TB)])), { concurrency: 2 }).run;
+    expect(n(`receipt_jobs WHERE status = 'done'`)).toBe(2);
+    expect(n(`payment_claims WHERE reference_norm = ? AND status = 'approved'`, TB)).toBe(1);
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, paid: 1 });
+  });
 });

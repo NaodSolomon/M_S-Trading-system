@@ -855,12 +855,13 @@ function wsRender() {
     el('dl', {}, el('dt', {}, 'Customer'), el('dd', {}, (c.display_name || 'Customer') + ' · Telegram ' + c.telegram_user_id), el('dt', {}, 'Source'), el('dd', {}, d.label || '-'),
       el('dt', {}, 'Enrollment'), el('dd', {}, c.enrollment_id), el('dt', {}, 'Waiting'), el('dd', {}, el('span', { 'data-age': c.queued_at || c.created_at }, '')),
       el('dt', {}, 'Fee (exact, frozen)'), el('dd', {}, etb(c.price_minor)), el('dt', {}, 'Reference submitted'), el('dd', {}, c.reference_norm),
-      el('dt', {}, 'Entry'), el('dd', {}, c.entry_method || 'typed'), el('dt', {}, 'Receipt read'), el('dd', {}, read || 'nothing read'),
+      el('dt', {}, 'Entry'), el('dd', {}, (c.entry_method || 'typed') + (c.receipt_kind ? ' (' + c.receipt_kind + ')' : '')), el('dt', {}, 'Receipt read'), el('dd', {}, read || 'nothing read'),
       el('dt', {}, 'Queued'), el('dd', {}, when(c.queued_at || c.created_at) + (c.reopened_from ? ' (reopened from ' + c.reopened_from + ')' : '')),
       el('dt', {}, 'Claim status'), el('dd', {}, c.status + (c.manual_state === 'escalated' ? ' · escalated' : '')),
       el('dt', {}, 'Merchant credit'), el('dd', {}, d.credit ? d.credit.status + ' · ' + etb(d.credit.amount_minor) : 'none recorded'),
       el('dt', {}, 'Other claims, same reference'), el('dd', {}, d.otherClaimsForReference.length ? d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') : 'none')));
-  if (c.receipt_job_id) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Show receipt image'); b.addEventListener('click', () => b.replaceWith(el('img', { class: 'receipt-img', src: '/dashboard/api/cbe/claims/' + id + '/receipt', alt: 'Customer receipt image' }))); left.append(b); }
+  // MC-037: a PDF is not shown as an image (the route serves images only); its read fields are above, the kind on the Entry line.
+  if (c.receipt_job_id && c.receipt_kind !== 'pdf') { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Show receipt image'); b.addEventListener('click', () => b.replaceWith(el('img', { class: 'receipt-img', src: '/dashboard/api/cbe/claims/' + id + '/receipt', alt: 'Customer receipt image' }))); left.append(b); }
   // AREA 2: independent merchant evidence: search every SMS, paged on the server, in its own scrolling panel.
   const f2 = desk.find;
   const inp = (k, attrs) => { const n = el('input', { id: 'wsf-' + k, ...attrs }); n.value = f2[k]; n.addEventListener('change', () => { f2[k] = n.value.trim(); f2.page = 0; wsFind(); }); return n; };
