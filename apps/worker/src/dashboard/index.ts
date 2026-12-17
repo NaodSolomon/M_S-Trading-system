@@ -9,6 +9,7 @@ import { computeAnalytics, loadDataset } from '../analytics/index.ts';
 import { mountDashboardAuth, requirePerm, requireViewer, sessionExpiresAt, sessionViewer } from './auth.ts';
 import { mountSupport } from '../support/routes.ts';
 import { mountCbeSupport } from './cbe.ts';
+import { mountTesting } from './testing.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -83,12 +84,14 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
       customers: can(c.env, me, 'customers'),
       cbeReview: can(c.env, me, 'cbe_review'),
       cbeSwitch: can(c.env, me, 'cbe_switch'),
+      testing: can(c.env, me, 'test_reset') && config(c.env).testReset, // 034A: shows the Testing tools page; the routes re-check every gate
       actor: `tg:${me}`, // 030: the page tells its own case leases and SMS reservations from another reviewer's
       sessionExpiresAt: await sessionExpiresAt(c),
     });
   });
   mountSupport(app);
   mountCbeSupport(app);
+  mountTesting(app);
 
   app.get('/dashboard/api/analytics', requirePerm('analytics'), async (c) => {
     const q = await query(c);

@@ -28,7 +28,9 @@ export const replayKey = (tgId: string) => `demo_replay:${tgId}`;
 export const replayChoiceKey = (tgId: string) => `demo_choice:${tgId}`;
 export type ReplayMode = 'reselect' | 'replay';
 export async function replayModeOf(env: Env, tgId: string): Promise<ReplayMode | null> {
-  if (!config(env).demoReset) return null; // setting off, missing, malformed or production: ordinary behaviour, whatever is left in settings
+  const cfg = config(env);
+  // 034A: the owner's Testing tools reset uses the same reselect/replay states; both settings are off (and refused) in production.
+  if (!cfg.demoReset && !cfg.testReset) return null; // setting off, missing, malformed or production: ordinary behaviour, whatever is left in settings
   const v = await getSetting(env.DB, replayKey(tgId));
   return v === 'reselect' || v === 'replay' ? v : null;
 }

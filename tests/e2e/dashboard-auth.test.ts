@@ -94,7 +94,7 @@ describe('sign-in states', () => {
     const page = await (await app.request('/dashboard', { headers: { cookie: res.headers.get('set-cookie')!.split(';')[0]! } }, env)).text();
     expect(page).toContain('<script src="/dashboard/theme.js"></script>');
     expect(page).toMatch(/data-theme-choice="classic" aria-pressed="true">Classic<\/button><button type="button" data-theme-choice="midnight" aria-pressed="false">Midnight/);
-    expect(page.match(/<section id=/g)).toHaveLength(8); // the same pages under both themes: six analytics + Support tickets (007C WO-222) + Support desk (022, customers / manual CBE)
+    expect(page.match(/<section id=/g)).toHaveLength(9); // the same pages under both themes: six analytics + Support tickets (007C WO-222) + Support desk (022, customers / manual CBE) + Testing tools (034A, owner on a test deployment only)
     const js = await app.request('/dashboard/theme.js', {}, env);
     expect(js.headers.get('content-type')).toMatch(/javascript/);
     expect(await js.text()).toBe("try{if(localStorage.getItem('ms-dashboard-theme')==='midnight')document.documentElement.dataset.theme='midnight'}catch(e){}");

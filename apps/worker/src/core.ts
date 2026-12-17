@@ -54,6 +54,7 @@ export interface Env {
   // Marketing (WO-040..042). Names are placeholders until the owner supplies them.
   INFLUENCER_1_NAME?: string;
   DEMO_RESET_ON_START?: string; // 'true' (non-production only): an explicit /start by a customer without an enrollment restarts onboarding
+  TEST_RESET_ENABLED?: string; // 034A: 'true' with ENVIRONMENT=test only: the owner's Testing tools reset (dashboard). Default off.
   SUPPORT_TICKETS_ENABLED?: string; // 'true': two-way support tickets (007C WO-220..225); otherwise the contact line only
   DASHBOARD_ROLES?: string; // 'tgid:role,...' with role owner | finance | support | viewer (007C WO-223)
   INFLUENCER_2_NAME?: string;
@@ -93,6 +94,7 @@ const PERMS = {
   customers: ['owner', 'support', 'reviewer'], // customer status list (no financial evidence)
   cbe_review: ['owner', 'reviewer'], // manual CBE queue, merchant SMS text, decisions
   cbe_switch: ['owner'], // the Manual CBE verification switch
+  test_reset: ['owner'], // 034A: Testing tools (also needs TEST_RESET_ENABLED, ENVIRONMENT=test and the database marker)
 } as const satisfies Record<string, readonly DashboardRole[]>;
 export type DashboardPerm = keyof typeof PERMS;
 
@@ -137,6 +139,7 @@ export function config(env: Env) {
     reportMode: env.INFLUENCER_REPORT_MODE === 'per_payment' && !production ? ('per_payment' as const) : ('daily' as const),
     supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
     demoReset: env.DEMO_RESET_ON_START === 'true' && env.ENVIRONMENT !== 'production',
+    testReset: env.TEST_RESET_ENABLED === 'true' && env.ENVIRONMENT === 'test', // 034A: exact 'test', so production, local or a typo never qualify
     reportDelayMs: Math.min(Math.max(Number(env.REPORT_DELAY_MINUTES ?? 5) || 0, 0), 600) * 60_000,
     emailMode: env.EMAIL_MODE === 'mock' ? ('mock' as const) : env.EMAIL_MODE === 'resend' ? ('resend' as const) : env.EMAIL_MODE === 'gmail' ? ('gmail' as const) : ('disabled' as const),
     receiptToken: (env.RECEIPT_PROCESSOR_TOKEN ?? '').length >= 32 ? env.RECEIPT_PROCESSOR_TOKEN! : null,
@@ -261,6 +264,7 @@ export function missingConfig(env: Env): string[] {
   // Commercial operation: leftovers from staging are named, never silently honoured (they are ignored in production).
   if (cfg.production && env.EMAIL_TEST_RECIPIENT) out.push('EMAIL_TEST_RECIPIENT must be removed (the test-recipient override is ignored in production)');
   if (cfg.production && env.DEMO_RESET_ON_START === 'true') out.push('DEMO_RESET_ON_START must be false (ignored in production)');
+  if (cfg.production && env.TEST_RESET_ENABLED === 'true') out.push('TEST_RESET_ENABLED must be false (refused in production)');
   if (cfg.production && env.ALLOW_SYNTHETIC_EVENTS === 'true') out.push('ALLOW_SYNTHETIC_EVENTS must be false (ignored in production)');
   if (cfg.production && env.PRESENTATION_MODE !== undefined) out.push('PRESENTATION_MODE is ignored in production');
   else if (env.PRESENTATION_MODE !== undefined && !['qa', 'demo'].includes(env.PRESENTATION_MODE)) out.push(`PRESENTATION_MODE=${env.PRESENTATION_MODE} is not supported (qa or demo): internal QA wording is used`);

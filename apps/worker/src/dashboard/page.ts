@@ -186,6 +186,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <a href="#financial"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5v5M17 9.5v5"/></svg>Financial</a>
 <a href="#operations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Operations</a>
 <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Influencer reports</a>
+<a href="#testing" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Testing tools</a>
 <a href="#desk" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>Support</a>
 <a href="#support" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Support tickets</a>
 </nav>
@@ -211,6 +212,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 <section id="financial"></section><section id="operations"></section><section id="reports"></section>
 <section id="support" hidden></section>
 <section id="desk" hidden></section>
+<section id="testing" hidden></section>
 </main>
 </div>
 </div>
@@ -234,10 +236,10 @@ const etb = (m) => { const s = m < 0 ? '-' : ''; m = Math.abs(m); return s + Mat
 const money = (m) => { const t = etb(m); return el('span', {}, t.slice(0, -4), el('small', {}, 'ETB')); };
 const pct = (v) => v === null || v === undefined ? 'n/a' : v + '%';
 const when = (iso) => iso ? new Date(Date.parse(iso) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' EAT' : 'never';
-const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports', 'support', 'desk'];
-const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports', support: 'Support tickets', desk: 'Support' };
+const PAGES = ['overview', 'marketing', 'funnel', 'financial', 'operations', 'reports', 'support', 'desk', 'testing'];
+const TITLES = { overview: 'Overview', marketing: 'Marketing performance', funnel: 'Enrollment funnel', financial: 'Financial', operations: 'Operations', reports: 'Influencer reports', support: 'Support tickets', desk: 'Support', testing: 'Testing tools' };
 let me = { analytics: true, support: false, customers: false, cbeReview: false, cbeSwitch: false, actor: '' }; // replaced by /dashboard/api/me; the server checks every route again
-const allowed = (p) => p === 'support' ? me.support : p === 'desk' ? (me.customers || me.cbeReview) : me.analytics;
+const allowed = (p) => p === 'support' ? me.support : p === 'desk' ? (me.customers || me.cbeReview) : p === 'testing' ? !!me.testing : me.analytics;
 let labels = {};
 const ACTIVE = ['influencer1_link', 'influencer2', 'client_ads'];
 const METHOD = { influencer1_link: 'Affiliate link', influencer2: 'Self-reported', client_ads: 'Self-reported' };
@@ -1106,13 +1108,56 @@ async function custList() {
     }
   } catch (e) { deskErr(e); }
 }
+// ---- 034A Testing tools (owner, test environment only). The server re-checks every gate on every call; this page only mirrors them. ----
+const TEST_KIND = { new: 'not registered yet', reselect: 'unpaid enrollment (re-priced on the next registration)', replay: 'paid: conversation replay only, payment and access kept', busy: 'skipped: a claim or receipt is being verified' };
+async function testCall(path, data) {
+  const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+  if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+async function testLoad() {
+  const box = $('testing');
+  box.replaceChildren(el('p', { class: 'note' }, 'Loading…'));
+  let g;
+  try { g = await get('/dashboard/api/testing'); } catch (e) { box.replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Could not load the testing tools: ' + e.message)); return; }
+  const gates = el('ul', { class: 'gates' }, ...g.gates.map((x) => el('li', { 'data-gate': x.id }, (x.ok ? '✓ ' : '✗ ') + x.text)));
+  const out = el('div', { id: 'test-out', role: 'status', 'aria-live': 'polite' });
+  const tg = el('input', { id: 'test-tg', inputmode: 'numeric', autocomplete: 'off', placeholder: 'Telegram user ID' });
+  const one = el('button', { class: 'btn', type: 'button', 'data-test': 'one' }, 'Preview reset of this account');
+  const all = el('button', { class: 'btn ghost', type: 'button', 'data-test': 'all' }, 'Preview reset of all eligible test accounts');
+  for (const b of [one, all]) if (!g.available) b.disabled = true;
+  const run = async (scope) => {
+    const data = scope === 'one' ? { scope, telegramUserId: tg.value.trim() } : { scope };
+    out.replaceChildren(el('p', { class: 'note' }, 'Checking…'));
+    const p = await testCall('/dashboard/api/testing/preview', data);
+    if (p.status !== 200) { out.replaceChildren(el('p', { class: 'banner error' }, 'Not available: ' + (p.body.failed || [p.body.error]).join(', '))); return; }
+    const c = p.body.counts;
+    const lines = Object.keys(TEST_KIND).filter((k) => c[k]).map((k) => c[k] + ' × ' + TEST_KIND[k]);
+    const msg = 'Reset ' + p.body.thisBatch + ' account(s)?' + (p.body.more ? ' (first ' + p.body.thisBatch + ' of ' + p.body.eligible + '; run again for the rest)' : '') + '\n\n' + (lines.join('\n') || 'Nothing to reset.') + '\n\nOnly conversation and registration choices are cleared. Payments, claims, invitations, commissions, merchant SMS and devices are kept. Nothing is sent to customers.';
+    if (!p.body.eligible) { out.replaceChildren(el('p', { class: 'note' }, lines.join(' · ') || 'No matching account.')); return; }
+    if (!confirm(msg)) { out.replaceChildren(el('p', { class: 'note' }, 'Cancelled. Nothing was changed.')); return; }
+    const r = await testCall('/dashboard/api/testing/reset', Object.assign({}, data, { confirm: true, expectEligible: p.body.eligible }));
+    if (r.status === 409) { out.replaceChildren(el('p', { class: 'banner warn' }, 'Something changed since the preview (for example a claim started). Nothing was changed. Preview again.')); return; }
+    if (r.status !== 200) { out.replaceChildren(el('p', { class: 'banner error' }, 'Not done: ' + (r.body.failed || [r.body.error]).join(', '))); return; }
+    const d = r.body.done;
+    out.replaceChildren(el('p', { class: 'banner ok', 'data-test-done': '1' }, 'Done: ' + (d.new + d.reselect + d.replay) + ' reset' + (d.busy ? ', ' + d.busy + ' skipped (verification started meanwhile)' : '') + (r.body.more ? '. More remain: preview again.' : '.')));
+  };
+  one.addEventListener('click', () => { if (/^[0-9]{1,20}$/.test(tg.value.trim())) run('one'); else out.replaceChildren(el('p', { class: 'banner error' }, 'Enter a numeric Telegram user ID.')); });
+  all.addEventListener('click', () => run('all'));
+  box.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Reset test enrollments'),
+    el('p', { class: 'note' }, 'Lets you repeat the registration journey with existing test accounts. Paid accounts are only replayed. Accounts with a claim or receipt being verified are skipped.'),
+    el('p', {}, g.available ? 'Available on this deployment.' : 'Unavailable: every condition below must be met.'), gates,
+    el('div', { class: 'row' }, tg, one), el('div', { class: 'row' }, all), out));
+}
+
 async function deskLoad() { deskShell(); deskRender(); if (me.cbeReview) await deskPoll(); }
 
 function show() {
   const want = location.hash.slice(1);
   const page = PAGES.includes(want) && allowed(want) ? want : PAGES.find(allowed) || 'overview';
   for (const p of PAGES) $(p).hidden = p !== page;
-  document.querySelector('.filters').hidden = page === 'support' || page === 'desk';
+  document.querySelector('.filters').hidden = page === 'support' || page === 'desk' || page === 'testing';
+  if (page === 'testing') testLoad();
   if (page === 'support') supLoad();
   if (page === 'desk') deskLoad();
   $('title').textContent = TITLES[page]; document.title = TITLES[page] + ' · M_S Trading analytics';

@@ -92,31 +92,53 @@ function languagePicker(env: Env, resume: 's' | 'b' | 'm' | 'a'): BotReply {
  * Claims, credits, allocations, commissions, invitations, entitlements and the audit log are never changed.
  */
 async function demoReset(env: Env, tgId: string) {
-  const p = await ensureParticipant(env.DB, tgId);
+  await ensureParticipant(env.DB, tgId);
+  await resetJourney(env, tgId, 'system', 'demo_reset');
+}
+
+/** A claim being verified or a receipt being read: re-checked inside every reset statement, so the check and the write are one transaction. */
+const BUSY = `EXISTS (SELECT 1 FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants q ON q.id = e.participant_id
+  WHERE q.telegram_user_id = ? AND c.status IN ('pending', 'review'))
+  OR EXISTS (SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing'))`;
+
+export type ResetOutcome = 'new' | 'reselect' | 'replay' | 'busy' | 'not_found';
+/**
+ * The DEMO_RESET_ON_START reset (above), also used by the owner's Testing tools (034A, dashboard/testing.ts). Conversation and
+ * attribution state only: claims, credits, allocations, commissions, invitations, entitlements, merchant evidence and the audit log
+ * are never written. 'busy' = nothing changed.
+ */
+export async function resetJourney(env: Env, tgId: string, actor: string, action: 'demo_reset' | 'test_reset'): Promise<ResetOutcome> {
+  const p = await participantByTelegram(env.DB, tgId);
+  if (!p) return 'not_found';
   const e = await enrollmentOf(env, tgId);
   const now = nowIso();
-  if (e) {
-    const busy = await env.DB.prepare(
-      `SELECT 1 FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review') UNION ALL SELECT 1 FROM receipt_jobs WHERE telegram_user_id = ? AND status IN ('queued', 'processing') LIMIT 1`,
-    ).bind(e.id, tgId).first();
-    if (busy) return setSetting(env.DB, replayKey(tgId), 'none');
+  if (await env.DB.prepare(`SELECT 1 WHERE ${BUSY}`).bind(tgId, tgId).first()) {
+    await setSetting(env.DB, replayKey(tgId), 'none');
+    return 'busy';
   }
   const mode: ReplayMode | null = !e ? null : e.status === 'pending_payment' ? 'reselect' : 'replay';
   const clearSource = mode !== 'replay';
-  await env.DB.batch([
+  const idle = `AND NOT (${BUSY})`;
+  const r = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, ?, ?, ? WHERE NOT (${BUSY})`)
+      .bind(now, actor, action, p.id, JSON.stringify({ had_source: p.acquisition_source ?? null, mode: mode ?? 'new', enrollment: e?.status ?? null }), tgId, tgId),
     ...(clearSource
       ? [
-          env.DB.prepare(`UPDATE participants SET acquisition_source = NULL, attribution_method = 'admin_correction', attribution_affiliate_id = NULL WHERE id = ? AND acquisition_source IS NOT NULL`).bind(p.id),
-          env.DB.prepare(`UPDATE participants SET attribution_method = NULL, source_selected_at = NULL, registration_started_at = NULL, language = NULL WHERE id = ? AND acquisition_source IS NULL`).bind(p.id),
+          env.DB.prepare(`UPDATE participants SET acquisition_source = NULL, attribution_method = 'admin_correction', attribution_affiliate_id = NULL WHERE id = ? AND acquisition_source IS NOT NULL ${idle}`).bind(p.id, tgId, tgId),
+          env.DB.prepare(`UPDATE participants SET attribution_method = NULL, source_selected_at = NULL, registration_started_at = NULL, language = NULL WHERE id = ? AND acquisition_source IS NULL ${idle}`).bind(p.id, tgId, tgId),
         ]
-      : [env.DB.prepare('UPDATE participants SET language = NULL WHERE id = ?').bind(p.id)]),
-    env.DB.prepare('DELETE FROM bot_prompts WHERE telegram_user_id = ?').bind(tgId),
-    env.DB.prepare('DELETE FROM bot_flows WHERE telegram_user_id = ?').bind(tgId),
-    env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) VALUES (?, 'system', 'demo_reset', ?, ?)`).bind(now, p.id, JSON.stringify({ had_source: p.acquisition_source ?? null, mode: mode ?? 'new', enrollment: e?.status ?? null })),
+      : [env.DB.prepare(`UPDATE participants SET language = NULL WHERE id = ? ${idle}`).bind(p.id, tgId, tgId)]),
+    env.DB.prepare(`DELETE FROM bot_prompts WHERE telegram_user_id = ? ${idle}`).bind(tgId, tgId, tgId),
+    env.DB.prepare(`DELETE FROM bot_flows WHERE telegram_user_id = ? ${idle}`).bind(tgId, tgId, tgId),
   ]);
+  if (r[0]!.meta.changes !== 1) {
+    await setSetting(env.DB, replayKey(tgId), 'none');
+    return 'busy'; // a claim or receipt started between the check and the batch: nothing was written
+  }
   await setSetting(env.DB, replayKey(tgId), mode ?? 'none');
   await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(replayChoiceKey(tgId)).run();
   await endCompose(env, tgId);
+  return mode ?? 'new';
 }
 
 /** In a paid customer's replay the participant row is NOT used: the category comes from the replay choice (none yet = ask). */

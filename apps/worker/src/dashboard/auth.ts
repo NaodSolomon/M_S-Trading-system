@@ -99,6 +99,14 @@ export async function sessionExpiresAt(c: C): Promise<string | null> {
   return s?.expires_at ?? null;
 }
 
+/** 034A: when this session was signed in (Testing tools need a recent sign-in). */
+export async function sessionStartedAt(c: C): Promise<string | null> {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const s = await c.env.DB.prepare('SELECT created_at FROM dashboard_sessions WHERE token_hash = ?').bind(await sha256Hex(token)).first<{ created_at: string }>();
+  return s?.created_at ?? null;
+}
+
 /** Middleware: every dashboard page and API call is authorized server-side. */
 export async function requireViewer(c: C, next: Next) {
   const viewer = await sessionViewer(c);
