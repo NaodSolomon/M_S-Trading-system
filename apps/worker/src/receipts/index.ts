@@ -186,7 +186,12 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
   app.post('/receipts/jobs/lease', async (c) => {
     const db = c.env.DB;
     const seen = await getSetting(db, 'receipt_processor_seen_at');
-    if (!seen || clock.now() - Date.parse(seen) > 30_000) await setSetting(db, 'receipt_processor_seen_at', nowIso());
+    if (!seen || clock.now() - Date.parse(seen) > 30_000) {
+      await setSetting(db, 'receipt_processor_seen_at', nowIso());
+      // 033F: the CBE retrieval the processor runs (its own configuration, a fixed word only), for the dashboard's readiness check.
+      const cbe = c.req.header('x-cbe-retrieval');
+      if (cbe && /^(browser_json|direct_json|page|off)$/.test(cbe)) await setSetting(db, 'receipt_processor_cbe', cbe);
+    }
     // MC-REC-004: timed-out customers are told within a poll or two, not at the cron's 25 messages per 5 minutes.
     // MC-FINAL-RELEASE-012 (WO-07): claims whose deadline (120 s) is over are ended on the same poll (about every 2 s while the
     // processor runs); the minute cron is the fallback when no processor polls.

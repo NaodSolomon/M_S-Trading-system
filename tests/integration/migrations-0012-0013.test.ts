@@ -12,8 +12,8 @@ describe('0012 and 0013 on an existing database', () => {
     const d = createD1();
     const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
     const at = files.findIndex((f) => f.startsWith('0012_'));
-    // 0014 (MC-LIVE-TESTING-018B, triggers only) and 0015 (MC-LIVE-CORRECTIONS-021, added sms_candidates columns) are the later ones; no duplicate number
-    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014', '0015', '0016', '0017']);
+    // 0014 (MC-LIVE-TESTING-018B, triggers only) and 0015 (MC-LIVE-CORRECTIONS-021, added sms_candidates columns) are the later ones, then 0018 (033, three lookup indexes only); no duplicate number
+    expect(files.slice(at).map((f) => f.slice(0, 4))).toEqual(['0012', '0013', '0014', '0015', '0016', '0017', '0018']);
     expect(new Set(files.map((f) => f.slice(0, 4))).size).toBe(files.length);
     for (const f of files.slice(0, at)) d.raw.exec(readFileSync(join(migrationsDir, f), 'utf8'));
     seed(d);

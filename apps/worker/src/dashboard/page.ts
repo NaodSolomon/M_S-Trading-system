@@ -119,6 +119,8 @@ tr.sel td{background:rgba(15,123,90,.08)}tr.prio-high td:first-child{box-shadow:
 .btn.danger{background:#fff;color:#a5281b;border-color:#e0b4ae}
 @media (max-width:900px){.ws{grid-template-columns:1fr}}
 /* 032D/F: three-area verification workspace, bounded evidence list, inline feedback, distinct disabled and busy buttons */
+.mode-switch{display:inline-flex;flex-wrap:wrap;gap:.35rem;align-items:center}.mode-switch .btn[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
+#desk.ws-mode>.tabs,#desk.ws-mode>#desk-body{display:none}.ws-top{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.25rem 0 .5rem}
 .ws3{grid-template-columns:minmax(0,1fr)}.ws3 .panel{min-width:0}
 @media (min-width:760px){.ws3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ws3 .act{grid-column:1/-1}}
 @media (min-width:1200px){.ws3{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr) minmax(0,1fr)}.ws3 .act{grid-column:auto;position:sticky;top:5.5rem;align-self:start;max-height:calc(100vh - 6.5rem);overflow:auto}}
@@ -521,13 +523,16 @@ setInterval(async () => {
 // Polls one consolidated endpoint every 3 s while visible (never overlapping; late answers dropped; ETag 304 when unchanged).
 // Every text is set with textContent. A poll never re-renders the open workspace form, so a reviewer's typing is kept.
 // 030: a poll never closes what the reviewer opened either: expanded SMS text stays, focus returns, the workspace shows live status.
-const desk = { tab: 'queue', state: null, etag: null, seq: 0, inflight: false, lastOk: 0, offset: 0, open: null, detail: null, smsOpen: new Map(), cust: { q: '', source: '', provider: '', pay: '', page: 0 }, busy: false, done: null, find: { q: '', amount: '', from: '', to: '', device: '', account: '', state: 'eligible', page: 0 }, findSeq: 0, signedOut: false };
+const desk = { tab: 'queue', state: null, etag: null, seq: 0, inflight: false, lastOk: 0, offset: 0, open: null, detail: null, smsOpen: new Map(), cust: { q: '', source: '', provider: '', pay: '', page: 0 }, busy: false, done: null, find: { q: '', amount: '', from: '', to: '', device: '', account: '', state: 'eligible', page: 0 }, findSeq: 0, lookSeq: 0, lookup: null, signedOut: false };
 const STATE_L = { queued: ['Queued', 'neutral'], waiting_evidence: ['Waiting for merchant evidence', 'warn'], ready_for_review: ['Ready for review', 'ok'], in_review: ['In review', 'neutral'], escalated: ['Escalated', 'bad'] };
 const PRIO_L = { normal: ['Normal', 'neutral'], high: ['High priority', 'warn'], critical: ['Critical', 'bad'] };
+// 033I: the text is deleted after the retention period; the parsed facts stay. Never shown as a missing or unknown SMS.
+const EXPIRED_T = 'Text expired under the SMS retention policy. The parsed facts (amount, account, time) remain: verify with a fresh merchant statement ("Merchant SMS + merchant statement") or escalate to the owner.';
 const SEL_L = { available: ['Available', 'ok'], reserved: ['Reserved', 'warn'], consumed: ['Used (read-only)', 'neutral'], disputed: ['Disputed / invalid', 'bad'] };
 const age = (ms) => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + 'h ' : '') + m + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
 // 032E: what a refusal means, in words. The code stays in the audit log (manual_verify_refused) for authorized diagnostics.
 const ERR = {
+  outcome_unknown: 'No answer from the server (the connection ended during the request): this action may or may not have been recorded. Do not repeat it; the case refreshes within seconds and shows what actually happened.',
   insufficient_amount: 'The credited amount is less than the required enrollment fee.',
   overpayment: 'The credited amount is more than the enrollment fee. Do not verify: escalate to the owner.',
   transaction_already_used: 'This transaction has already been used for another payment.',
@@ -535,6 +540,7 @@ const ERR = {
   not_open: 'This case is no longer open. Another reviewer may have decided it.',
   not_manual: 'This is not a manual CBE case.',
   lease_required: 'Take this case first (your hold may have expired after 5 minutes).',
+  confirmation_required: 'CBE refused automated access earlier: confirm that it has been resolved before choosing Automatic.',
   held_by_another_reviewer_or_closed: 'Another reviewer currently holds this case, or it is closed.',
   not_holder: 'You do not hold this case.',
   reference_invalid: 'Enter the FT reference exactly as printed on the official receipt or statement.',
@@ -645,10 +651,14 @@ const deskErr = (e) => $('desk-msg').replaceChildren(el('div', { class: 'banner 
 function deskSignedOut(why) {
   desk.signedOut = true; desk.state = null; desk.detail = null; desk.open = null; desk.smsOpen.clear();
   for (const id of ['desk-strip', 'desk-body', 'desk-ws']) if ($(id)) $(id).replaceChildren();
+  $('desk').classList.remove('ws-mode');
   $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, el('span', {}, why + ' Merchant SMS and receipts were removed from this page and nothing was submitted. Open a new dashboard link from the bot (/dashboard) to sign in again.'), el('a', { class: 'btn', href: '/dashboard' }, 'Sign in')));
 }
 async function deskFetch(path, init) {
-  const r = await fetch(path, { credentials: 'same-origin', ...(init || {}) });
+  let r;
+  try { r = await fetch(path, { credentials: 'same-origin', ...(init || {}) }); }
+  catch (e) { throw init && init.method === 'POST' ? new Error('outcome_unknown') : e; } // 033J: sent, but no answer came back
+  // A 401/403 is the server refusing before doing anything: the action was not carried out.
   if (r.status === 401) { deskSignedOut('Your dashboard session has ended.'); throw new Error('signed_out'); }
   if (r.status === 403) { deskSignedOut('Your account can no longer review CBE payments.'); throw new Error('forbidden'); }
   return r;
@@ -675,7 +685,7 @@ function deskShell() {
     b.addEventListener('click', () => { desk.tab = k; for (const x of tabs.children) x.setAttribute('aria-pressed', String(x === b)); deskRender(); });
     tabs.append(b);
   }
-  $('desk').append(el('div', { id: 'desk-msg' }), el('div', { id: 'desk-strip', class: 'desk-strip' }), tabs, el('div', { id: 'desk-body' }), el('div', { id: 'desk-ws' }));
+  $('desk').append(el('div', { id: 'desk-expiry' }), el('div', { id: 'desk-msg' }), el('div', { id: 'desk-strip', class: 'desk-strip' }), tabs, el('div', { id: 'desk-body' }), el('div', { id: 'desk-ws' }));
 }
 async function deskPoll() {
   if (!me.cbeReview || desk.inflight || desk.signedOut) return;
@@ -689,32 +699,54 @@ async function deskPoll() {
     if (seq !== desk.seq) return;
     desk.etag = r.headers.get('etag'); desk.state = st; desk.lastOk = Date.now(); desk.offset = Date.now() - Date.parse(st.generatedAt);
     $('desk-msg').replaceChildren();
+    if (desk.open && desk.lookup && !desk.lookup.invalid) wsLookup(desk.lookup.id); // a typed SMS ID follows the queue too
     deskRender();
     if (desk.open && !desk.done) wsFind(); // merchant evidence states follow the queue (only when something changed: not on a 304)
   } catch (e) { if (!desk.signedOut) { deskErr(e); deskStrip(); } } finally { desk.inflight = false; }
+}
+// 033F: one owner control, the mode in effect and why. Each press is one request; the server decides and audits it.
+const MODE_L = { manual: 'Manual verification', manual_fallback: 'Manual fallback, Automatic requested', automatic_operational: 'Automatic verification, operational', automatic_validation_pending: 'Automatic configured, live validation pending', automatic_degraded: 'Automatic verification, needs attention' };
+const HOLD_L = { policy_disabled: 'automatic CBE is disabled in the deployment', processor_disconnected: 'receipt processor disconnected', retrieval_not_configured: 'the processor runs no CBE retrieval', access_refused: 'CBE refused automated access', retrieval_failures: 'repeated retrieval failures' };
+function modeSwitch(m) {
+  const g = el('span', { class: 'mode-switch', role: 'group', 'aria-label': 'CBE verification mode' });
+  const fb = el('span', { class: 'note', role: 'status' });
+  for (const [mode, label] of [['automatic', 'Automatic verification'], ['manual', 'Manual verification']]) {
+    const b = el('button', { class: 'btn ' + (m.requested === mode ? '' : 'ghost'), type: 'button', 'aria-pressed': String(m.requested === mode), 'data-mode': mode }, label);
+    b.addEventListener('click', async () => {
+      const s = desk.state, cm = s.cbeMode || m;
+      let confirmed = false;
+      if (mode === 'manual' && !confirm('New CBE payments will wait for a reviewer here (no time limit) and no new official-receipt retrieval starts. Telebirr stays automatic. ' + s.counts.waiting + ' open case(s) stay here. Continue?')) return;
+      if (mode === 'automatic') {
+        if (cm.confirmRequired) { if (!confirm('CBE REFUSED automated access earlier. Choose Automatic again only if that has been resolved with the bank. Confirm that it has been resolved?')) return; confirmed = true; }
+        else if (!confirm('New CBE payments will be verified automatically from the official receipt once it is ready; if it is not ready, Manual stays in effect and the reason is shown. Open manual cases stay with reviewers. Continue?')) return;
+      }
+      for (const x of g.querySelectorAll('button')) x.disabled = true;
+      fb.textContent = 'Working…';
+      try {
+        const r = await deskPost('/dashboard/api/cbe/mode', confirmed ? { mode, confirm: true } : { mode });
+        const st = r.cbeMode || {};
+        fb.textContent = st.effective === mode ? 'Done: ' + (MODE_L[st.status] || st.status) + '.' : 'Requested ' + mode + '; Manual stays in effect: ' + (HOLD_L[st.hold] || st.hold || 'not ready') + '.';
+        desk.etag = null; deskPoll();
+      } catch (e) { fb.textContent = errText(e); for (const x of g.querySelectorAll('button')) x.disabled = false; }
+    });
+    g.append(b);
+  }
+  g.append(fb);
+  return g;
 }
 function deskStrip() {
   const st = desk.state, strip = $('desk-strip'); if (!strip || !me.cbeReview || desk.signedOut) return;
   const stale = !desk.lastOk || Date.now() - desk.lastOk > 10000;
   const items = [{ k: 'live', text: stale ? 'Stale: last refresh ' + (desk.lastOk ? new Date(desk.lastOk).toLocaleTimeString() : 'never') : 'Live · refreshed ' + new Date(desk.lastOk).toLocaleTimeString(), cls: stale ? 'bad' : 'ok' }];
   if (st) {
-    items.push({ k: 'mode', text: 'Manual CBE verification: ' + (st.manualMode ? 'ON' : 'OFF'), cls: st.manualMode ? 'ok' : 'neutral' });
-    if (!st.manualMode) items.push({ k: 'auto', text: st.automaticReady ? 'Automatic CBE configured' : 'Automatic CBE not ready: CBE payments are not offered', cls: st.automaticReady ? 'neutral' : 'warn' });
+    const m = st.cbeMode || { requested: st.manualMode ? 'manual' : 'automatic', effective: st.manualMode ? 'manual' : 'automatic', status: st.manualMode ? 'manual' : 'automatic_validation_pending', hold: null, readiness: {} };
+    items.push({ k: 'mode', text: 'CBE: ' + (MODE_L[m.status] || m.status) + (m.hold ? ' (' + (HOLD_L[m.hold] || m.hold) + ')' : ''), cls: m.status === 'automatic_operational' || m.status === 'manual' ? 'ok' : m.status === 'automatic_validation_pending' ? 'neutral' : 'warn' });
+    if (m.effective === 'automatic') { const r = m.readiness || {}, issues = [r.processorConnected === false ? 'processor disconnected' : null, r.merchantPhoneConnected === false ? 'merchant phone unavailable' : null, r.recentFailures ? r.recentFailures + ' retrieval failure(s) in the last hour' : null].filter(Boolean); if (issues.length) items.push({ k: 'auto', text: 'Automatic CBE: ' + issues.join(' · '), cls: 'warn' }); }
     items.push({ k: 'count', text: st.counts.waiting + ' waiting · ' + st.counts.aged + ' over 5 min', cls: st.counts.aged ? 'warn' : 'neutral' });
     items.push({ k: 'proc', text: 'Receipt processor ' + (st.processor.recent ? 'in contact' : 'not polling'), cls: st.processor.recent ? 'ok' : 'warn' });
     for (const d of st.devices) { const ok = d.recentContact && d.smsPermission !== false && d.captureReady !== false; items.push({ k: 'dev:' + d.id, text: d.label + ': ' + (d.recentContact ? 'in contact' : 'no recent contact') + (d.smsPermission === false ? ' · SMS permission missing' : '') + (d.captureReady === false ? ' · capture not ready' : ''), cls: ok ? 'ok' : 'warn' }); }
     if (!st.devices.length) items.push({ k: 'nodev', text: 'No merchant phone paired', cls: 'warn' });
-    if (me.cbeSwitch) items.push({ k: 'switch', text: st.manualMode ? 'Switch manual CBE OFF' : 'Switch manual CBE ON', node: () => {
-      const b = el('button', { class: 'btn ghost', type: 'button' });
-      b.addEventListener('click', async () => {
-        const s = desk.state, turnOn = !s.manualMode;
-        const warn = turnOn ? 'New CBE payments will wait for a reviewer here (no time limit) and automatic CBE receipt retrieval stops. Continue?'
-          : 'New CBE payments will use the automatic path' + (s.automaticReady ? '' : ' (NOT ready: CBE payments will not be offered)') + '. ' + s.counts.waiting + ' open manual case(s) stay here until decided. Continue?';
-        if (!confirm(warn)) return;
-        try { await deskPost('/dashboard/api/cbe/mode', { manual: turnOn }); desk.etag = null; deskPoll(); } catch (e) { $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, errText(e))); }
-      });
-      return b;
-    } });
+    if (me.cbeSwitch) items.push({ k: 'switch:' + m.requested + ':' + m.effective + ':' + (m.confirmRequired ? 'c' : ''), node: () => modeSwitch(m) });
   }
   syncStrip(strip, items);
 }
@@ -737,7 +769,7 @@ function deskBody(body, st) {
     syncTable(body, 'sms', [
       { h: 'Received (EAT)', f: (s) => when(s.occurred_at) }, { h: 'Amount', n: 1, f: (s) => s.amount_minor ? etb(s.amount_minor) : 'not parsed' }, { h: 'Account', f: (s) => s.account_ref ? '…' + String(s.account_ref).slice(-4) : '-' },
       { h: 'Reference in SMS', f: (s) => s.reference_norm || 'none: use the official receipt or statement' }, { h: 'State', sig: (s) => s.selection, f: (s) => pill(SEL_L[s.selection][0], SEL_L[s.selection][1]) },
-      { h: 'Text', sig: (s) => desk.smsOpen.has(s.id) ? 'open' : 'view', f: (s) => { if (desk.smsOpen.has(s.id)) return desk.smsOpen.get(s.id); const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'sms:' + s.id }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode, true)); return b; } }], st.sms, (s) => 'sms:' + s.id);
+      { h: 'Text', sig: (s) => desk.smsOpen.has(s.id) ? 'open' : s.has_text ? 'view' : 'expired', f: (s) => { if (desk.smsOpen.has(s.id)) return desk.smsOpen.get(s.id); if (!s.has_text) return el('span', { 'data-expired': s.id, title: EXPIRED_T }, pill('Text expired', 'warn')); const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'sms:' + s.id }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode, true)); return b; } }], st.sms, (s) => 'sms:' + s.id);
     return;
   }
   const rows = st.queue;
@@ -751,7 +783,15 @@ function deskBody(body, st) {
     'Oldest first. Waiting time counts from the first submission, including reopened cases.', (q) => 'prio-' + q.priority + (q.id === desk.open ? ' sel' : ''));
 }
 // Ages tick every second from server time; a refresh never resets them.
-setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) { const t = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (n.textContent !== t) n.textContent = t; } if (desk.lastOk) keepScroll($('desk'), deskStrip); }, 1000);
+// 033J: the session lasts 8 hours from sign-in and is never extended here. Warn 15 minutes ahead; at the end, wipe the page.
+function deskExpiry() {
+  const box = $('desk-expiry'), end = Date.parse(me.sessionExpiresAt || ''); if (!box || !end || desk.signedOut || !desk.lastOk) return; // server time is known only after the first refresh (a wrong device clock must not end it)
+  const left = end - (Date.now() - (desk.offset || 0));
+  if (left <= 0) { box.replaceChildren(); deskSignedOut('Your dashboard session has ended (sessions last 8 hours).'); return; }
+  const t = left > 15 * 60_000 ? '' : 'Your dashboard session ends at ' + new Date(end).toLocaleTimeString() + ' (in ' + Math.max(1, Math.ceil(left / 60_000)) + ' min). Finish or release your current case before then. Afterwards, open a new dashboard link from the bot (/dashboard): the session is not extended.';
+  if ((box.textContent || '') !== t) box.replaceChildren(...(t ? [el('div', { class: 'banner', role: 'status', 'data-expiry': '1' }, t)] : []));
+}
+setInterval(() => { if ($('desk').hidden) return; deskExpiry(); if (desk.signedOut) return; for (const n of document.querySelectorAll('[data-age]')) { const t = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (n.textContent !== t) n.textContent = t; } if (desk.lastOk) keepScroll($('desk'), deskStrip); }, 1000);
 setInterval(() => { if (!$('desk').hidden && !document.hidden) { if (desk.tab === 'customers') custList(); else deskPoll(); } }, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('desk').hidden) deskPoll(); });
 async function smsView(id, where, keep) {
@@ -768,9 +808,21 @@ async function smsView(id, where, keep) {
     where.replaceChildren(box);
   } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
+// 033G: an open case gets the page to itself; the queue (with its tab, filters and scroll position) waits behind "Back to queue".
+const WS_INPUTS = ['ws-ref', 'ws-amt', 'ws-acc', 'ws-st', 'ws-at', 'ws-note', 'ws-ok'];
+const wsSnap = () => WS_INPUTS.map((i) => { const n = $(i); return n ? (n.type === 'checkbox' ? String(n.checked) : n.value) : ''; }).join('\u0001');
+const backB = () => { const b = el('button', { class: 'btn ghost', type: 'button', 'data-back': '1' }, '← Back to queue'); b.addEventListener('click', wsBack); return b; };
+function wsBack() {
+  if (!desk.done && desk.wsInit != null && wsSnap() !== desk.wsInit && !confirm('Discard what you entered for this case? Nothing has been submitted.')) return false;
+  desk.open = null; desk.done = null; desk.detail = null; desk.wsInit = null; desk.lookup = null; $('desk-ws').replaceChildren(); $('desk').classList.remove('ws-mode');
+  deskRender(); scrollTo(0, desk.queueY || 0);
+  return true;
+}
 async function wsOpen(id) {
+  if (!desk.open) desk.queueY = scrollY;
+  $('desk').classList.add('ws-mode');
   // Switching case: the previous case's form goes at once, so nothing can be typed into it while the next one loads.
-  if (desk.open !== id && $('desk-ws')) { desk.detail = null; $('desk-ws').replaceChildren(el('p', { class: 'note', role: 'status' }, 'Loading case…')); }
+  if (desk.open !== id && $('desk-ws')) { desk.detail = null; desk.wsInit = null; $('desk-ws').replaceChildren(el('div', { class: 'ws-top' }, backB()), el('p', { class: 'note', role: 'status' }, 'Loading case…')); $('desk').scrollIntoView({ block: 'start' }); }
   desk.open = id; desk.done = null; desk.find.page = 0;
   try {
     const d = await deskGet('/dashboard/api/cbe/claims/' + encodeURIComponent(id));
@@ -869,14 +921,15 @@ function wsRender() {
   esc.addEventListener('click', () => { const note = prompt('Why escalate? (3+ characters)'); if (note && note.trim().length >= 3) act(esc, '/escalate', { note: note.trim() }, 'Escalated to the owner: the case stays in the queue, marked Escalated.'); });
   let reassign = null;
   if (me.cbeSwitch) { reassign = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'reassign' }, 'Free case (owner)'); reassign.addEventListener('click', () => act(reassign, '/lease', { action: 'reassign' }, 'Case freed for another reviewer.')); }
-  const closeB = el('button', { class: 'btn ghost', type: 'button', 'data-close': '1' }, 'Close workspace');
-  closeB.addEventListener('click', () => { desk.open = null; desk.done = null; ws.replaceChildren(); deskRender(); });
+  const closeB = el('button', { class: 'btn ghost', type: 'button', 'data-close': '1' }, 'Back to queue');
+  closeB.addEventListener('click', wsBack);
   const actions = el('div', { class: 'panel act' }, el('h3', {}, 'Verification and decision'), el('div', { id: 'ws-live', 'aria-live': 'polite' }), f,
     el('div', { class: 'row' }, take, release, reassign, verify), el('p', { id: 'ws-why', class: 'why', 'aria-live': 'polite' }), el('div', { id: 'ws-fb' }), el('div', { id: 'ws-delivery', 'aria-live': 'polite' }),
     el('h3', {}, 'Other decisions'), el('div', { class: 'row' }, decide('resubmission_requested', 'Request clearer receipt or reference', 'ghost'), decide('transaction_already_used', 'Reject: transaction already used', 'danger'), decide('insufficient_amount', 'Reject: insufficient amount', 'danger'),
       decide('wrong_receiving_account', 'Reject: wrong receiving account', 'danger'), decide('failed_payment', 'Reject: failed, reversed or invalid', 'danger'), decide('payment_not_found', 'Reject: payment not found', 'danger'), esc),
     el('div', { class: 'row' }, closeB));
-  ws.replaceChildren(el('h2', { class: 'sec' }, 'Verification workspace · ' + c.id), el('div', { class: 'ws ws3' }, left, mid, actions));
+  ws.replaceChildren(el('div', { class: 'ws-top' }, backB(), el('h2', { class: 'sec', style: 'margin:0' }, 'Verification workspace · ' + c.id)), el('div', { class: 'ws ws3' }, left, mid, actions));
+  desk.wsInit = wsSnap();
   wsLive();
 }
 /** 032C: one page of merchant SMS for this case, from the server. Late answers are dropped; rows are reconciled by id. */
@@ -911,7 +964,7 @@ function wsResults(box, rows) {
     }
     const head = when(s.occurred_at) + ' · ' + (s.amount_minor ? etb(s.amount_minor) : 'amount not parsed') + (s.matchesFee ? ' · exact fee' : '');
     const sub = (s.account_ref ? 'account …' + String(s.account_ref).slice(-4) + ' · ' : '') + SEL_L[s.selection][0] + (s.reservedForCase ? ' for this case' : s.reservedByMe ? ' by you' : s.selection === 'reserved' ? ' by another reviewer' : '') + ' · ' + s.id;
-    const ref = s.referenceInSms ? 'FT reference in this SMS: ' + s.reference_norm : 'No FT reference in this SMS: open the official receipt (View text) to read it.';
+    const ref = !s.has_text ? 'Text expired (retention): verify with a fresh merchant statement or escalate.' : s.referenceInSms ? 'FT reference in this SMS: ' + s.reference_norm : 'No FT reference in this SMS: open the official receipt (View text) to read it.';
     const [b, d1, d2, holder] = row.firstChild.children;
     if (b.textContent !== head) b.textContent = head;
     if (d1.textContent !== sub) d1.textContent = sub;
@@ -937,6 +990,29 @@ async function wsReserve(smsId, btn) {
     else { $('ws-sms').value = smsId; wsFb('SMS reserved for this case for 5 minutes. It is selected below.', 'ok'); }
     desk.etag = null;
   } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); } finally { desk.busy = false; btn.removeAttribute('aria-busy'); btn.textContent = label; if (!desk.signedOut) { await deskPoll(); await wsFind(); } }
+}
+/** 033H: the exact status of a typed SMS ID, from the server (never its text). Debounced; a late answer for an older ID is dropped. */
+function smsStatus(s, lk) {
+  if (!s) return lk && lk.none ? (lk.invalid ? 'not a valid SMS ID' : 'not found') : 'looking up…';
+  const st = s.selection === 'reserved' ? (s.reserved_by === me.actor && (s.reservedForCase || s.reserved_for === desk.open) ? 'reserved for this case' : 'reserved for another case') : s.selection === 'consumed' ? 'used' : s.selection === 'disputed' ? 'disputed' : 'available';
+  return st + (s.has_text ? '' : ' · text expired (facts kept)');
+}
+let lookT;
+function wsLookup(id) {
+  const prev = desk.lookup && desk.lookup.id === id ? desk.lookup : null; // a refresh keeps showing the last answer until the new one
+  desk.lookup = { id, sms: prev ? prev.sms : null, none: prev ? prev.none : false };
+  clearTimeout(lookT);
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) { desk.lookup.none = true; desk.lookup.invalid = true; return; }
+  const seq = ++desk.lookSeq;
+  lookT = setTimeout(async () => {
+    try {
+      const r = await deskGet('/dashboard/api/cbe/sms?' + new URLSearchParams({ claim: desk.open, q: id, state: 'all' }));
+      if (seq !== desk.lookSeq || !desk.lookup || desk.lookup.id !== id) return;
+      const hit = r.results.find((x) => x.id === id);
+      desk.lookup = { id, sms: hit || null, none: !hit };
+    } catch (e) { if (seq === desk.lookSeq && desk.lookup && desk.lookup.id === id) desk.lookup = { id, sms: null, none: true, invalid: e.message === 'invalid_search' }; }
+    wsLive();
+  }, 300);
 }
 /** 032E/H: the case was decided here. The workspace stays as a summary; the customer messages are followed until Telegram answers. */
 function wsDone(summary) {
@@ -964,7 +1040,9 @@ function wsLive() {
   const q = st.queue.find((x) => x.id === desk.open);
   const taken = (s) => s.selection === 'consumed' || s.selection === 'disputed' || (s.selection === 'reserved' && s.reserved_by !== me.actor);
   const chosen = $('ws-sms') ? $('ws-sms').value.trim() : '';
-  const sms = chosen ? (st.sms.find((x) => x.id === chosen) || (desk.found || []).find((x) => x.id === chosen)) : null;
+  const lk = desk.lookup && desk.lookup.id === chosen ? desk.lookup : null;
+  const sms = chosen ? (st.sms.find((x) => x.id === chosen) || (desk.found || []).find((x) => x.id === chosen) || (lk && lk.sms) || null) : null;
+  if (chosen && !sms && !lk) wsLookup(chosen);
   const gone = !q && !desk.done, other = !!q && q.leased && q.assigned_to !== me.actor, mine = !!q && q.leased && q.assigned_to === me.actor, smsBad = !!sms && taken(sms);
   const text = desk.done ? 'Decided on this page: ' + desk.done.summary
     : gone ? 'This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled.'
@@ -977,6 +1055,7 @@ function wsLive() {
   const v = (id) => ($(id) ? $(id).value.trim() : '');
   const credit = desk.detail && desk.detail.credit;
   const why = desk.done ? '' : gone ? 'This case is closed.' : other ? 'Another reviewer currently holds this case.' : !mine ? 'Take this case before verifying.'
+    : chosen && !sms ? (lk && lk.none ? 'No merchant SMS has this ID: check it, or reserve one from the evidence list.' : 'Looking up this SMS ID…')
     : smsBad ? (sms.selection === 'consumed' ? 'This transaction has already been used: choose another SMS.' : 'This SMS is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + ': choose another.')
     : credit && credit.status === 'allocated' ? 'This transaction has already been used.'
     : !chosen && !(credit && credit.status === 'available') ? 'Select valid merchant evidence: reserve the SMS for this payment.'
@@ -988,7 +1067,7 @@ function wsLive() {
     if (b.disabled !== off) b.disabled = off;
   }
   if ($('ws-why')) { const t = why ? 'Verify is unavailable: ' + why : ''; if ($('ws-why').textContent !== t) $('ws-why').textContent = t; }
-  if ($('ws-chosen')) { const t = chosen ? 'Selected SMS: ' + chosen + (sms ? ' · ' + SEL_L[sms.selection][0] + (sms.amount_minor ? ' · ' + etb(sms.amount_minor) : '') : '') : 'No SMS selected yet.'; if ($('ws-chosen').textContent !== t) $('ws-chosen').textContent = t; }
+  if ($('ws-chosen')) { const t = chosen ? 'Selected SMS: ' + chosen + ' · ' + smsStatus(sms, lk) + (sms && sms.amount_minor ? ' · ' + etb(sms.amount_minor) : '') : 'No SMS selected yet.'; if ($('ws-chosen').textContent !== t) $('ws-chosen').textContent = t; }
   for (const row of ws.querySelectorAll('[data-sms]')) {
     const s = (desk.found || []).find((x) => x.id === row.dataset.sms) || st.sms.find((x) => x.id === row.dataset.sms), b = row.querySelector('button[data-reserve]');
     if (!s || !b || b.getAttribute('aria-busy')) continue;

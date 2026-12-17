@@ -54,6 +54,8 @@
     "demo:031": "vitest run --config vitest.evidence.config.ts tests/evidence/manual-cbe-031/demo-server.evidence.ts",
     "evidence:032": "vitest run --config vitest.evidence.config.ts tests/evidence/support-desk-032/capture.evidence.ts",
     "demo:032": "vitest run --config vitest.evidence.config.ts tests/evidence/support-desk-032/demo-server.evidence.ts",
+    "evidence:033": "vitest run --config vitest.evidence.config.ts tests/evidence/payment-performance-033/capture.evidence.ts",
+    "bench:033": "vitest run --config vitest.evidence.config.ts tests/evidence/payment-performance-033/browser-bench.evidence.ts",
     "receipt:demo": "node scripts/receipt-demo.mjs",
     "qa:interactive": "node scripts/qa-interactive.mjs",
     "qa:fixtures": "node scripts/qa-interactive.mjs --verify"

@@ -1173,10 +1173,10 @@ describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
     clock.now = () => T0 + ATTEMPT_DEADLINE_MS + 1_000;
     await runScheduled(env, '* * * * *');
     expect(q(`SELECT status, review_reason FROM payment_claims`)).toEqual({ status: 'rejected', review_reason: 'verification_timeout' });
-    expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('idle'); // not before the backoff
-    clock.now = () => T0 + 5 * 60_000;
+    // 033C changed this from "idle until 5 min": the first retry is due after 30 s, so it runs here; the next waits 5 minutes.
     expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('done');
     expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 2, last_error: 'network' }); // JSON 503, then the page host down too: still transient
+    expect(await run(async () => ({ ok: false, error: 'unavailable', status: 503 }))).toBe('idle'); // not before the backoff
     clock.now = () => T0 + 35 * 60_000;
     expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('done'); // service back
     expect(mt()).toMatchObject({ enrichment_status: 'enriched', attempts: 3 });
@@ -1193,7 +1193,7 @@ describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
   it('429 is retried with the same backoff; 401 and 403 end at once, no retry and no other route (never circumvented)', async () => {
     await cbeMerchantSms();
     await run(async () => ({ ok: false, error: 'unavailable', status: 429 }));
-    expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 1, next_attempt_at: new Date(T0 + 5 * 60_000).toISOString() });
+    expect(mt()).toMatchObject({ enrichment_status: 'pending', attempts: 1, next_attempt_at: new Date(T0 + 30_000).toISOString() }); // 033C: 30 s first retry
     for (const status of [401, 403]) {
       ({ env, db } = makeEnv({ ...STAGING }));
       phone = await pairDevice(env);

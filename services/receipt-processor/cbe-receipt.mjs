@@ -373,7 +373,7 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
   if (detail) {
     const t0 = Date.now();
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
-    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}) });
+    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
     // CBE refused (or, through the browser, challenged): final, no other route tried (017, MC-CBE-BROWSER-002)
@@ -440,7 +440,7 @@ export function serialReader(reader) {
  * Lease -> retrieve/read -> post, one receipt per call. Returns 'idle' (nothing due), 'done' or 'error'. Transient
  * failures are the Worker's to retry (bounded attempts with backoff); this never loops on a receipt itself.
  */
-export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, detail = null, log = () => {}, pageFallback = true }) {
+export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt, detail = null, log = () => {}, pageFallback = true, onLease = () => {} }) {
   async function runOnce() {
     let job;
     try {
@@ -448,6 +448,7 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
       if (res.status === 204) return 'idle';
       if (res.status !== 200) return log(`enrichment lease: worker_http_status=${res.status}`), 'error';
       job = await res.json();
+      onLease(job); // 033N: counts and the Worker's ageMs only
     } catch (e) {
       return log(`enrichment lease failed (${e?.name ?? 'error'})`), 'error';
     }
@@ -457,7 +458,7 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
     // 027: a failure carries CBE's own status code (number only) so the Worker's audit and alert can name it; a pre-027 Worker
     // refuses the extra field (400), so the result is sent once more without it.
     const status = trace.findLast?.((s) => Number.isInteger(s.status))?.status;
-    const withStatus = !result.ok && Number.isInteger(status) && status >= 100 && status <= 599 ? { ...result, httpStatus: status } : null;
+    const withStatus = !result.ok && Number.isInteger(status) && status >= 100 && status <= 599 ? { ...result, httpStatus: status, ...(trace.some((s) => s.refused) ? { refused: true } : {}) } : null;
     const post = (body) => api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(body) });
     try {
       let res = await post(withStatus ?? result);

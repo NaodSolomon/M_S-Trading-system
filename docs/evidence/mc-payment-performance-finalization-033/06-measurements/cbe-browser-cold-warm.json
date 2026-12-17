@@ -1,0 +1,29 @@
+{
+  "note": "Local headless Chromium against a local mock receipt page (route layer). Not CBE, not the VPS.",
+  "perReceiptMs": [
+    1930,
+    1493,
+    2275,
+    1179,
+    2458
+  ],
+  "pooledMs": [
+    799,
+    180,
+    189,
+    226,
+    193,
+    181,
+    195,
+    207,
+    192,
+    207
+  ],
+  "perReceiptMedianMs": 1930,
+  "warmMedianMs": 193,
+  "firstPooledMs": 799,
+  "browserStarts": {
+    "perReceipt": 5,
+    "pooled": 1
+  }
+}

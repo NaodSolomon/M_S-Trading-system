@@ -17,7 +17,7 @@ describe('MC-LIVE-CORRECTIONS-020: CBE enrichment diagnostics', () => {
     for (const status of [401, 403]) {
       const { result, trace, line } = await traced(async () => ({ ok: false, error: 'http_error', status }), page({ ok: true, kind: 'html', body: Buffer.from('<p>never</p>') }));
       expect(result).toEqual({ ok: false, error: 'http_error' }); // the Worker contract is unchanged: no status in what is posted
-      expect(trace).toEqual([{ route: 'json', status, error: 'http_error', ms: expect.any(Number) }]);
+      expect(trace).toEqual([{ route: 'json', status, error: 'http_error', ms: expect.any(Number), refused: true }]); // 033F: a refusal is marked so the Worker latches Manual
       expect(line).toContain(`cbe_http_status=${status}`);
       expect(line).toContain('outcome=http_error retryable=false');
     }

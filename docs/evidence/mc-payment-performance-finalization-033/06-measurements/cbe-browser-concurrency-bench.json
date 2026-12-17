@@ -1,0 +1,113 @@
+{
+  "generatedAt": "2026-12-17T11:43:29.772Z",
+  "note": "LOCAL Windows workstation, headless Chromium, mock receipt site, modeled 2 s API delay. Not CBE, not the VPS.",
+  "rows": [
+    {
+      "label": "per_receipt (pre-033), 1 slot",
+      "receipts": 12,
+      "modeledApiDelayMs": 2000,
+      "wallMs": 35986,
+      "receiptsPerMinute": 20,
+      "latencyIncludingQueueMs": {
+        "p50": 18357,
+        "p95": 35986,
+        "max": 35986
+      },
+      "chromiumPeakExtraMb": 180,
+      "nodeCpuMs": 1703
+    },
+    {
+      "label": "persistent pool, CBE_RETRIEVAL_CONCURRENCY=1",
+      "receipts": 12,
+      "modeledApiDelayMs": 2000,
+      "wallMs": 25792,
+      "receiptsPerMinute": 28,
+      "latencyIncludingQueueMs": {
+        "p50": 12963,
+        "p95": 25792,
+        "max": 25792
+      },
+      "chromiumPeakExtraMb": 189,
+      "nodeCpuMs": 484,
+      "pool": {
+        "browserStarts": 1,
+        "peakActive": 1,
+        "contextCleanupFailures": 0,
+        "coldMs": {
+          "n": 1,
+          "p50": 2269,
+          "p95": 2269,
+          "max": 2269
+        },
+        "warmMs": {
+          "n": 11,
+          "p50": 2137,
+          "p95": 2152,
+          "max": 2152
+        }
+      }
+    },
+    {
+      "label": "persistent pool, CBE_RETRIEVAL_CONCURRENCY=2",
+      "receipts": 12,
+      "modeledApiDelayMs": 2000,
+      "wallMs": 13018,
+      "receiptsPerMinute": 55,
+      "latencyIncludingQueueMs": {
+        "p50": 6585,
+        "p95": 13018,
+        "max": 13018
+      },
+      "chromiumPeakExtraMb": 253,
+      "nodeCpuMs": 375,
+      "pool": {
+        "browserStarts": 1,
+        "peakActive": 2,
+        "contextCleanupFailures": 0,
+        "coldMs": {
+          "n": 1,
+          "p50": 2281,
+          "p95": 2281,
+          "max": 2281
+        },
+        "warmMs": {
+          "n": 11,
+          "p50": 2147,
+          "p95": 2297,
+          "max": 2297
+        }
+      }
+    },
+    {
+      "label": "persistent pool, CBE_RETRIEVAL_CONCURRENCY=4",
+      "receipts": 12,
+      "modeledApiDelayMs": 2000,
+      "wallMs": 6709,
+      "receiptsPerMinute": 107,
+      "latencyIncludingQueueMs": {
+        "p50": 4509,
+        "p95": 6709,
+        "max": 6709
+      },
+      "chromiumPeakExtraMb": 378,
+      "nodeCpuMs": 500,
+      "pool": {
+        "browserStarts": 1,
+        "peakActive": 4,
+        "contextCleanupFailures": 0,
+        "coldMs": {
+          "n": 1,
+          "p50": 2328,
+          "p95": 2328,
+          "max": 2328
+        },
+        "warmMs": {
+          "n": 11,
+          "p50": 2161,
+          "p95": 2374,
+          "max": 2374
+        }
+      }
+    }
+  ]
+}

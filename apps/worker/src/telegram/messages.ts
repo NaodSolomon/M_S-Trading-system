@@ -189,17 +189,18 @@ export const MESSAGES = {
     en: '⚠️ We checked the merchant account and could not find this payment. If you have already paid, please do not pay again. You can submit it again after 24 hours, or contact support.',
     am: '⚠️ የነጋዴውን ሂሳብ አጣርተን ይህን ክፍያ ማግኘት አልቻልንም። አስቀድመው ከከፈሉ እባክዎ እንደገና አይክፈሉ። ከ24 ሰዓት በኋላ እንደገና ማስገባት ይችላሉ፣ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
-  // 032 (D7): specific wording for two reviewer decisions that used the generic EN-29. English from the work order; Amharic proposed
-  // (template review only, not yet checked by a fluent speaker). Same buttons as EN-29: send again, support.
+  // 032 (D7): specific wording for two reviewer decisions that used the generic EN-29. English from the work order. Amharic
+  // founder-approved in MC-PAYMENT-PERFORMANCE-FINALIZATION-033 (not certified by a professional translator); keep it verbatim.
+  // Same buttons as EN-29: send again, support.
   manual_wrong_account: {
     ids: 'P-032-01',
-    approved: false,
+    approved: true,
     en: '⚠️ We could not verify that this payment was received through our designated receiving account. Please check your receipt or contact customer support.',
     am: '⚠️ ይህ ክፍያ በተመደበው የመቀበያ ሂሳባችን በኩል መድረሱን ማረጋገጥ አልቻልንም። እባክዎ ደረሰኝዎን ያረጋግጡ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
   manual_failed: {
     ids: 'P-032-02',
-    approved: false,
+    approved: true,
     en: '⚠️ We could not confirm that this transaction was successfully completed. Please check its status with your payment provider or contact customer support.',
     am: '⚠️ ይህ ግብይት በተሳካ ሁኔታ መጠናቀቁን ማረጋገጥ አልቻልንም። እባክዎ የግብይቱን ሁኔታ ከክፍያ አገልግሎት ሰጪዎ ጋር ያረጋግጡ ወይም የደንበኞች ድጋፍን ያነጋግሩ።',
   },
