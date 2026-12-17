@@ -34,7 +34,7 @@ beforeEach(async () => {
 
 describe('merchant sender authorization', () => {
   it('defaults to no authorized sender: nothing is captured and the heartbeat hands the phone an empty list', async () => {
-    expect((await heartbeat()).json.config).toEqual({ senders: [] });
+    expect((await heartbeat()).json.config).toEqual({ senders: [], providers: {} });
     const r = await sendEvents(env, d, [raw(GOOD)]);
     expect(r.json.acks?.[0]).toMatchObject({ status: 'rejected', reason: 'sender_not_authorized' });
     expect(q(`SELECT count(*) n FROM sms_candidates`)).toEqual({ n: 0 });
@@ -42,7 +42,7 @@ describe('merchant sender authorization', () => {
 
   it('accepts only the owner-configured sender; the heartbeat returns it; another sender is rejected', async () => {
     env.MERCHANT_SMS_SENDERS = `${SENDER}:cbe`;
-    expect((await heartbeat()).json.config).toEqual({ senders: [SENDER] });
+    expect((await heartbeat()).json.config).toEqual({ senders: [SENDER], providers: { [SENDER]: 'cbe' } });
     expect((await sendEvents(env, d, [raw(GOOD, { sender: 'SOMEONE-ELSE' })])).json.acks?.[0]).toMatchObject({ status: 'rejected', reason: 'sender_not_authorized' });
     expect((await sendEvents(env, d, [raw(GOOD)])).json.acks?.[0]).toMatchObject({ status: 'accepted' });
   });

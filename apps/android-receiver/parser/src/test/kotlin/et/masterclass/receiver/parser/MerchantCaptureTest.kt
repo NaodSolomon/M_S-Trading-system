@@ -33,9 +33,11 @@ class MerchantCaptureTest {
     }
 
     @Test fun amountWithoutClearIncomingDirectionStaysOnThePhone() {
-        assertEquals(MerchantCapture.Decision.AMBIGUOUS, MerchantCapture.screen("TESTSENDER", "Your balance is ETB 1,200.00", authorized))
+        // Both directions named, or none: ambiguous (only a content-free notice leaves the phone, see IntakeRoute).
         assertEquals(MerchantCapture.Decision.AMBIGUOUS, MerchantCapture.screen("TESTSENDER", "You have received ETB 10 and sent ETB 5", authorized))
-        assertEquals(MerchantCapture.Decision.AMBIGUOUS, MerchantCapture.screen("TESTSENDER", "ETB 500.00 debited from your account", authorized))
+        assertEquals(MerchantCapture.Decision.AMBIGUOUS, MerchantCapture.screen("TESTSENDER", "Your balance is ETB 1,200.00", authorized))
+        // Only an outgoing word: the merchant's own debit or transfer, never reported.
+        assertEquals(MerchantCapture.Decision.REJECTED, MerchantCapture.screen("TESTSENDER", "ETB 500.00 debited from your account", authorized))
     }
 
     @Test fun unknownTemplateWordingStillCapturesWhenItPositivelyLooksLikeAPayment() =

@@ -21,4 +21,14 @@ class ReceiverStatusTest {
         assertEquals(ReceiverState.STALE, of(lastSync = now - ReceiverStatus.STALE_AFTER_MS - 1))
         assertEquals(ReceiverState.OPERATIONAL, of(lastSync = now - ReceiverStatus.STALE_AFTER_MS))
     }
+
+    @Test
+    fun captureNotReadyIsNeverShownAsOperational() {
+        val notReady = { queued: Int, lastSync: Long -> ReceiverStatus.of(true, true, queued, 0, lastSync, 0, null, now, captureReady = false) }
+        assertEquals(ReceiverState.CAPTURE_NOT_READY, notReady(0, now - 60_000))
+        assertEquals(ReceiverState.CAPTURE_NOT_READY, notReady(3, 0))
+        // Pairing and permission come first; a refused device still needs action first.
+        assertEquals(ReceiverState.PERMISSION_REQUIRED, ReceiverStatus.of(true, false, 0, 0, now, 0, null, now, captureReady = false))
+        assertEquals(ReceiverState.ACTION_REQUIRED, ReceiverStatus.of(true, true, 0, 0, now, 0, "refused", now, captureReady = false))
+    }
 }

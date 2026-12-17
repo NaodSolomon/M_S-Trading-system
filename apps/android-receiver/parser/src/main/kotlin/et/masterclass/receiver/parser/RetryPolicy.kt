@@ -16,3 +16,9 @@ object RetryPolicy {
         else -> minOf(FIRST_S shl minOf(failures - 1, 3), CAP_S)
     }
 }
+
+/** Server clock minus phone clock from an HTTP Date header (1 s resolution); skews up to a minute are left alone. */
+object ClockSkew {
+    const val TOLERANCE_MS = 60_000L
+    fun offset(serverMillis: Long, phoneMillis: Long): Long = (serverMillis - phoneMillis).let { if (kotlin.math.abs(it) > TOLERANCE_MS) it else 0L }
+}

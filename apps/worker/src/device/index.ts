@@ -12,6 +12,7 @@ import { processOutbox } from '../jobs/outbox.ts';
 import { NEVER_CAPTURE, extractSms } from './sms.ts';
 import { enrichmentStmt } from '../merchant/index.ts';
 import { pendingCandidateStmt } from '../merchant/sms-extraction.ts';
+import { recordAcks } from './health.ts';
 
 const MAX_BODY = 64 * 1024;
 const FRESHNESS_MS = 5 * 60_000;
@@ -255,6 +256,7 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
     const acks: EventAck[] = [];
     for (const ev of parsed.data.events) acks.push(await ingest(c.env, req.deviceId, ev));
+    await recordAcks(c.env, req.deviceId, acks); // MC-TELEBIRR-RECEIVER-001: server-side receipt counters (never throws)
     try {
       c.executionCtx.waitUntil(processOutbox(c.env));
     } catch {
@@ -269,8 +271,11 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     const hb = deviceHeartbeat.safeParse(req.json);
     if (!hb.success) return c.json({ error: 'invalid_request' }, 400);
     await c.env.DB.prepare('UPDATE devices SET last_status = ? WHERE id = ?').bind(JSON.stringify({ ...hb.data, at: nowIso() }), req.deviceId).run();
-    // The receiver learns its authorized sender ids here (empty until the owner configures MERCHANT_SMS_SENDERS).
-    return c.json({ ok: true, config: { senders: Object.keys(config(c.env).merchantSenders) } });
+    // The receiver learns its authorized sender ids here (empty until the owner configures MERCHANT_SMS_SENDERS), and the
+    // provider of each verified one (MC-TELEBIRR-RECEIVER-001: so an unclear message can be reported without its text).
+    const senders = config(c.env).merchantSenders;
+    const providers = Object.fromEntries(Object.entries(senders).filter(([, p]) => p !== null));
+    return c.json({ ok: true, config: { senders: Object.keys(senders), providers } });
   });
 
   // Verified payments for this device, as the backend knows them: a credit that an admin allocated to an enrollment.

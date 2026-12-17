@@ -7,8 +7,10 @@ import android.provider.Telephony
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import et.masterclass.receiver.parser.IntakeRoute
 import et.masterclass.receiver.parser.MerchantCapture
 import et.masterclass.receiver.parser.ParseResult
+import et.masterclass.receiver.parser.Provider
 import et.masterclass.receiver.parser.SmsParser
 import et.masterclass.receiver.parser.eventId
 import et.masterclass.receiver.parser.toEventJson
@@ -37,39 +39,44 @@ class SmsReceiver : BroadcastReceiver() {
 
 /**
  * The one path for every channel: parse, count, queue what parsed, wake the sync. Counters are numbers only
- * (WO-160 stage diagnostics); message text is queued (encrypted) only for a screened raw capture and never logged. A notification only forwards a recognised
- * credit or reversal: an unrecognised bank message is already reported once by the SMS channel.
+ * (WO-160 stage diagnostics, MC-TELEBIRR-RECEIVER-001 reasons); message text is queued (encrypted) only for a screened raw
+ * capture and never logged. A notification only forwards a recognised credit or reversal: an unrecognised bank message is
+ * already reported once by the SMS channel.
  */
 object Intake {
     fun handle(context: Context, sender: String, ts: Long, body: String, channel: String, parts: Int = 1) {
         val prefs = Prefs(context)
         val result = SmsParser.parse(sender, body, ACTIVE_TEMPLATES)
-        val recognised = result is ParseResult.Credit || result is ParseResult.Reversal
-        // MC-SMS-FASTTRACK-002: an unrecognised template from an owner-authorized merchant sender, after the owner's consent,
-        // is screened on the phone; only a positive incoming-payment match is queued as raw text for the backend.
-        val decision = if (channel == "sms" && !recognised && prefs.captureOn) MerchantCapture.screen(sender, body, prefs.senders) else null
-        if (channel == "sms") {
-            prefs.count("received")
-            prefs.count(when {
-                recognised -> "parsed"
-                decision == MerchantCapture.Decision.CAPTURE -> "captured"
-                decision == MerchantCapture.Decision.AMBIGUOUS -> "ambiguous" // kept off the network; counted only
-                result is ParseResult.Unparsed -> "unparsed"
-                else -> "ignored"
-            })
-        } else if (recognised) prefs.count("notifications")
-        if (decision == MerchantCapture.Decision.CAPTURE) {
-            val rawId = eventId(sender, ts, body)
-            if (!EventQueue(context).add(rawId, MerchantCapture.toRawEventJson(rawId, sender, body, ts, parts))) prefs.dropped = prefs.dropped + 1
-            prefs.lastSmsAt = ts
-            SyncWorker.enqueue(context)
+        // The event id keeps the service-centre time (stable across a duplicate broadcast); occurredAt never lies in the future.
+        val at = IntakeRoute.occurredAt(ts, System.currentTimeMillis() + prefs.clockOffsetMs)
+        if (channel != "sms") {
+            if (result !is ParseResult.Credit && result !is ParseResult.Reversal) return
+            prefs.count("notifications")
+            val id = "ntf-" + eventId(sender, ts, body).removePrefix("sms-")
+            toEventJson(result, id, at, BuildConfig.SYNTHETIC, channel)?.let { queue(context, prefs, id, it, at) }
             return
         }
-        if (channel != "sms" && !recognised) return
-        val id = eventId(sender, ts, body).let { if (channel == "sms") it else "ntf-" + it.removePrefix("sms-") }
-        val json = toEventJson(result, id, ts, BuildConfig.SYNTHETIC, channel) ?: return
-        if (!EventQueue(context).add(id, json)) prefs.dropped = prefs.dropped + 1
-        prefs.lastSmsAt = ts
+        prefs.count("received")
+        // MC-SMS-FASTTRACK-002: an owner-authorized sender's message is screened on the phone; only a positive incoming
+        // payment leaves as text, and only after consent. Screening without consent only picks the counter.
+        val route = IntakeRoute.of(result, MerchantCapture.screen(sender, body, prefs.senders), prefs.captureConsentAt > 0)
+        prefs.count(route.stage)
+        if (route.stage.startsWith("ign")) prefs.count("ignored") // the pre-022 total, still read by older dashboards
+        val id = eventId(sender, ts, body)
+        val json = when (route.action) {
+            IntakeRoute.Action.EVENT -> toEventJson(result, id, at, BuildConfig.SYNTHETIC)
+            IntakeRoute.Action.RAW -> MerchantCapture.toRawEventJson(id, sender, body, at, parts)
+            IntakeRoute.Action.NOTICE -> ((result as? ParseResult.Unparsed)?.provider ?: prefs.provider(sender))
+                ?.let { toEventJson(ParseResult.Unparsed(it), id, at, BuildConfig.SYNTHETIC) }
+            IntakeRoute.Action.NONE -> null
+        } ?: return
+        queue(context, prefs, id, json, at)
+    }
+
+    private fun queue(context: Context, prefs: Prefs, id: String, json: String, at: Long) {
+        // A Keystore or storage failure is counted as a drop (visible on the phone and to the admin) instead of crashing the broadcast.
+        if (runCatching { EventQueue(context).add(id, json) }.getOrDefault(false)) prefs.count("queued") else prefs.dropped = prefs.dropped + 1
+        prefs.lastSmsAt = at
         SyncWorker.enqueue(context)
     }
 }
@@ -87,9 +94,23 @@ class Prefs(context: Context) {
     var captureConsentAt: Long get() = sp.getLong("consentAt", 0); set(v) = sp.edit().putLong("consentAt", v).apply()
     val captureOn: Boolean get() = captureConsentAt > 0 && senders.isNotEmpty()
     var senders: Set<String> get() = sp.getStringSet("senders", emptySet()).orEmpty().toSet(); set(v) = sp.edit().putStringSet("senders", v.map { it.trim().uppercase() }.toSet()).apply()
+    /** Provider of each authorized sender ("127=telebirr"), from the heartbeat reply of a 022+ Worker; empty from an older one. */
+    var providers: Set<String> get() = sp.getStringSet("providers", emptySet()).orEmpty().toSet(); set(v) = sp.edit().putStringSet("providers", v).apply()
+    fun provider(sender: String): Provider? = providers.firstOrNull { it.substringBefore('=') == sender.trim().uppercase() }
+        ?.substringAfter('=')?.let { wire -> Provider.entries.firstOrNull { it.wire == wire } }
+    /** Server clock minus phone clock, from the server's Date header; requests are signed with the corrected time. */
+    var clockOffsetMs: Long get() = sp.getLong("clockOffset", 0); set(v) = sp.edit().putLong("clockOffset", v).apply()
+    var lastAckAt: Long get() = sp.getLong("lastAck", 0); set(v) = sp.edit().putLong("lastAck", v).apply()
     fun stage(name: String): Int = sp.getInt("stage_$name", 0)
-    fun count(name: String) = sp.edit().putInt("stage_$name", stage(name) + 1).apply()
-    fun stages(): Map<String, Int> = listOf("received", "ignored", "unparsed", "parsed", "notifications").associateWith(::stage)
+    fun count(name: String, n: Int = 1) = sp.edit().putInt("stage_$name", stage(name) + n).apply()
+    fun stages(names: List<String> = ALL_STAGES): Map<String, Int> = names.associateWith(::stage)
+
+    companion object {
+        /** Accepted by every Worker since WO-160. */
+        val LEGACY_STAGES = listOf("received", "ignored", "unparsed", "parsed", "notifications")
+        /** MC-TELEBIRR-RECEIVER-001: why a message was not forwarded, and what happened to the ones that were. */
+        val ALL_STAGES = LEGACY_STAGES + listOf("captured", "ambiguous", "ignSender", "ignNotPayment", "ignCaptureOff", "queued", "sent", "accepted", "duplicate", "rejected")
+    }
 }
 
 /** Device signing identity: P-256 key generated inside Android Keystore; the private key is not exportable. */

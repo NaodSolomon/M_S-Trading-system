@@ -192,6 +192,16 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // After an app update, a restart or a reboot: keep the heartbeat scheduled and upload anything already queued
+        // (only the app's own queue; the inbox is never read). Same unique works, so this never duplicates them.
+        if (prefs.deviceId != null) {
+            SyncWorker.schedulePeriodic(this)
+            if (EventQueue(this).size() > 0) SyncWorker.enqueue(this)
+        }
+    }
+
     override fun onResume() { super.onResume(); ui.post(ticker) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(ticker) }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = refresh()
@@ -199,7 +209,8 @@ class MainActivity : Activity() {
     private fun confirmPair(url: String, code: String) {
         if (prefs.deviceId == null) return pair(url, code)
         AlertDialog.Builder(this).setTitle("Pair this phone again?")
-            .setMessage("A new key replaces the current one. The current pairing stops working and any messages still waiting stay on this phone.")
+            .setMessage("A new key replaces the current one. The current pairing stops working and any messages still waiting stay on this phone.\n\n" +
+                "This phone becomes a NEW device for the server: its link to the merchant account must be set up again by the admin before payments are recognized automatically. Pair again only if the admin asked you to.")
             .setPositiveButton("Pair again") { _, _ -> pair(url, code) }.setNegativeButton("Cancel", null).show()
     }
 
@@ -233,7 +244,7 @@ class MainActivity : Activity() {
         if (prefs.senders.isEmpty()) return toast("No authorized sender has been configured by the owner yet.")
         AlertDialog.Builder(this).setTitle("Allow payment message capture?")
             .setMessage("With your consent this phone will read NEW incoming text messages from these senders only: ${prefs.senders.joinToString(", ")}.\n\n" +
-                "Only a message that looks like an incoming payment is uploaded, in full, over HTTPS to the M_S Trading server for review. One-time codes, verification and account-security messages, and everyone else's messages are never uploaded. Old messages are never read. You can turn this off at any time.")
+                "Only a message that looks like an incoming payment is uploaded, in full, over HTTPS to the M_S Trading server for review. For a message with an amount whose direction is unclear, only the time and provider are reported, never its text. One-time codes, verification and account-security messages, and everyone else's messages are never uploaded. Old messages are never read. You can turn this off at any time.")
             .setPositiveButton("I agree") { _, _ -> prefs.captureConsentAt = System.currentTimeMillis(); refresh() }.setNegativeButton("Not now", null).show()
     }
 
@@ -247,7 +258,7 @@ class MainActivity : Activity() {
         val rel = { ms: Long -> DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS).toString() }
         val abs = { ms: Long -> DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms)) }
         val messages = { n: Int -> "$n payment message${if (n == 1) "" else "s"}" }
-        val state = ReceiverStatus.of(paired, granted, queued, prefs.dropped, prefs.lastSyncAt, prefs.syncFailures, prefs.lastError, now)
+        val state = ReceiverStatus.of(paired, granted, queued, prefs.dropped, prefs.lastSyncAt, prefs.syncFailures, prefs.lastError, now, prefs.captureOn)
 
         val (title, color, explain) = when (state) {
             ReceiverState.OPERATIONAL -> Triple("Operational", OK, "Last successful sync ${rel(prefs.lastSyncAt)}. Payment messages are recognized and uploaded automatically.")
@@ -255,6 +266,7 @@ class MainActivity : Activity() {
             ReceiverState.DISCONNECTED -> Triple("Disconnected", WARN, "${prefs.lastError ?: "Last attempt failed"}. Messages stay safely on this phone until the upload succeeds.")
             ReceiverState.ACTION_REQUIRED -> Triple("Action required", BAD, if (prefs.dropped > 0) "${prefs.dropped} events were dropped because the queue was full. Tell the admin." else prefs.lastError ?: "Check the details below.")
             ReceiverState.PERMISSION_REQUIRED -> Triple("Permission required", BAD, "Allow SMS access so payment messages can be recognized.")
+            ReceiverState.CAPTURE_NOT_READY -> Triple("Capture not ready", BAD, if (prefs.senders.isEmpty()) "No authorized sender has reached this phone yet. Payment messages are NOT forwarded. Ask the admin to configure the sender, then tap Sync now." else "Payment message capture is off. Payment messages are NOT forwarded until you allow capture.")
             ReceiverState.UNPAIRED -> Triple("Not paired", BAD, "Pair this phone with a code from the admin before it can receive payments.")
             ReceiverState.STALE -> Triple("Status unknown", WARN, if (prefs.lastSyncAt == 0L) "No successful sync yet. Tap Sync now to check." else "No successful sync for ${rel(prefs.lastSyncAt).removeSuffix(" ago")}. Android may delay background work; tap Sync now to check.")
         }
@@ -263,6 +275,8 @@ class MainActivity : Activity() {
         when (state) {
             ReceiverState.UNPAIRED -> { primary.text = "Set up pairing"; primary.setOnClickListener { settings.visibility = View.VISIBLE; refresh() } }
             ReceiverState.PERMISSION_REQUIRED -> { primary.text = "Grant SMS permission"; primary.setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) } }
+            ReceiverState.CAPTURE_NOT_READY -> if (prefs.senders.isEmpty()) { primary.text = "Sync now"; primary.setOnClickListener { syncNow() } }
+                else { primary.text = "Review and allow capture"; primary.setOnClickListener { toggleCapture() } }
             else -> { primary.text = "Sync now"; primary.setOnClickListener { syncNow() } }
         }
 
@@ -284,7 +298,12 @@ class MainActivity : Activity() {
             val listening = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
             row("Notification access (test build)", if (listening) "On · ${prefs.stage("notifications")} recognized" else "Off", if (listening) INK else MUTED)
         }
-        if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (kept on this phone, not uploaded)")
+        // MC-TELEBIRR-RECEIVER-001: why a message was not forwarded. "capture off" counts authorized payment messages that were missed.
+        row("Not forwarded", "${prefs.stage("ignSender")} other senders · ${prefs.stage("ignNotPayment")} not a payment · ${prefs.stage("ignCaptureOff")} while capture was off",
+            if (prefs.stage("ignCaptureOff") > 0) WARN else INK)
+        if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (text kept on this phone; the admin is notified)")
+        row("Uploads", "${prefs.stage("queued")} queued · ${prefs.stage("sent")} sent · ${prefs.stage("accepted")} accepted · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused" +
+            (if (prefs.lastAckAt == 0L) "" else " · last server receipt ${rel(prefs.lastAckAt)}"))
         row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)

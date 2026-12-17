@@ -13,13 +13,24 @@ object MerchantCapture {
     private val NEVER = Regex("""(?i)\b(otp|one[- ]?time|verification|verify|passcode|password|pin|code is|log[- ]?in|sign[- ]?in|reset|authenticat\w*|security code)\b""")
     private val INCOMING = Regex("""(?i)\b(received|credited|deposited)\b""")
     private val OUTGOING = Regex("""(?i)\b(debited|sent|paid|transferred|withdrawn|withdrawal|purchase|airtime)\b""")
-    private val AMOUNT = Regex("""(?i)(?:\b(?:ETB|Birr)\b|ብር)\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s*(?:\b(?:ETB|Birr)\b|ብር)""")
+    // (?U): a no-break space (U+00A0, possible in UCS-2 messages) between currency and number is still a space.
+    private val AMOUNT = Regex("""(?iU)(?:\b(?:ETB|Birr)\b|ብር)\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s*(?:\b(?:ETB|Birr)\b|ብር)""")
 
+    /**
+     * With an amount: incoming word only = CAPTURE; outgoing word only = REJECTED (the merchant's own debit or transfer);
+     * both, or neither (e.g. wording in another language) = AMBIGUOUS: only a content-free notice leaves the phone (IntakeRoute).
+     */
     fun screen(sender: String, body: String, authorized: Set<String>): Decision {
         if (sender.trim().uppercase() !in authorized) return Decision.UNAUTHORIZED
         if (NEVER.containsMatchIn(body)) return Decision.REJECTED
         if (!AMOUNT.containsMatchIn(body)) return Decision.REJECTED
-        return if (INCOMING.containsMatchIn(body) && !OUTGOING.containsMatchIn(body)) Decision.CAPTURE else Decision.AMBIGUOUS
+        val incoming = INCOMING.containsMatchIn(body)
+        val outgoing = OUTGOING.containsMatchIn(body)
+        return when {
+            incoming && !outgoing -> Decision.CAPTURE
+            outgoing && !incoming -> Decision.REJECTED
+            else -> Decision.AMBIGUOUS
+        }
     }
 
     /** Wire JSON for the Worker's sms_raw event. The complete eligible text is sent only over the signed HTTPS channel. */

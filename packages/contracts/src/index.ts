@@ -66,13 +66,25 @@ export const deviceEventsRequest = z.strictObject({
 });
 export type DeviceEvent = z.infer<typeof deviceEventsRequest>['events'][number];
 
+const count = z.number().int().min(0).max(1_000_000_000);
 export const deviceHeartbeat = z.strictObject({
   smsPermission: z.boolean(),
   queueDepth: z.number().int().min(0).max(100_000),
   appVersion: z.string().max(20),
   lastSmsAt: isoUtc.nullable(),
   // Counts only, never content: SMS broadcasts seen, and how many were ignored / unrecognised bank messages / recognised.
-  stages: z.strictObject({ received: z.number().int().min(0), ignored: z.number().int().min(0), unparsed: z.number().int().min(0), parsed: z.number().int().min(0), notifications: z.number().int().min(0).optional() }).optional(),
+  // MC-TELEBIRR-RECEIVER-001 (all optional, so every older app is still accepted): why a message was not forwarded
+  // (other sender, not a payment, capture off), captured / ambiguous, and the upload stages queued -> sent -> server acks.
+  stages: z
+    .strictObject({
+      received: count, ignored: count, unparsed: count, parsed: count, notifications: count.optional(),
+      captured: count.optional(), ambiguous: count.optional(), ignSender: count.optional(), ignNotPayment: count.optional(), ignCaptureOff: count.optional(),
+      queued: count.optional(), sent: count.optional(), accepted: count.optional(), duplicate: count.optional(), rejected: count.optional(),
+    })
+    .optional(),
+  captureReady: z.boolean().optional(), // the owner's sender list has reached the phone AND the merchant consented
+  lastAckAt: isoUtc.nullable().optional(), // the phone's last server acknowledgement of uploaded events
+  clockOffsetS: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional(), // server minus phone clock the phone corrects for (0 = within a minute)
 });
 
 export type EventAck = { eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string };

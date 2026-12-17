@@ -1,0 +1,120 @@
+// MC-TELEBIRR-RECEIVER-001. Per-phone stage counters for the merchant SMS receiver: what the phone reports in its heartbeat
+// (seen -> eligible / ignored by reason -> queued -> sent -> acknowledged) next to what the Worker itself acknowledged
+// (device_stage_counters, migration 0017). Counts, reason codes, booleans and times only: never SMS text, a sender, an
+// amount, a reference or a name. Used by /devices, /diagnose and (through deviceHealth) the dashboard Support section.
+import type { EventAck } from '@mc/contracts';
+import { clock, nowIso, type Env } from '../core.ts';
+
+/** The phone's stage counters a heartbeat may carry (packages/contracts deviceHeartbeat.stages); anything else is dropped. */
+const PHONE_STAGES = ['received', 'ignored', 'unparsed', 'parsed', 'notifications', 'captured', 'ambiguous', 'ignSender', 'ignNotPayment', 'ignCaptureOff', 'queued', 'sent', 'accepted', 'duplicate', 'rejected'] as const;
+type PhoneStage = (typeof PHONE_STAGES)[number];
+/** Same 30 minutes as /devices "no recent contact" and the phone's own STALE state. */
+const STALE_MS = 30 * 60_000;
+
+export interface DeviceHealth {
+  id: string;
+  label: string;
+  status: string;
+  lastContactAt: string | null;
+  lastHeartbeatAt: string | null;
+  recentContact: boolean;
+  appVersion: string | null;
+  smsPermission: boolean | null;
+  /** null = an app older than 0.5.0 (it does not report it). */
+  captureReady: boolean | null;
+  queueDepth: number | null;
+  clockOffsetS: number | null;
+  phone: Partial<Record<PhoneStage, number>>;
+  phoneLastAckAt: string | null;
+  server: { accepted: number; duplicate: number; rejected: Record<string, number>; lastAckAt: string | null };
+  lastCreditAt: string | null;
+  telebirrLinked: boolean;
+}
+
+const stageOf = (a: EventAck) => (a.status === 'rejected' ? `rejected_${/^[a-z_]{1,40}$/.test(a.reason ?? '') ? a.reason : 'other'}` : `ack_${a.status}`);
+
+/** Counts the Worker's acknowledgements. Diagnostics only: a failure here (e.g. 0017 not applied yet) never fails ingestion. */
+export async function recordAcks(env: Env, deviceId: string, acks: EventAck[]): Promise<void> {
+  const n = new Map<string, number>();
+  for (const a of acks) n.set(stageOf(a), (n.get(stageOf(a)) ?? 0) + 1);
+  const at = nowIso();
+  try {
+    await env.DB.batch(
+      [...n].map(([stage, k]) =>
+        env.DB.prepare(`INSERT INTO device_stage_counters (device_id, stage, count, last_at) VALUES (?, ?, ?, ?) ON CONFLICT (device_id, stage) DO UPDATE SET count = count + excluded.count, last_at = excluded.last_at`).bind(deviceId, stage, k, at),
+      ),
+    );
+  } catch {
+    // counters are best effort; the events themselves are already stored and acknowledged
+  }
+}
+
+const int = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const iso = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? v : null);
+
+/** One JSON-safe, sanitized summary per paired phone (newest first). */
+export async function deviceHealth(env: Env): Promise<DeviceHealth[]> {
+  const db = env.DB;
+  const devices = await db
+    .prepare(`SELECT id, label, status, last_seen_at, last_credit_at, last_status FROM devices ORDER BY created_at DESC LIMIT 20`)
+    .all<{ id: string; label: string; status: string; last_seen_at: string | null; last_credit_at: string | null; last_status: string | null }>();
+  let counters: { device_id: string; stage: string; count: number; last_at: string }[] = [];
+  try {
+    counters = (await db.prepare(`SELECT device_id, stage, count, last_at FROM device_stage_counters`).all<(typeof counters)[number]>()).results;
+  } catch {
+    // 0017 not applied yet: the phone's own report still shows
+  }
+  const linked = new Set(
+    (await db.prepare(`SELECT device_id FROM merchant_account_associations WHERE provider = 'telebirr' AND status = 'active'`).all<{ device_id: string }>()).results.map((x) => x.device_id),
+  );
+  return devices.results.map((d) => {
+    let s: Record<string, unknown> = {};
+    try {
+      s = (d.last_status ? JSON.parse(d.last_status) : {}) as Record<string, unknown>;
+    } catch {
+      // an unreadable report is shown as "no report"
+    }
+    const st = (s.stages ?? {}) as Record<string, unknown>;
+    const phone: Partial<Record<PhoneStage, number>> = {};
+    for (const k of PHONE_STAGES) {
+      const v = int(st[k]);
+      if (v !== null) phone[k] = v;
+    }
+    const mine = counters.filter((c) => c.device_id === d.id);
+    const rejected: Record<string, number> = {};
+    for (const c of mine) if (c.stage.startsWith('rejected_')) rejected[c.stage.slice(9)] = c.count;
+    const ack = (stage: string) => mine.find((c) => c.stage === stage)?.count ?? 0;
+    const lastAckAt = mine.reduce<string | null>((m, c) => (m === null || c.last_at > m ? c.last_at : m), null);
+    return {
+      id: d.id,
+      label: String(d.label).slice(0, 60),
+      status: d.status,
+      lastContactAt: d.last_seen_at,
+      lastHeartbeatAt: iso(s.at),
+      recentContact: !!d.last_seen_at && clock.now() - Date.parse(d.last_seen_at) <= STALE_MS,
+      appVersion: typeof s.appVersion === 'string' ? s.appVersion.slice(0, 20) : null,
+      smsPermission: typeof s.smsPermission === 'boolean' ? s.smsPermission : null,
+      captureReady: typeof s.captureReady === 'boolean' ? s.captureReady : null,
+      queueDepth: int(s.queueDepth),
+      clockOffsetS: typeof s.clockOffsetS === 'number' && Number.isSafeInteger(s.clockOffsetS) ? s.clockOffsetS : null,
+      phone,
+      phoneLastAckAt: iso(s.lastAckAt),
+      server: { accepted: ack('ack_accepted'), duplicate: ack('ack_duplicate'), rejected, lastAckAt },
+      lastCreditAt: d.last_credit_at,
+      telebirrLinked: linked.has(d.id),
+    };
+  });
+}
+
+/** The receiver lines /devices and /diagnose add under a phone (plain text, counts and codes only). */
+export function healthLines(h: DeviceHealth, when: (iso: string | null) => string): string[] {
+  const p = h.phone;
+  const rejected = Object.entries(h.server.rejected).map(([k, v]) => `${k} ${v}`).join(', ');
+  return [
+    `  capture ${h.captureReady === null ? 'unknown (app older than 0.5.0)' : h.captureReady ? 'ready' : 'NOT READY (sender list or consent missing on the phone)'}; telebirr account link ${h.telebirrLinked ? 'active' : 'none'}${h.clockOffsetS ? `; phone clock corrected by ${h.clockOffsetS} s` : ''}`,
+    ...(p.ignSender !== undefined
+      ? [`  phone: not forwarded: other sender ${p.ignSender}, not a payment ${p.ignNotPayment ?? 0}, payment while capture off ${p.ignCaptureOff ?? 0}; captured ${p.captured ?? 0}, unclear ${p.ambiguous ?? 0}; queued ${p.queued ?? 0}, sent ${p.sent ?? 0}, acknowledged ${p.accepted ?? 0} (+${p.duplicate ?? 0} duplicate, ${p.rejected ?? 0} refused), last ack ${when(h.phoneLastAckAt)}`]
+      : []),
+    `  server: accepted ${h.server.accepted}, duplicate ${h.server.duplicate}, refused ${rejected || '0'}; last ack ${when(h.server.lastAckAt)}`,
+  ];
+}
