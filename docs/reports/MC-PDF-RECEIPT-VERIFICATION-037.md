@@ -118,6 +118,22 @@ Pass: `mistral-led` has 0 confidently wrong references, S2's reference is read u
 - **Genuine S2 replay** (stored 037O Mistral result + original PDF, real reader child, no request): the 9-character misreading is replaced by the exact QR value, corroborated by the printed reading; submitted, correct. Without the local check it is withheld (customer types it). S1, S3, S4 never enter the check and are unchanged. Overhead on S2: 0.35 s when the QR confirms Mistral, 4.6–5.9 s when the printed page must be read (Tesseract), plus a one-time child start.
 - **Process**: in the Mistral-led mode the isolated reader child now starts on the first telebirr PDF even with `MISTRAL_FAILURE_FALLBACK` unset (about 400 MB peak, serialized); with the fallback on, it is the same child.
 
+### 7C. Final real acceptance (037Q); redacted
+
+Final pipeline at `3bebf9d`, wired as `server.mjs` does (Mistral-led mode, isolated reader as the telebirr check), unmodified modules; 2 requests, 3 pages, estimated $0.015, no retries (one 45 s attempt each).
+
+| | Telebirr PDF (S2) | CBE PDF (S1) |
+|---|---|---|
+| PDF instruction sent | yes | yes |
+| Mistral reference as read | wrong (two I read as one H, 9 characters) | exact |
+| Final reference | **exact** (QR value, printed reading agrees) | **exact** |
+| QR comparison / local printed reading | needed / needed | not applicable (CBE) |
+| Principal, currency, receiving account, status | correct (principal, not total) | correct (100.00, not the 100.61 total) |
+| Customer types the reference | no | no |
+| Mistral request / telebirr check / total | 28.9 s / 5.4 s / 34.3 s | 11.2 s / none / 11.2 s |
+
+Open: Mistral's time on the telebirr PDF exceeds the 20 s default timeout 2 times in 3 (decision D-037-5 in the runbook). Extraction is evidence only: approval still needs the exact merchant credit.
+
 ## 8. Performance (037I)
 
 | Measure | Environment | n | p50 | p95 | max |
