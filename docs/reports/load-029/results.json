@@ -1,0 +1,2604 @@
+{
+  "generatedAt": "2026-12-17T07:10:26.151Z",
+  "scale": "full",
+  "node": "v22.19.0",
+  "results": [
+    {
+      "scenario": "10 customers",
+      "kind": "measured-local",
+      "customers": 10,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 1,
+      "registrationsPerLocalSecond": 178,
+      "registrationLocalMs": {
+        "n": 10,
+        "avg": 4,
+        "p50": 4,
+        "p95": 5,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 114,
+      "typedClaimLocalMs": {
+        "n": 9,
+        "avg": 2.8,
+        "p50": 3,
+        "p95": 4,
+        "max": 4
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 10,
+        "avg": 450,
+        "p50": 150,
+        "p95": 1200,
+        "max": 1200
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 10,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 9,
+        "avg": 36.4,
+        "p50": 37,
+        "p95": 39,
+        "max": 39
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 9,
+        "avg": 18.9,
+        "p50": 24,
+        "p95": 24,
+        "max": 24
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 10,
+      "entitlements": 10,
+      "commissions": 10,
+      "emailReportsSimulated": 10,
+      "invitationLinks": 10,
+      "customersWithInvitationMessage": 10,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 187,
+      "peakRssMb": 106,
+      "checks": {}
+    },
+    {
+      "scenario": "25 customers",
+      "kind": "measured-local",
+      "customers": 25,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 3,
+      "registrationsPerLocalSecond": 276,
+      "registrationLocalMs": {
+        "n": 25,
+        "avg": 3.4,
+        "p50": 3,
+        "p95": 5,
+        "max": 6
+      },
+      "paymentPhaseLocalMs": 203,
+      "typedClaimLocalMs": {
+        "n": 22,
+        "avg": 2.1,
+        "p50": 2,
+        "p95": 3,
+        "max": 3
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 25,
+        "avg": 924,
+        "p50": 150,
+        "p95": 2700,
+        "max": 2850
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 25,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 22,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 39
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 22,
+        "avg": 17.7,
+        "p50": 24,
+        "p95": 24,
+        "max": 24
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 25,
+      "entitlements": 25,
+      "commissions": 25,
+      "emailReportsSimulated": 25,
+      "invitationLinks": 25,
+      "customersWithInvitationMessage": 25,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 266,
+      "peakRssMb": 121,
+      "checks": {}
+    },
+    {
+      "scenario": "50 customers",
+      "kind": "measured-local",
+      "customers": 50,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 5,
+      "registrationsPerLocalSecond": 315,
+      "registrationLocalMs": {
+        "n": 50,
+        "avg": 3.1,
+        "p50": 3,
+        "p95": 4,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 389,
+      "typedClaimLocalMs": {
+        "n": 45,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 50,
+        "avg": 1698,
+        "p50": 150,
+        "p95": 5550,
+        "max": 6000
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 50,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 45,
+        "avg": 36.2,
+        "p50": 37,
+        "p95": 38,
+        "max": 39
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 45,
+        "avg": 18,
+        "p50": 24,
+        "p95": 24,
+        "max": 26
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 50,
+      "entitlements": 50,
+      "commissions": 50,
+      "emailReportsSimulated": 51,
+      "invitationLinks": 50,
+      "customersWithInvitationMessage": 50,
+      "customersWhoWaitedOutAPause": 1,
+      "deferredRepliesStored": 1,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 2,
+      "failedClaims": 1,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 563,
+      "peakRssMb": 123,
+      "checks": {
+        "uncertainInvites": 2,
+        "accessRecoversSameLink": true,
+        "duplicateSmsAddedCredits": 0,
+        "reusedReferenceAllocations": 0,
+        "staleButtonNewClaims": 0,
+        "telegramSendsDuringPause": 0,
+        "emailDuringPause": 1
+      }
+    },
+    {
+      "scenario": "100 customers",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 355,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.8,
+        "p50": 3,
+        "p95": 4,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 817,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 2.1,
+        "p50": 2,
+        "p95": 3,
+        "max": 6
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 3255,
+        "p50": 150,
+        "p95": 10800,
+        "max": 11550
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 39
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 90,
+        "avg": 17.7,
+        "p50": 24,
+        "p95": 24,
+        "max": 26
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 101,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 1,
+      "deferredRepliesStored": 1,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 2,
+      "failedClaims": 1,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 1110,
+      "peakRssMb": 129,
+      "checks": {
+        "uncertainInvites": 2,
+        "accessRecoversSameLink": true,
+        "duplicateSmsAddedCredits": 0,
+        "reusedReferenceAllocations": 0,
+        "staleButtonNewClaims": 0,
+        "telegramSendsDuringPause": 0,
+        "emailDuringPause": 1
+      }
+    },
+    {
+      "scenario": "burst 100",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "25/25",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 378,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.5,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 482,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 2,
+        "p50": 2,
+        "p95": 2,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 19624.5,
+        "p50": 19050,
+        "p95": 28800,
+        "max": 30300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 50,
+        "avg": 29.4,
+        "p50": 1,
+        "p95": 158.5,
+        "max": 159
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 1079,
+      "peakRssMb": 138,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 200",
+      "kind": "measured-local",
+      "customers": 200,
+      "outbox": "25/25",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 20,
+      "registrationsPerLocalSecond": 421,
+      "registrationLocalMs": {
+        "n": 200,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 919,
+      "typedClaimLocalMs": {
+        "n": 180,
+        "avg": 1.9,
+        "p50": 2,
+        "p95": 2,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 200,
+        "avg": 38844,
+        "p50": 37800,
+        "p95": 57300,
+        "max": 60300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 200,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 180,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 100,
+        "avg": 29.3,
+        "p50": 1,
+        "p95": 158.5,
+        "max": 159.5
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 200,
+      "entitlements": 200,
+      "commissions": 200,
+      "emailReportsSimulated": 200,
+      "invitationLinks": 200,
+      "customersWithInvitationMessage": 200,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 2625,
+      "peakRssMb": 150,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 100",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/50",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 419,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 457,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 19533,
+        "p50": 19050,
+        "p95": 28800,
+        "max": 30300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 50,
+        "avg": 29.4,
+        "p50": 1,
+        "p95": 277.5,
+        "max": 315.5
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 1218,
+      "peakRssMb": 147,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 200",
+      "kind": "measured-local",
+      "customers": 200,
+      "outbox": "50/50",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 20,
+      "registrationsPerLocalSecond": 422,
+      "registrationLocalMs": {
+        "n": 200,
+        "avg": 2.3,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 916,
+      "typedClaimLocalMs": {
+        "n": 180,
+        "avg": 1.9,
+        "p50": 2,
+        "p95": 2,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 200,
+        "avg": 38844.8,
+        "p50": 37800,
+        "p95": 57300,
+        "max": 60300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 200,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 180,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 100,
+        "avg": 29.3,
+        "p50": 1,
+        "p95": 306,
+        "max": 315.5
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 200,
+      "entitlements": 200,
+      "commissions": 200,
+      "emailReportsSimulated": 200,
+      "invitationLinks": 200,
+      "customersWithInvitationMessage": 200,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 2656,
+      "peakRssMb": 149,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 100",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 425,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentPhaseLocalMs": 440,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 1.8,
+        "p50": 2,
+        "p95": 2,
+        "max": 4
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 19533,
+        "p50": 19050,
+        "p95": 28800,
+        "max": 30300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 50,
+        "avg": 29.4,
+        "p50": 1,
+        "p95": 277.5,
+        "max": 315.5
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 1125,
+      "peakRssMb": 154,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 200",
+      "kind": "measured-local",
+      "customers": 200,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 20,
+      "registrationsPerLocalSecond": 419,
+      "registrationLocalMs": {
+        "n": 200,
+        "avg": 2.3,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 891,
+      "typedClaimLocalMs": {
+        "n": 180,
+        "avg": 1.9,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 200,
+        "avg": 38844.8,
+        "p50": 37800,
+        "p95": 57300,
+        "max": 60300
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 200,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 180,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 100,
+        "avg": 29.3,
+        "p50": 1,
+        "p95": 306,
+        "max": 315.5
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 200,
+      "entitlements": 200,
+      "commissions": 200,
+      "emailReportsSimulated": 200,
+      "invitationLinks": 200,
+      "customersWithInvitationMessage": 200,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 2453,
+      "peakRssMb": 156,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 100, cron only",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 433,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 438,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 1.9,
+        "p50": 2,
+        "p95": 2,
+        "max": 4
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 155812.5,
+        "p50": 139050,
+        "p95": 208800,
+        "max": 270300
+      },
+      "outboxBacklogAfterRequestRuns": 302,
+      "outboxDrainCronTicks": 4,
+      "outboxDrainVirtualSeconds": 270,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "statementsPerCronTick": {
+        "n": 4,
+        "avg": 646.3,
+        "p50": 440,
+        "p95": 1172,
+        "max": 1172
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 0,
+      "cpuUserMs": 969,
+      "peakRssMb": 155,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 100, cron only",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/50",
+      "telegramLatencyModelMs": 150,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 437,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 457,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 2,
+        "p50": 2,
+        "p95": 3,
+        "max": 5
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 263812.5,
+        "p50": 259050,
+        "p95": 388800,
+        "max": 450300
+      },
+      "outboxBacklogAfterRequestRuns": 302,
+      "outboxDrainCronTicks": 7,
+      "outboxDrainVirtualSeconds": 450,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "statementsPerCronTick": {
+        "n": 7,
+        "avg": 373.9,
+        "p50": 430,
+        "p95": 589,
+        "max": 589
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 0,
+      "cpuUserMs": 969,
+      "peakRssMb": 156,
+      "checks": {}
+    },
+    {
+      "scenario": "burst 100, slow Telegram",
+      "kind": "measured-local",
+      "customers": 100,
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 1000,
+      "receiptSlots": 2,
+      "screenshotClaims": 10,
+      "registrationsPerLocalSecond": 443,
+      "registrationLocalMs": {
+        "n": 100,
+        "avg": 2.2,
+        "p50": 2,
+        "p95": 3,
+        "max": 4
+      },
+      "paymentPhaseLocalMs": 450,
+      "typedClaimLocalMs": {
+        "n": 90,
+        "avg": 1.8,
+        "p50": 2,
+        "p95": 2,
+        "max": 4
+      },
+      "paymentToInvitationVirtualMs": {
+        "n": 100,
+        "avg": 129330,
+        "p50": 127000,
+        "p95": 193000,
+        "max": 202000
+      },
+      "outboxBacklogAfterRequestRuns": 0,
+      "outboxDrainCronTicks": 0,
+      "outboxDrainVirtualSeconds": 0,
+      "statementsPerRegistration3Requests": {
+        "n": 100,
+        "avg": 44,
+        "p50": 44,
+        "p95": 44,
+        "max": 44
+      },
+      "statementsPerTypedClaimRequests": {
+        "n": 90,
+        "avg": 36.1,
+        "p50": 37,
+        "p95": 38,
+        "max": 38
+      },
+      "statementsPerRequestOutboxRun": {
+        "n": 50,
+        "avg": 32,
+        "p50": 1,
+        "p95": 209,
+        "max": 209
+      },
+      "statementsPerCronTick": {
+        "n": 0,
+        "avg": null,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "allocations": 100,
+      "entitlements": 100,
+      "commissions": 100,
+      "emailReportsSimulated": 100,
+      "invitationLinks": 100,
+      "customersWithInvitationMessage": 100,
+      "customersWhoWaitedOutAPause": 0,
+      "deferredRepliesStored": 0,
+      "duplicateAllocationsPerCredit": 1,
+      "duplicateInvitesPerEntitlement": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "concurrentSendsToOneChat": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "failedClaims": 0,
+      "expiredClaims": 0,
+      "stuckOcrJobStillLeased": 1,
+      "cpuUserMs": 1000,
+      "peakRssMb": 157,
+      "checks": {}
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "25/25",
+      "telegramLatencyModelMs": 150,
+      "cronRuns": 20,
+      "drainVirtualMinutes": 20,
+      "sentPerRun": 25,
+      "statementsPerCronRun": {
+        "n": 20,
+        "avg": 55,
+        "p50": 55,
+        "p95": 55,
+        "max": 55
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "25/25",
+      "telegramLatencyModelMs": 1000,
+      "cronRuns": 20,
+      "drainVirtualMinutes": 20,
+      "sentPerRun": 25,
+      "statementsPerCronRun": {
+        "n": 20,
+        "avg": 76,
+        "p50": 76,
+        "p95": 76,
+        "max": 76
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "50/50",
+      "telegramLatencyModelMs": 150,
+      "cronRuns": 10,
+      "drainVirtualMinutes": 10,
+      "sentPerRun": 50,
+      "statementsPerCronRun": {
+        "n": 10,
+        "avg": 108.9,
+        "p50": 109,
+        "p95": 109,
+        "max": 109
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "50/50",
+      "telegramLatencyModelMs": 1000,
+      "cronRuns": 13,
+      "drainVirtualMinutes": 13,
+      "sentPerRun": 38,
+      "statementsPerCronRun": {
+        "n": 13,
+        "avg": 116.3,
+        "p50": 124,
+        "p95": 124,
+        "max": 124
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 150,
+      "cronRuns": 5,
+      "drainVirtualMinutes": 5,
+      "sentPerRun": 100,
+      "statementsPerCronRun": {
+        "n": 5,
+        "avg": 215.8,
+        "p50": 216,
+        "p95": 216,
+        "max": 216
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "500 queued items, cron only",
+      "outbox": "50/100",
+      "telegramLatencyModelMs": 1000,
+      "cronRuns": 13,
+      "drainVirtualMinutes": 13,
+      "sentPerRun": 38,
+      "statementsPerCronRun": {
+        "n": 13,
+        "avg": 116.3,
+        "p50": 124,
+        "p95": 124,
+        "max": 124
+      },
+      "delivered": 500
+    },
+    {
+      "kind": "measured-local",
+      "scenario": "3000 registrations over 60 virtual minutes",
+      "outbox": "50/100",
+      "registrations": 3000,
+      "paying": 1800,
+      "localWallSeconds": 77,
+      "registrationLocalMs": {
+        "n": 3000,
+        "avg": 3.4,
+        "p50": 3,
+        "p95": 5,
+        "max": 12
+      },
+      "statementsPerCronTick": {
+        "n": 60,
+        "avg": 10,
+        "p50": 10,
+        "p95": 10,
+        "max": 10
+      },
+      "drainTicksAfterCampaign": 0,
+      "allocations": 1800,
+      "commissions": 1800,
+      "emailReportsSimulated": 1800,
+      "invitationLinks": 1800,
+      "duplicateAllocationsPerCredit": 1,
+      "verifyingNoticeAfterInvitation": 0,
+      "expiredClaims": 0,
+      "failedOrAmbiguousOutbox": 0,
+      "cpuUserMs": 77859,
+      "peakRssMb": 355
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 3000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 1536.2,
+        "p50": 0,
+        "p95": 6243,
+        "max": 16378
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 4722.7,
+        "p50": 4195,
+        "p95": 9778,
+        "max": 19003
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 3000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 941952.6,
+        "p50": 951625,
+        "p95": 1790584,
+        "max": 1915773
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 945114.9,
+        "p50": 955405,
+        "p95": 1794289,
+        "max": 1918769
+      },
+      "pastDeadline120s": 1634,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 3000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 2876768.3,
+        "p50": 2886849,
+        "p95": 5506927,
+        "max": 5785920
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 2879948.9,
+        "p50": 2891746,
+        "p95": 5509714,
+        "max": 5788036
+      },
+      "pastDeadline120s": 2882,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 1,
+      "readMeanMs": 3000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 158176.6,
+        "p50": 159879,
+        "p95": 299446,
+        "max": 317030
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 161373.4,
+        "p50": 162529,
+        "p95": 301315,
+        "max": 319672
+      },
+      "pastDeadline120s": 64,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 1,
+      "readMeanMs": 3000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 318680.9,
+        "p50": 317030,
+        "p95": 604665,
+        "max": 636594
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 321876.4,
+        "p50": 319672,
+        "p95": 609443,
+        "max": 639109
+      },
+      "pastDeadline120s": 164,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 3000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 129.5,
+        "p50": 0,
+        "p95": 1165,
+        "max": 4558
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 3316,
+        "p50": 3125,
+        "p95": 5114,
+        "max": 9012
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 3000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 2543.1,
+        "p50": 1296,
+        "p95": 8997,
+        "max": 23047
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 5705.3,
+        "p50": 4722,
+        "p95": 12467,
+        "max": 27266
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 3000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 523741.3,
+        "p50": 529823,
+        "p95": 1033598,
+        "max": 1094103
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 526922,
+        "p50": 533062,
+        "p95": 1036780,
+        "max": 1096219
+      },
+      "pastDeadline120s": 2563,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 2,
+      "readMeanMs": 3000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 78247.6,
+        "p50": 77972,
+        "p95": 148864,
+        "max": 157931
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 81444.3,
+        "p50": 81907,
+        "p95": 150733,
+        "max": 160573
+      },
+      "pastDeadline120s": 25,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 2,
+      "readMeanMs": 3000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 158493.9,
+        "p50": 157931,
+        "p95": 301812,
+        "max": 318287
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 161689.5,
+        "p50": 160573,
+        "p95": 306590,
+        "max": 320801
+      },
+      "pastDeadline120s": 125,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 3000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 1.6,
+        "p50": 0,
+        "p95": 0,
+        "max": 900
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 3188.1,
+        "p50": 3010,
+        "p95": 5011,
+        "max": 5246
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 3000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 43.2,
+        "p50": 0,
+        "p95": 147,
+        "max": 3031
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 3205.4,
+        "p50": 3067,
+        "p95": 5019,
+        "max": 6734
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 3000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 426.9,
+        "p50": 0,
+        "p95": 2292,
+        "max": 6275
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 3607.6,
+        "p50": 3455,
+        "p95": 5856,
+        "max": 8994
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 4,
+      "readMeanMs": 3000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 38244,
+        "p50": 37824,
+        "p95": 74339,
+        "max": 78277
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 41440.7,
+        "p50": 41599,
+        "p95": 76208,
+        "max": 80920
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 4,
+      "readMeanMs": 3000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 78381.8,
+        "p50": 78277,
+        "p95": 149782,
+        "max": 158523
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 81577.3,
+        "p50": 80920,
+        "p95": 154560,
+        "max": 161037
+      },
+      "pastDeadline120s": 52,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 3000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 3186.5,
+        "p50": 3010,
+        "p95": 5002,
+        "max": 5246
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 160
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 3000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 0.1,
+        "p50": 0,
+        "p95": 0,
+        "max": 124
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 3162.3,
+        "p50": 3015,
+        "p95": 4957,
+        "max": 5245
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 160
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 3000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 2.8,
+        "p50": 0,
+        "p95": 0,
+        "max": 993
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 3183.5,
+        "p50": 3030,
+        "p95": 4973,
+        "max": 5768
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 160
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 8,
+      "readMeanMs": 3000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 18225.9,
+        "p50": 18236,
+        "p95": 35844,
+        "max": 37705
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 21422.6,
+        "p50": 21093,
+        "p95": 39383,
+        "max": 42104
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 160
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 8,
+      "readMeanMs": 3000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 38296,
+        "p50": 37705,
+        "p95": 74176,
+        "max": 78954
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 41491.6,
+        "p50": 41299,
+        "p95": 78713,
+        "max": 81468
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 160
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 6000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 42465.1,
+        "p50": 43618,
+        "p95": 80994,
+        "max": 101668
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 48838.1,
+        "p50": 49220,
+        "p95": 86858,
+        "max": 107331
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 10
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 6000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 3698118.7,
+        "p50": 3727421,
+        "p95": 7026450,
+        "max": 7430833
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 3704443.1,
+        "p50": 3732777,
+        "p95": 7031153,
+        "max": 7436825
+      },
+      "pastDeadline120s": 1709,
+      "capacityPerMinute": 10
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 6000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 7582216.8,
+        "p50": 7598485,
+        "p95": 14450585,
+        "max": 15169952
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 7588578.2,
+        "p50": 7608277,
+        "p95": 14456159,
+        "max": 15174184
+      },
+      "pastDeadline120s": 2925,
+      "capacityPerMinute": 10
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 1,
+      "readMeanMs": 6000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 316353.2,
+        "p50": 319758,
+        "p95": 598892,
+        "max": 634060
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 322746.7,
+        "p50": 325059,
+        "p95": 602629,
+        "max": 639345
+      },
+      "pastDeadline120s": 82,
+      "capacityPerMinute": 10
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 1,
+      "readMeanMs": 6000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 637361.8,
+        "p50": 634060,
+        "p95": 1209330,
+        "max": 1273188
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 643752.9,
+        "p50": 639345,
+        "p95": 1218886,
+        "max": 1278217
+      },
+      "pastDeadline120s": 182,
+      "capacityPerMinute": 10
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 6000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 1055.3,
+        "p50": 0,
+        "p95": 5874,
+        "max": 14911
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 7428.3,
+        "p50": 6995,
+        "p95": 12953,
+        "max": 21409
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 6000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 940302.6,
+        "p50": 949799,
+        "p95": 1788633,
+        "max": 1915798
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 946627,
+        "p50": 956744,
+        "p95": 1795699,
+        "max": 1922056
+      },
+      "pastDeadline120s": 1635,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 6000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 2875062.9,
+        "p50": 2883958,
+        "p95": 5504989,
+        "max": 5785206
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 2881424.2,
+        "p50": 2893751,
+        "p95": 5511026,
+        "max": 5789438
+      },
+      "pastDeadline120s": 2883,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 2,
+      "readMeanMs": 6000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 156495,
+        "p50": 155943,
+        "p95": 297728,
+        "max": 315862
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 162888.5,
+        "p50": 163814,
+        "p95": 301465,
+        "max": 321146
+      },
+      "pastDeadline120s": 64,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 2,
+      "readMeanMs": 6000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 316987.8,
+        "p50": 315862,
+        "p95": 603624,
+        "max": 636574
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 323378.9,
+        "p50": 321146,
+        "p95": 613179,
+        "max": 641603
+      },
+      "pastDeadline120s": 164,
+      "capacityPerMinute": 20
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 6000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 26,
+        "p50": 0,
+        "p95": 0,
+        "max": 4600
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 6399,
+        "p50": 6037,
+        "p95": 10023,
+        "max": 11900
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 6000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 2164.7,
+        "p50": 264,
+        "p95": 8666,
+        "max": 22738
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 8489.2,
+        "p50": 7627,
+        "p95": 15930,
+        "max": 31177
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 6000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 523323.7,
+        "p50": 529386,
+        "p95": 1033098,
+        "max": 1092383
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 529685,
+        "p50": 535486,
+        "p95": 1039541,
+        "max": 1100833
+      },
+      "pastDeadline120s": 2573,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 4,
+      "readMeanMs": 6000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 76488.1,
+        "p50": 75649,
+        "p95": 148678,
+        "max": 156555
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 82881.5,
+        "p50": 83197,
+        "p95": 152415,
+        "max": 161839
+      },
+      "pastDeadline120s": 26,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 4,
+      "readMeanMs": 6000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 156763.7,
+        "p50": 156555,
+        "p95": 299565,
+        "max": 317046
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 163154.8,
+        "p50": 161839,
+        "p95": 309120,
+        "max": 322075
+      },
+      "pastDeadline120s": 126,
+      "capacityPerMinute": 40
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 6000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 6373,
+        "p50": 6021,
+        "p95": 10004,
+        "max": 10492
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 6000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 6.4,
+        "p50": 0,
+        "p95": 0,
+        "max": 3916
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 6330.8,
+        "p50": 6060,
+        "p95": 9914,
+        "max": 10490
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 6000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 238.9,
+        "p50": 0,
+        "p95": 1874,
+        "max": 6653
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 6600.2,
+        "p50": 6337,
+        "p95": 10263,
+        "max": 13381
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 8,
+      "readMeanMs": 6000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 36451.7,
+        "p50": 36473,
+        "p95": 71688,
+        "max": 75409
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 42845.2,
+        "p50": 42185,
+        "p95": 78765,
+        "max": 84207
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 8,
+      "readMeanMs": 6000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 76592,
+        "p50": 75409,
+        "p95": 148352,
+        "max": 157908
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 82983.1,
+        "p50": 82598,
+        "p95": 157425,
+        "max": 162937
+      },
+      "pastDeadline120s": 54,
+      "capacityPerMinute": 80
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 10000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 1179843.5,
+        "p50": 1187288,
+        "p95": 2284091,
+        "max": 2398972
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 1190465.2,
+        "p50": 1197825,
+        "p95": 2291785,
+        "max": 2407348
+      },
+      "pastDeadline120s": 535,
+      "capacityPerMinute": 6
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 10000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 7373006.8,
+        "p50": 7428492,
+        "p95": 14007428,
+        "max": 14784246
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 7383547.5,
+        "p50": 7435623,
+        "p95": 14015266,
+        "max": 14794233
+      },
+      "pastDeadline120s": 1730,
+      "capacityPerMinute": 6
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 1,
+      "readMeanMs": 10000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 13856148.2,
+        "p50": 13880666,
+        "p95": 26375462,
+        "max": 27681996
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 13866750.4,
+        "p50": 13896987,
+        "p95": 26384752,
+        "max": 27689049
+      },
+      "pastDeadline120s": 2938,
+      "capacityPerMinute": 6
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 1,
+      "readMeanMs": 10000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 527255.4,
+        "p50": 532929,
+        "p95": 998154,
+        "max": 1056767
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 537911.1,
+        "p50": 541764,
+        "p95": 1004382,
+        "max": 1065575
+      },
+      "pastDeadline120s": 89,
+      "capacityPerMinute": 6
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 1,
+      "readMeanMs": 10000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 1062269.6,
+        "p50": 1056767,
+        "p95": 2015550,
+        "max": 2121980
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 1072921.4,
+        "p50": 1065575,
+        "p95": 2031476,
+        "max": 2130362
+      },
+      "pastDeadline120s": 189,
+      "capacityPerMinute": 6
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 10000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 8153.7,
+        "p50": 6153,
+        "p95": 23344,
+        "max": 43290
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 18775.4,
+        "p50": 17073,
+        "p95": 35152,
+        "max": 51196
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 12
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 10000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 2776584.9,
+        "p50": 2800140,
+        "p95": 5277665,
+        "max": 5592457
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 2787125.5,
+        "p50": 2808820,
+        "p95": 5287643,
+        "max": 5602444
+      },
+      "pastDeadline120s": 1699,
+      "capacityPerMinute": 12
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 2,
+      "readMeanMs": 10000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 6010854.7,
+        "p50": 6023091,
+        "p95": 11467548,
+        "max": 12040715
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 6021456.9,
+        "p50": 6039412,
+        "p95": 11477610,
+        "max": 12047768
+      },
+      "pastDeadline120s": 2920,
+      "capacityPerMinute": 12
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 2,
+      "readMeanMs": 10000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 260825.1,
+        "p50": 259906,
+        "p95": 496213,
+        "max": 526436
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 271480.9,
+        "p50": 273024,
+        "p95": 502442,
+        "max": 535243
+      },
+      "pastDeadline120s": 79,
+      "capacityPerMinute": 12
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 2,
+      "readMeanMs": 10000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 528313,
+        "p50": 526436,
+        "p95": 1006040,
+        "max": 1060956
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 538964.8,
+        "p50": 535243,
+        "p95": 1021966,
+        "max": 1069338
+      },
+      "pastDeadline120s": 179,
+      "capacityPerMinute": 12
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 10000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 285.2,
+        "p50": 0,
+        "p95": 2719,
+        "max": 11276
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 10906.9,
+        "p50": 10388,
+        "p95": 16915,
+        "max": 21826
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 24
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 10000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 487489.8,
+        "p50": 494824,
+        "p95": 929903,
+        "max": 1003017
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 498030.5,
+        "p50": 505325,
+        "p95": 940959,
+        "max": 1019807
+      },
+      "pastDeadline120s": 1539,
+      "capacityPerMinute": 24
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 4,
+      "readMeanMs": 10000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 2088813.5,
+        "p50": 2097474,
+        "p95": 4013125,
+        "max": 4216847
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 2099415.7,
+        "p50": 2111439,
+        "p95": 4022639,
+        "max": 4230194
+      },
+      "pastDeadline120s": 2861,
+      "capacityPerMinute": 24
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 4,
+      "readMeanMs": 10000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 127480.1,
+        "p50": 126081,
+        "p95": 247797,
+        "max": 260925
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 138135.8,
+        "p50": 138662,
+        "p95": 254025,
+        "max": 269732
+      },
+      "pastDeadline120s": 58,
+      "capacityPerMinute": 24
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 4,
+      "readMeanMs": 10000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 261272.8,
+        "p50": 260925,
+        "p95": 499275,
+        "max": 528410
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 271924.6,
+        "p50": 269732,
+        "p95": 515201,
+        "max": 536792
+      },
+      "pastDeadline120s": 158,
+      "capacityPerMinute": 24
+    },
+    {
+      "kind": "modeled",
+      "scenario": "10 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 10000,
+      "screenshots": 565,
+      "queueWaitMs": {
+        "n": 565,
+        "avg": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "arrivalToResultMs": {
+        "n": 565,
+        "avg": 10621.7,
+        "p50": 10034,
+        "p95": 16673,
+        "max": 17487
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 48
+    },
+    {
+      "kind": "modeled",
+      "scenario": "30 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 10000,
+      "screenshots": 1745,
+      "queueWaitMs": {
+        "n": 1745,
+        "avg": 408.8,
+        "p50": 0,
+        "p95": 3004,
+        "max": 9775
+      },
+      "arrivalToResultMs": {
+        "n": 1745,
+        "avg": 10949.5,
+        "p50": 10516,
+        "p95": 17097,
+        "max": 22266
+      },
+      "pastDeadline120s": 0,
+      "capacityPerMinute": 48
+    },
+    {
+      "kind": "modeled",
+      "scenario": "50 screenshots/min for 60 min",
+      "slots": 8,
+      "readMeanMs": 10000,
+      "screenshots": 2951,
+      "queueWaitMs": {
+        "n": 2951,
+        "avg": 142451,
+        "p50": 146811,
+        "p95": 297735,
+        "max": 323696
+      },
+      "arrivalToResultMs": {
+        "n": 2951,
+        "avg": 153053.2,
+        "p50": 157626,
+        "p95": 308044,
+        "max": 336558
+      },
+      "pastDeadline120s": 1752,
+      "capacityPerMinute": 48
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 100 screenshots",
+      "slots": 8,
+      "readMeanMs": 10000,
+      "screenshots": 100,
+      "queueWaitMs": {
+        "n": 100,
+        "avg": 60753,
+        "p50": 60788,
+        "p95": 119480,
+        "max": 125682
+      },
+      "arrivalToResultMs": {
+        "n": 100,
+        "avg": 71408.7,
+        "p50": 70309,
+        "p95": 131276,
+        "max": 140345
+      },
+      "pastDeadline120s": 13,
+      "capacityPerMinute": 48
+    },
+    {
+      "kind": "modeled",
+      "scenario": "burst 200 screenshots",
+      "slots": 8,
+      "readMeanMs": 10000,
+      "screenshots": 200,
+      "queueWaitMs": {
+        "n": 200,
+        "avg": 127653.4,
+        "p50": 125682,
+        "p95": 247253,
+        "max": 263179
+      },
+      "arrivalToResultMs": {
+        "n": 200,
+        "avg": 138305.2,
+        "p50": 137664,
+        "p95": 262375,
+        "max": 271561
+      },
+      "pastDeadline120s": 113,
+      "capacityPerMinute": 48
+    }
+  ]
+}

@@ -49,6 +49,7 @@
     "receipt:benchmark": "node scripts/receipt-benchmark.mjs",
     "bench:parser": "node tests/bench/parser.mjs",
     "bench:ocr": "node tests/bench/ocr.mjs",
+    "load:campaign": "vitest run --config vitest.load.config.ts",
     "receipt:demo": "node scripts/receipt-demo.mjs",
     "qa:interactive": "node scripts/qa-interactive.mjs",
     "qa:fixtures": "node scripts/qa-interactive.mjs --verify"
