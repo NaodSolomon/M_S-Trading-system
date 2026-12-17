@@ -2,7 +2,7 @@
 // trigger) is the final authority; this module only decides which allocations to attempt.
 import { affiliateCommission, evaluateMatch, isUnresolvedReference, parseEtbToMinor, receiptEvidenceReasons, type Provider } from '@mc/domain';
 import { queueRejectionNotice } from '../telegram/customer.ts';
-import { alertAdmins, ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outboxStmt, randomId, type Env } from '../core.ts';
+import { alertAdmins, ATTEMPT_DEADLINE_MS, auditStmt, clock, config, getSetting, nowIso, outboxStmt, randomId, type Env, type Guard } from '../core.ts';
 import { activeAssociation } from '../merchant/association.ts';
 
 interface ClaimRow {
@@ -175,16 +175,30 @@ export async function allocate(
   return results[before.length]!.meta.changes === 1 ? { allocationId, entitlementId } : null;
 }
 
+/**
+ * MC-038: true while one of `ids` is still open. Placed BEFORE the claim UPDATE in the same batch (one serialized D1
+ * transaction), it holds exactly when this batch is the one that decides the claim: no timestamp or snapshot involved.
+ */
+const stillOpen = (ids: string[]): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM payment_claims WHERE id IN (${ids.map(() => '?').join(', ')}) AND status IN ('pending', 'review'))`,
+  binds: ids,
+});
+
+/** Returns the claims this call changed: a claim another operation already decided is left alone, with no audit or alert. */
 async function markReview(env: Env, claimIds: string[], reasons: string[]) {
   const db = env.DB;
   const reason = reasons.join(',');
-  await db.batch([
+  const effects = [
+    auditStmt(db, 'system', 'claim_review', claimIds.join(','), { reasons }, stillOpen(claimIds)),
+    ...alertAdmins(db, env, `review:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} need review: ${reason}. Use /claim <id>.`, stillOpen(claimIds)),
+  ];
+  const results = await db.batch([
+    ...effects,
     ...claimIds.map((id) =>
       db.prepare(`UPDATE payment_claims SET status = 'review', review_reason = ? WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, id),
     ),
-    auditStmt(db, 'system', 'claim_review', claimIds.join(','), { reasons }),
-    ...alertAdmins(db, env, `review:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} need review: ${reason}. Use /claim <id>.`),
   ]);
+  return claimIds.filter((_, i) => results[effects.length + i]!.meta.changes === 1);
 }
 
 export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit' | 'noop' | 'manual';
@@ -194,6 +208,9 @@ export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit
  * the reasons recorded) and, unless the customer is being answered inline, is told to try again. A rejected claim never
  * ends the enrollment: claims_one_open only counts pending/review, so the customer can submit again. Only claims that are
  * still open change; an approved claim, its allocation and its entitlement are never touched.
+ * MC-038: the audit row, the customer notice and the admin alert are written only for a claim THIS call rejects (checked in
+ * the same batch), so an operation acting on a stale view of a claim another one approved meanwhile leaves no trace.
+ * Returns the claims this call changed.
  */
 async function rejectAttempt(env: Env, claimIds: string[], reasons: string[], notify: boolean) {
   const db = env.DB;
@@ -201,12 +218,16 @@ async function rejectAttempt(env: Env, claimIds: string[], reasons: string[], no
   const now = nowIso();
   const owners = await Promise.all(claimIds.map((id) => loadClaim(db, id)));
   const loud = reasons.some((r) => ['competing_claim', 'conflicting_evidence', 'allocation_conflict'].includes(r));
-  await db.batch([
+  const effects = [
+    auditStmt(db, 'system', 'claim_auto_rejected', claimIds.join(','), { reasons }, stillOpen(claimIds)),
+    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!, reasons.includes('verification_timeout') ? 'verification_timeout' : 'claim_rejected', stillOpen([claimIds[i]!]))] : [])) : []),
+    ...(loud ? alertAdmins(db, env, `autoreject:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`, stillOpen(claimIds)) : []),
+  ];
+  const results = await db.batch([
+    ...effects,
     ...claimIds.map((id) => db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = 'system' WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, now, id)),
-    auditStmt(db, 'system', 'claim_auto_rejected', claimIds.join(','), { reasons }),
-    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!, reasons.includes('verification_timeout') ? 'verification_timeout' : 'claim_rejected')] : [])) : []),
-    ...(loud ? alertAdmins(db, env, `autoreject:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`) : []),
   ]);
+  return claimIds.filter((_, i) => results[effects.length + i]!.meta.changes === 1);
 }
 
 /**
@@ -224,16 +245,19 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
   if (claim.route === 'manual') return 'manual';
   const cfg = config(env);
   const manual = cfg.manualApprovalOverride;
+  // MC-038: ends this attempt; when another operation decided the claim meanwhile (this view was stale), reports the claim's real state.
+  const end = async (ids: string[], reasons: string[]): Promise<MatchOutcome> => {
+    if ((manual ? await markReview(env, ids, reasons) : await rejectAttempt(env, ids, reasons, notify)).includes(claimId)) return manual ? 'review' : 'rejected';
+    const now = await db.prepare('SELECT status FROM payment_claims WHERE id = ?').bind(claimId).first<{ status: string }>();
+    return now?.status === 'approved' || now?.status === 'rejected' || now?.status === 'review' ? now.status : 'noop';
+  };
 
   if (!manual) {
     // 120-second deadline (ATTEMPT_DEADLINE_MS): the attempt expires whether or not evidence turns up later (late results are rejected); the
     // merchant credit is untouched, so the customer's retry is matched at once. A claim left in review by an earlier
     // release has no reviewer any more: it is retired the same way.
     const late = clock.now() - Date.parse(await attemptStart(db, claim)) > ATTEMPT_DEADLINE_MS;
-    if (claim.status === 'review' || late) {
-      await rejectAttempt(env, [claimId], [claim.status === 'review' ? 'review_retired' : 'verification_timeout'], notify);
-      return 'rejected';
-    }
+    if (claim.status === 'review' || late) return end([claimId], [claim.status === 'review' ? 'review_retired' : 'verification_timeout']);
   }
 
   const open = await db
@@ -242,10 +266,7 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
     .all<{ id: string }>();
   if (open.results.length > 1) {
     // Two registrants claim one reference: someone copied a receipt. Never auto-pick.
-    const ids = open.results.map((r) => r.id);
-    if (manual) await markReview(env, ids, ['duplicate_claim_for_reference']);
-    else await rejectAttempt(env, ids, ['competing_claim'], notify);
-    return manual ? 'review' : 'rejected';
+    return end(open.results.map((r) => r.id), [manual ? 'duplicate_claim_for_reference' : 'competing_claim']);
   }
 
   const credit = await db
@@ -278,13 +299,9 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
       // Guard trigger / unique refused (race or changed state), or the merchant transaction is disputed.
       if ((e as Error).message === MERCHANT_DISPUTED) why = 'conflicting_evidence';
     }
-    if (manual) await markReview(env, [claimId], ['allocation_conflict']);
-    else await rejectAttempt(env, [claimId], [why], notify);
-    return manual ? 'review' : 'rejected';
+    return end([claimId], [manual ? 'allocation_conflict' : why]);
   }
-  if (manual) await markReview(env, [claimId], decision.reasons);
-  else await rejectAttempt(env, [claimId], decision.reasons, notify);
-  return manual ? 'review' : 'rejected';
+  return end([claimId], decision.reasons);
 }
 
 /**

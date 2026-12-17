@@ -5,7 +5,7 @@
 // shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
-import { clock, config, getCampaign, getSetting, nowIso, outboxStmt, randomId, setSetting, type Campaign, type Env } from '../core.ts';
+import { clock, config, getCampaign, getSetting, nowIso, outboxStmt, randomId, setSetting, type Campaign, type Env, type Guard } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { CAMPAIGN_TITLE, referencePrice } from '@mc/domain';
 import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, replayChoiceKey, replayKey, replayModeOf, type ParticipantRow, type ReplayMode } from '../attribution/index.ts';
@@ -835,8 +835,8 @@ export async function sendReply(env: Env, chatId: string, r: BotReply, fromPart 
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
-export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | 'manual_wrong_account' | 'manual_failed' | DecisionView = 'claim_rejected') =>
-  outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }); // one notice per claim, whatever ended it
+export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | 'manual_wrong_account' | 'manual_failed' | DecisionView = 'claim_rejected', when?: Guard) =>
+  outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }, when); // one notice per claim, whatever ended it
 
 // ---- 022: manual CBE decisions, PDF refusal, per-chat send ordering ----
 const DECISION_VIEWS = ['transaction_used', 'manual_resubmit', 'manual_not_found', 'amount_discrepancy'] as const;

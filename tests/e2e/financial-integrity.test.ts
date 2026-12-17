@@ -171,6 +171,9 @@ describe('WO-111 financial integrity (synthetic)', () => {
     ]);
     expect(count('allocations')).toBe(1);
     expect(count('entitlements')).toBe(1);
-    expect(results.filter((r) => r === 'approved' || String(r).startsWith('Approved'))).toHaveLength(1);
+    // MC-038: a losing tryMatchClaim now reports the claim's real state ('approved') instead of a stale 'review', so the
+    // return values no longer say who allocated; the audit row does: exactly one operation allocated.
+    expect(count(`audit_log WHERE action = 'payment_allocated'`)).toBe(1);
+    expect(results.filter((r) => String(r).startsWith('Approved')).length).toBeLessThanOrEqual(1);
   });
 });

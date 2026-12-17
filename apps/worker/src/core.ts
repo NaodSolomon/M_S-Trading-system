@@ -207,10 +207,14 @@ export function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function auditStmt(db: D1Database, actor: string, action: string, subject: string | null, detail?: unknown) {
+/** MC-038: an SQL condition evaluated inside the batch; a guarded row is written only while it holds (same transaction). */
+export type Guard = { sql: string; binds: unknown[] };
+const rowOf = (n: number, when?: Guard) => (when ? `SELECT ${Array(n).fill('?').join(', ')} WHERE ${when.sql}` : `VALUES (${Array(n).fill('?').join(', ')})`);
+
+export function auditStmt(db: D1Database, actor: string, action: string, subject: string | null, detail?: unknown, when?: Guard) {
   return db
-    .prepare('INSERT INTO audit_log (at, actor, action, subject, detail) VALUES (?, ?, ?, ?, ?)')
-    .bind(nowIso(), actor, action, subject, detail === undefined ? null : JSON.stringify(detail));
+    .prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) ${rowOf(5, when)}`)
+    .bind(nowIso(), actor, action, subject, detail === undefined ? null : JSON.stringify(detail), ...(when?.binds ?? []));
 }
 
 export async function audit(db: D1Database, actor: string, action: string, subject: string | null, detail?: unknown) {
@@ -231,17 +235,17 @@ export async function overLimit(db: D1Database, bucket: string, client: string, 
 }
 export const rateEventStmt = (db: D1Database, bucket: string, client: string) => db.prepare('INSERT INTO rate_events (bucket, client, at) VALUES (?, ?, ?)').bind(bucket, client, nowIso());
 
-export function outboxStmt(db: D1Database, kind: string, dedupeKey: string, payload: unknown) {
+export function outboxStmt(db: D1Database, kind: string, dedupeKey: string, payload: unknown, when?: Guard) {
   // chat_id (022): customer messages are ordered per chat (jobs/outbox.ts); admin alerts carry their own chat too (harmless).
   const chat = (payload as { chatId?: unknown } | null)?.chatId;
   return db
-    .prepare('INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at, chat_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(randomId('o_'), kind, dedupeKey, JSON.stringify(payload), nowIso(), nowIso(), typeof chat === 'string' ? chat : null);
+    .prepare(`INSERT OR IGNORE INTO outbox (id, kind, dedupe_key, payload, next_attempt_at, created_at, chat_id) ${rowOf(7, when)}`)
+    .bind(randomId('o_'), kind, dedupeKey, JSON.stringify(payload), nowIso(), nowIso(), typeof chat === 'string' ? chat : null, ...(when?.binds ?? []));
 }
 
 /** Queue a text notification to every configured admin (deduplicated by key). */
-export function alertAdmins(db: D1Database, env: Env, key: string, text: string) {
-  return config(env).admins.map((chatId) => outboxStmt(db, 'notify', `alert:${key}:${chatId}`, { chatId, text }));
+export function alertAdmins(db: D1Database, env: Env, key: string, text: string, when?: Guard) {
+  return config(env).admins.map((chatId) => outboxStmt(db, 'notify', `alert:${key}:${chatId}`, { chatId, text }, when));
 }
 
 /** Missing owner/client configuration, for /health and the dashboard. Names only, never values. */
