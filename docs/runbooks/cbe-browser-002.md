@@ -85,21 +85,7 @@ docker run --rm --name cbe-browser-trial \
 
 Stop the staging service first (`docker compose -p ms-receipts-staging ... stop receipt-processor`): the health port is a per-container lock, so it does not stop two containers from both leasing work.
 
-For a compose deployment, keep a local override next to the compose file. It is **not** in the repository; create it yourself, for example `deploy/receipt-processor/compose.browser.local.yaml`:
-
-```yaml
-services:
-  receipt-processor:
-    build: { target: browser }
-    image: ms-trading/receipt-processor:browser
-    mem_limit: 1536m
-    pids_limit: 512
-    shm_size: 256m
-    tmpfs:
-      - /tmp:size=256m
-```
-
-Then run `docker compose -p ms-receipts-staging -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.browser.local.yaml up -d --build`, and add `CBE_RECEIPT_RETRIEVAL=browser_json` and `CBE_AUTOMATED_ACCESS_AUTHORIZED=yes` to the env file. Check `docker inspect` afterwards: compose merges `tmpfs` entries, it does not replace them.
+For a compose deployment, add the override `deploy/receipt-processor/compose.browser.yaml` (image `:browser`, `mem_limit: 1536m`, `pids_limit: 512`, `shm_size: 256m`, `/tmp` 256 MB via `!override`; every other limit inherited from `compose.yaml`). It does not enable anything by itself and must not be combined with `compose.hybrid.yaml`. Then run `docker compose -p ms-receipts-staging -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.browser.yaml up -d --no-build`, with `CBE_RECEIPT_RETRIEVAL=browser_json` and `CBE_AUTOMATED_ACCESS_AUTHORIZED=yes` in the env file. Check `docker inspect` afterwards for exactly one `/tmp` tmpfs of 256 MB. Rollback: drop the override from the command and recreate.
 
 **Rollback:** remove `CBE_RECEIPT_RETRIEVAL` (or set it to `direct_json`) and restart, or run the default image again. No data changes either way.
 

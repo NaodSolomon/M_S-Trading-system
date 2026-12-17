@@ -1,0 +1,21 @@
+# Browser image for CBE_RECEIPT_RETRIEVAL=browser_json only (MC-CBE-BROWSER-002). Never combine with compose.hybrid.yaml
+# (separate image targets). Owner-run, after CBE's written permission and a passing VPS probe (docs/runbooks/cbe-browser-002.md):
+#   docker build -f services/receipt-processor/Dockerfile --target browser -t ms-trading/receipt-processor:browser .
+#   docker compose -p <project> -f deploy/receipt-processor/compose.yaml -f deploy/receipt-processor/compose.browser.yaml up -d --no-build
+# This file does not enable browser_json: the env file still needs CBE_RECEIPT_RETRIEVAL=browser_json and
+# CBE_AUTOMATED_ACCESS_AUTHORIZED=yes. Rollback: drop this file from the command and recreate (image :local is untouched).
+# Limits are ESTIMATES, not measurements (image never built): Chromium headless shell is about 4-6 processes with roughly
+# 80-150 threads, plus the processor and reader child; cgroup pids count threads. Re-measure on the VPS (docker stats).
+# Everything else (read_only, cap_drop ALL, no-new-privileges, user node, cpus 1.0) is inherited from compose.yaml unchanged.
+services:
+  receipt-processor:
+    build:
+      target: browser
+    image: ms-trading/receipt-processor:browser
+    mem_limit: 1536m
+    pids_limit: 512
+    shm_size: 256m
+    # --disable-dev-shm-usage moves Chromium's shared memory into /tmp, next to its throwaway profile.
+    # !override (Compose >= 2.24): replace, never append to, the base /tmp entry; older merges could keep both (duplicate mount).
+    tmpfs: !override
+      - /tmp:size=256m

@@ -206,8 +206,13 @@ describe('browser_json transport: same contract as the direct JSON transport', {
       if (browsers.some((x) => x.isConnected())) overlap = true;
       browsers.push(b);
     };
-    await Promise.all([browse({}, { onBrowser }), browse({ api: () => ({ status: 503, body: '{}' }) }, { onBrowser }), browse({ pageBody: '<body>x</body>' }, { onBrowser })]);
-    expect(browsers).toHaveLength(3);
+    await Promise.all([
+      browse({}, { onBrowser }),
+      browse({ api: () => ({ status: 503, body: '{}' }) }, { onBrowser }),
+      browse({ pageBody: '<body>x</body>' }, { onBrowser }),
+      browse({ hang: 'api' }, { onBrowser, totalMs: 3000 }), // timeout
+    ]);
+    expect(browsers).toHaveLength(4);
     expect(overlap).toBe(false);
     expect(browsers.every((b) => !b.isConnected())).toBe(true);
     expect(readdirSync(TMP).filter((n) => n.startsWith('playwright'))).toEqual([]); // no temporary profile left behind
@@ -236,6 +241,13 @@ describe('browser_json gates: nothing is resolved or launched', () => {
     const broken = { launch: async () => Promise.reject(new Error('no browser')) };
     expect(await retrieveTransactionDetailViaBrowser(LINK, { authorized: true, resolve: publicDns, chromium: broken })).toEqual({ ok: false, error: 'internal', category: 'browser_start_failed' });
     expect(await retrieveTransactionDetailViaBrowser(LINK, { authorized: true, resolve: publicDns, executablePath: 'Z:\\no\\such\\browser.exe' })).toEqual({ ok: false, error: 'internal', category: 'browser_start_failed' });
+  });
+
+  it('an error after launch (context cannot open) is a safe "internal" failure and the browser is still closed', async () => {
+    const close = vi.fn(async () => {});
+    const fake = { launch: async () => ({ newContext: async () => Promise.reject(new Error('context failed')), close, isConnected: () => false }) };
+    expect(await retrieveTransactionDetailViaBrowser(LINK, { authorized: true, resolve: publicDns, chromium: fake })).toEqual({ ok: false, error: 'internal', category: 'internal' });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('private official-host answers and DNS failures map to the direct transport’s codes', async () => {
