@@ -5,6 +5,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+export const D1_MAX_COMPOUND_TERMS = 5;
 type Value = string | number | null | boolean;
 
 class Stmt {
@@ -33,6 +34,8 @@ class Stmt {
     return this.runSync();
   }
   runSync() {
+    // Like D1, a batched SELECT returns its rows.
+    if (/^\s*(SELECT|WITH)\b/i.test(this.sql)) return { results: this.db.prepare(this.sql).all(...this.args()).map((r) => ({ ...r })), success: true, meta: { changes: 0, last_row_id: 0 } };
     const r = this.db.prepare(this.sql).run(...this.args());
     return { results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
   }
@@ -43,7 +46,11 @@ export function createD1(): D1Database & { raw: DatabaseSync } {
   db.exec('PRAGMA foreign_keys = ON');
   const api = {
     raw: db,
-    prepare: (sql: string) => new Stmt(db, sql),
+    prepare: (sql: string) => {
+      // 034C: Cloudflare D1 refuses a compound SELECT of more than 5 terms (SQLITE_MAX_COMPOUND_SELECT); node:sqlite allows 500.
+      if ((sql.match(/\b(UNION|INTERSECT|EXCEPT)\b/gi)?.length ?? 0) + 1 > D1_MAX_COMPOUND_TERMS) throw new Error('D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR');
+      return new Stmt(db, sql);
+    },
     async batch(stmts: Stmt[]) {
       db.exec('BEGIN');
       try {

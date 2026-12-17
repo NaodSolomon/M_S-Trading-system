@@ -315,3 +315,32 @@ Deployment, rollback and the full checklist: `docs/runbooks/final-integration-an
 **Limits:**
 - The cut-off uses the phone's SMS time, so a badly wrong phone clock could misclassify a message.
 - DDL inside a D1 batch was proven locally on SQLite only. If D1 refused it, the batch fails as a whole and nothing is deleted.
+
+## 15. Addendum MC-TEST-RESET-D1-COMPATIBILITY-034C
+
+**Live incident:** on staging Worker `b4468601`, `POST /dashboard/api/testing/wipe/preview` returned `internal_error` with `D1_ERROR: too many terms in compound SELECT`. Nothing was deleted.
+
+**Root cause:**
+- `wipeCounts()` in `dashboard/testing.ts` built one query, `SELECT '<table>' t, count(*) n FROM <table> UNION ALL …`, with 25 terms (24 tables plus the per-customer settings).
+- D1 allows at most 5 terms in a compound SELECT.
+- The reset itself calls the same helper to record the deleted counts, so it would have failed the same way.
+- The local tests passed because node:sqlite allows 500 terms.
+
+**Fix:**
+- Each count is now its own `SELECT count(*)` statement, sent together in one `DB.batch()`. The response shape is unchanged.
+- No other compound query exceeds the limit: the only other one, in `reports/gmail.ts`, has 2 terms.
+
+**The test database stand-in now behaves like D1 here** (`tests/helpers/d1.ts`):
+- it refuses a compound SELECT of more than 5 terms with D1's error text, for every test in the suite;
+- a batched SELECT returns its rows, as D1 does.
+- Against the old code, the 034B test now fails with the exact live error.
+
+**Checked on the real local D1 engine** (wrangler `--local`, a scratch database with all 18 migrations):
+- 6 terms fail with "too many terms in compound SELECT"; 5 terms work.
+- The trigger definitions in `sqlite_master` can be read.
+- The full reset sequence (drop 3 guards, 24 deletes, delete the per-customer settings, recreate the 3 guards) runs: 31 statements, success.
+- The guard definitions are identical afterwards. `PRAGMA foreign_keys` = 1.
+
+**Tests:** `live-reliability-034a` now has 11 tests. The new ones check the 5-term refusal, that the preview returns 200 with exactly the expected 25 count keys, and that the reset completes, as described in §14.
+
+**Migration:** none. **Deploy:** Worker only.

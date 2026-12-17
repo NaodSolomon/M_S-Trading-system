@@ -76,9 +76,11 @@ const USER_SETTINGS = `key LIKE 'demo_replay:%' OR key LIKE 'demo_choice:%' OR k
 const GUARDS = ['commission_no_delete', 'manual_verifications_no_delete', 'corrections_no_delete'];
 
 async function wipeCounts(env: Env) {
-  const sql = WIPE.map((t) => `SELECT '${t}' t, count(*) n FROM ${t}`).concat(`SELECT 'customer_settings' t, count(*) n FROM settings WHERE ${USER_SETTINGS}`).join(' UNION ALL ');
-  const rows = (await env.DB.prepare(sql).all<{ t: string; n: number }>()).results;
-  return Object.fromEntries(rows.map((r) => [r.t, r.n])) as Record<string, number>;
+  // 034C: one count per statement in a batch. D1 refuses a compound SELECT of more than 5 terms (one 25-term UNION ALL failed live).
+  const names = [...WIPE, 'customer_settings'];
+  const stmts = WIPE.map((t) => env.DB.prepare(`SELECT count(*) n FROM ${t}`)).concat(env.DB.prepare(`SELECT count(*) n FROM settings WHERE ${USER_SETTINGS}`));
+  const res = await env.DB.batch<{ n: number }>(stmts);
+  return Object.fromEntries(res.map((r, i) => [names[i], r.results[0]?.n ?? 0])) as Record<string, number>;
 }
 
 async function wipeAll(env: Env, actor: string) {

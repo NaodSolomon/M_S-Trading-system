@@ -251,6 +251,12 @@ const enrich = (detail: ReturnType<typeof vi.fn>) => createEnrichmentWorker({ ap
 describe('034B: Reset all testing data', () => {
   beforeEach(() => boot({ TEST_RESET_ENABLED: 'true', DASHBOARD_ROLES: `${REVIEWER}:reviewer` }));
 
+  it('034C: the test database refuses compound SELECTs over D1\'s 5-term limit, as live D1 does', async () => {
+    const terms = (k: number) => Array.from({ length: k }, (_, i) => `SELECT ${i}`).join(' UNION ALL ');
+    expect((await env.DB.prepare(terms(5)).all()).results).toHaveLength(5);
+    expect(() => env.DB.prepare(terms(6))).toThrow(/too many terms in compound SELECT/);
+  });
+
   it('same gates as the Testing tools: reviewer, production, missing marker and a malformed confirmation are refused and nothing is deleted', async () => {
     await register('7990340020');
     const owner = await session(ADMIN);
@@ -289,6 +295,8 @@ describe('034B: Reset all testing data', () => {
 
     const owner = await session(ADMIN);
     const p = await wipePreview(owner);
+    expect(p.status).toBe(200); // 034C: the preview reached the confirmation step (it failed live on D1's 5-term compound SELECT limit)
+    expect(Object.keys(p.json.counts as object).sort()).toEqual([...ACTIVITY, 'support_compose', 'support_messages', 'rate_events', 'customer_settings'].sort());
     expect(p.json.counts).toMatchObject({ participants: 3, enrollments: 3, incoming_credits: 3, allocations: 2, commission_earnings: 1, merchant_transactions: 2 });
     const keep = () => ({ devices: n('devices'), links: n(`merchant_account_associations WHERE status = 'active'`), campaigns: q('SELECT * FROM campaigns'), affiliates: q('SELECT * FROM affiliates'), marker: n(`settings WHERE key = 'test_reset_database'`), nonces: n('device_nonces') });
     const kept = keep();
