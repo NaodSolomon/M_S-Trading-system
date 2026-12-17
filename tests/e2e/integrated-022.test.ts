@@ -8,7 +8,8 @@ import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { tryMatchClaim } from '../../apps/worker/src/payments/index.ts';
-import { holdChat } from '../../apps/worker/src/telegram/customer.ts';
+import { holdChat, releaseChat, withHoldScope } from '../../apps/worker/src/telegram/customer.ts';
+import { TelegramApiError } from '../../apps/worker/src/telegram/client.ts';
 import { createPoller } from '../../services/receipt-processor/poller.mjs';
 // @ts-expect-error untyped .mjs
 import { createRoutedReader } from '../../services/receipt-processor/routed.mjs';
@@ -515,6 +516,143 @@ describe('C: no stale "verifying" notice after verification or the invitation (M
     at(31_000); // the hold lapses even if the reply never released it
     await processOutbox(env);
     expect(inviteLinkFor('7922000104')).toBeTruthy();
+    expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(1);
+  });
+});
+
+describe('023: Telegram concurrency (MC-RELEASE-022-FINAL-CORRECTIONS-023 §4)', () => {
+  const RECEIVED = t('en', 'claim_received');
+  const order = (u: string) =>
+    mockTelegram.calls
+      .filter((c) => String(c.params.chat_id) === u || (c.method === 'createChatInviteLink'))
+      .map((c) => (c.method === 'createChatInviteLink' ? 'invite' : String(c.params.text) === RECEIVED ? 'pending' : c.method === 'sendMessage' && /t\.me\/\+mock/.test(JSON.stringify(c.params)) ? 'invite_msg' : 'other'))
+      .filter((x) => x !== 'other');
+  const pendingScreenshot = async (u: string, ref: string) => {
+    await register(u);
+    await sendFile(u, 'telebirr', 'photo');
+    await readReceipts(tbAnn({ reference: ref, reference_visible_text: `Transaction Number: ${ref}` }), TB_MD.replace('QAS7K2M9PL', ref)).run;
+    expect(claimOf(u).status).toBe('pending');
+  };
+
+  it('a pending notice already in flight with a slow Telegram: the invitation waits for it and follows; one link, one allocation', async () => {
+    await linkTelebirrPhone();
+    const u = '7923000201';
+    await pendingScreenshot(u, 'QAR023T201');
+    mockTelegram.calls.length = 0;
+    let reached!: () => void;
+    let release!: () => void;
+    const atGate = new Promise<void>((r) => (reached = r));
+    const open = new Promise<void>((r) => (release = r));
+    mockTelegram.gate = async (m, p) => {
+      if (m === 'sendMessage' && String(p.chat_id) === u && String(p.text) === RECEIVED) { reached(); await open; }
+    };
+    const first = processOutbox(env); // renders "being verified" while still true, then waits on Telegram
+    await atGate;
+    await telebirrSms('QAR023T201'); // the payment is verified while that message is in flight
+    expect(claimOf(u).status).toBe('approved');
+    await processOutbox(env); // a concurrent run (cron) finds the invitation: it must wait behind the in-flight message
+    expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(0);
+    release();
+    await first;
+    at(10_000);
+    await processOutbox(env);
+    expect(order(u)).toEqual(['pending', 'invite', 'invite_msg']); // never "being verified" after the invitation
+    expect(money()).toMatchObject({ alloc: 1, ent: 1 });
+  });
+
+  it('two outbox runs at once (cron + waitUntil) handle the invitation once; an already-paid customer gets no pending message', async () => {
+    await linkTelebirrPhone();
+    const u = '7923000202';
+    await register(u);
+    await telebirrSms('QAR023T202');
+    await typeReference(u, 'telebirr', 'QAR023T202');
+    db.raw.prepare(`UPDATE outbox SET status = 'pending', next_attempt_at = ?, sending_until = NULL WHERE kind = 'issue_invite'`).run(new Date(T0).toISOString());
+    mockTelegram.calls.length = 0;
+    at(5_000);
+    await Promise.all([processOutbox(env), processOutbox(env)]);
+    expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(1);
+    expect(lastButtons(u).map(([l]) => l)).not.toContain(BUTTONS.receipt.en); // paid: no receipt step is offered
+    await command(env, u, 'QAR023T202'); // the same reference typed again after payment
+    await processOutbox(env);
+    expect(texts(u)).not.toContain(RECEIVED);
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1 });
+  });
+
+  it("an earlier attempt's retried notice is never sent for a later attempt (scoped to its own claim)", async () => {
+    const u = '7923000203';
+    await pendingScreenshot(u, 'QAR023T203');
+    mockTelegram.fail = (m, p) => (m === 'sendMessage' && String(p.chat_id) === u && String(p.text) === RECEIVED ? new TelegramApiError('sendMessage', 'Too Many Requests', 429) : undefined);
+    await processOutbox(env); // the first "being verified" fails and waits for a retry
+    mockTelegram.fail = null;
+    db.raw.prepare(`UPDATE outbox SET next_attempt_at = ? WHERE dedupe_key LIKE 'claim:%'`).run(new Date(T0 + 600_000).toISOString());
+    at(121_000);
+    await runScheduled(env, '*/1 * * * *'); // the attempt ends at its deadline
+    expect(claimOf(u).status).not.toBe('pending');
+    await typeReference(u, 'telebirr', 'QAR023T2B3'); // a new attempt: its own inline "being verified"
+    expect(claimOf(u).status).toBe('pending');
+    const before = texts(u).filter((x) => x === RECEIVED).length;
+    at(601_000);
+    await processOutbox(env);
+    expect(texts(u).filter((x) => x === RECEIVED).length).toBe(before);
+    expect(q(`SELECT status FROM outbox WHERE dedupe_key LIKE 'claim:%'`)).toEqual({ status: 'skipped' });
+  });
+
+  it('manual approval while the "awaiting review" notice is still queued: the notice is dropped, one invitation', async () => {
+    await manualOn();
+    const u = '7923000204';
+    await register(u);
+    await typeReference(u, 'CBE', FT);
+    const c = claimOf(u);
+    await cbeMerchantSms();
+    // An awaiting-review notice for this attempt that has not gone out yet (as a finished screenshot would queue it).
+    db.raw.prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, status, next_attempt_at, created_at, chat_id) VALUES ('o_manualnote01', 'customer', 'claim:manual-test', ?, 'pending', ?, ?, ?)`)
+      .run(JSON.stringify({ chatId: u, view: 'claim_manual', claimId: c.id }), new Date(T0).toISOString(), new Date(T0).toISOString(), u);
+    const rev = await session(REV);
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    const before = texts(u).filter((x) => x === t('en', 'claim_manual')).length; // the inline answer at submission is kept
+    expect(before).toBe(1);
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: smsId() }))).json).toMatchObject({ ok: true });
+    await processOutbox(env);
+    expect(texts(u).filter((x) => x === t('en', 'claim_manual')).length).toBe(before);
+    expect(q(`SELECT status FROM outbox WHERE id = 'o_manualnote01'`)).toEqual({ status: 'skipped' });
+    expect(mockTelegram.calls.filter((c2) => c2.method === 'createChatInviteLink')).toHaveLength(1);
+  });
+
+  it('an invitation that fails is retried without a second allocation; the customer gets one link', async () => {
+    await linkTelebirrPhone();
+    const u = '7923000205';
+    await register(u);
+    await telebirrSms('QAR023T205');
+    let failOnce = true;
+    mockTelegram.fail = (m) => (m === 'createChatInviteLink' && failOnce ? ((failOnce = false), new TelegramApiError('createChatInviteLink', 'Internal Server Error', 500)) : undefined);
+    await typeReference(u, 'telebirr', 'QAR023T205');
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toBeUndefined();
+    at(10 * 60_000);
+    await processOutbox(env);
+    expect(inviteLinkFor(u)).toMatch(/^https:\/\/t\.me\/\+mock/);
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1 });
+    expect(n(`outbox WHERE kind = 'issue_invite'`)).toBe(1);
+    expect(texts(u)).not.toContain(RECEIVED);
+  });
+
+  it("an unrelated reply to the same customer does not free another request's hold (holds are per request)", async () => {
+    await linkTelebirrPhone();
+    const u = '7923000206';
+    await register(u);
+    await telebirrSms('QAR023T206');
+    await typeReference(u, 'telebirr', 'QAR023T206');
+    db.raw.prepare(`UPDATE outbox SET status = 'pending', next_attempt_at = ?, sending_until = NULL WHERE kind = 'issue_invite'`).run(new Date(T0).toISOString());
+    mockTelegram.calls.length = 0;
+    await withHoldScope(async () => {
+      await holdChat(env.DB, u).run(); // request A: its reply is still being sent
+      await command(env, u, 'hello'); // request B (same customer) answers and releases only its own holds
+      await processOutbox(env);
+      expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(0);
+      await releaseChat(env.DB, u); // A finished
+    });
+    at(5_000);
+    await processOutbox(env);
     expect(mockTelegram.calls.filter((c) => c.method === 'createChatInviteLink')).toHaveLength(1);
   });
 });

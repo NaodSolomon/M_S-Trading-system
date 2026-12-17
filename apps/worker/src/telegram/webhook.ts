@@ -6,7 +6,7 @@ import { syncAdminMenu } from '../admin/menu.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
 import { mockTelegram, telegram } from './client.ts';
 import { endCompose } from '../support/index.ts';
-import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, releaseChat, sendReply, sourceRecorded, sourceRefused, unknownCommand, type BotReply } from './customer.ts';
+import { attachment, CUSTOMER_HELP, customerCallback, customerCommands, forwarded, plainText, releaseChat, sendReply, sourceRecorded, sourceRefused, unknownCommand, withHoldScope, type BotReply } from './customer.ts';
 import { answerPrompt } from '../attribution/index.ts';
 import { dashboardLoginCommand } from '../dashboard/auth.ts';
 import { processOutbox } from '../jobs/outbox.ts';
@@ -40,7 +40,8 @@ async function reply(env: Env, chatId: string, r: BotReply) {
   }
 }
 
-export async function handleUpdate(env: Env, u: Update) {
+export const handleUpdate = (env: Env, u: Update) => withHoldScope(() => update(env, u));
+async function update(env: Env, u: Update) {
   if (u.chat_join_request) return void (await handleJoinRequest(env, u.chat_join_request));
   if (u.callback_query) return handleCallback(env, u.callback_query);
   const m = u.message;

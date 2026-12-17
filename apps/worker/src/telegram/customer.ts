@@ -3,6 +3,7 @@
 // the same handler. The price is fixed server-side from the first-touch source and shown only after it is known (never
 // both prices). Receipts are read by the separate processor only to find the transaction reference; nothing read is
 // shown back for confirmation, and nothing here approves a payment. All wording lives in messages.ts.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isUnresolvedReference, maskId, normalizeReference, type Provider } from '@mc/domain';
 import { clock, config, getCampaign, getSetting, nowIso, outboxStmt, randomId, setSetting, type Campaign, type Env } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
@@ -732,7 +733,8 @@ export async function attachment(env: Env, who: Who, m: Parameters<typeof attach
  * Called by the receipts module when a job finishes. A usable reference creates the claim here, so it never depends on
  * a Telegram message being delivered; the customer's next message is queued and rendered at delivery in their language.
  */
-export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
+export const onReceiptFinished = (env: Env, tgId: string, jobId: string) => withHoldScope(() => receiptFinished(env, tgId, jobId));
+async function receiptFinished(env: Env, tgId: string, jobId: string) {
   const f = await getFlow(env.DB, tgId);
   if (!f || f.job_id !== jobId || f.step !== 'claim_processing') return; // cancelled, expired or superseded: stay silent
   const r = await jobResult(env.DB, jobId);
@@ -741,8 +743,9 @@ export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
   if (next.kind === 'submit') {
     const v = await submitFromFlow(env, tgId, f, next.reference, true);
     // The notice row is created after the claim (and after an inline allocation's invitation): the outbox sends in that order and
-    // a pending notice re-checks its claim when it is sent (renderNotice), so it is skipped once the payment is verified.
-    if (v !== 'claim_approved') await outboxStmt(env.DB, 'customer', `claim:${jobId}`, { chatId: tgId, view: v, enrollmentId: f.enrollment_id }).run();
+    // a pending notice re-checks ITS claim when it is sent (renderNotice), so it is skipped once that attempt is verified or ended.
+    const open = await env.DB.prepare(`SELECT id FROM payment_claims WHERE enrollment_id = ? AND status IN ('pending', 'review') ORDER BY created_at DESC LIMIT 1`).bind(f.enrollment_id).first<{ id: string }>();
+    if (v !== 'claim_approved') await outboxStmt(env.DB, 'customer', `claim:${jobId}`, { chatId: tgId, view: v, enrollmentId: f.enrollment_id, ...(open ? { claimId: open.id } : {}) }).run();
     await releaseChat(env.DB, tgId);
     return;
   }
@@ -750,12 +753,12 @@ export async function onReceiptFinished(env: Env, tgId: string, jobId: string) {
 }
 
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
-export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string; enrollmentId?: string }): Promise<BotReply | null> {
+export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string; enrollmentId?: string; claimId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
   if (p.view === 'claim_rejected' || p.view === 'verification_timeout') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
   if (isDecisionView(p.view)) return decisionNotice(ctx, p.view);
   // MC-TELEGRAM-RACE-001: a "being verified / awaiting review" notice is sent only while that is still true at the moment of sending.
-  if ((p.view === 'claim_received' || p.view === 'claim_manual' || p.view === 'claim_open') && !(await stillPending(env.DB, chatId, p.enrollmentId))) return null;
+  if ((p.view === 'claim_received' || p.view === 'claim_manual' || p.view === 'claim_open') && !(await stillPending(env.DB, chatId, p.enrollmentId, p.claimId))) return null;
   if (p.view === 'invite_unavailable') {
     // Read-only re-check (the outbox already gave up; no further link attempt): stay silent if a link was shown or used meanwhile.
     const waiting = await env.DB.prepare(
@@ -839,25 +842,38 @@ function pdfRefused(ctx: Ctx, f: Flow): Promise<BotReply> {
   );
 }
 /** The customer's enrollment still has an open claim and is unpaid (the exact enrollment when known). */
-async function stillPending(db: D1Database, tgId: string, enrollmentId?: string) {
+async function stillPending(db: D1Database, tgId: string, enrollmentId?: string, claimId?: string) {
+  // 023: scoped to the attempt the notice was written for (older rows carry no claimId: the enrollment's open attempt, as before).
   const row = await db
     .prepare(
       `SELECT 1 FROM enrollments e JOIN participants p ON p.id = e.participant_id
        WHERE p.telegram_user_id = ? AND e.status = 'pending_payment' AND (? IS NULL OR e.id = ?)
-         AND EXISTS (SELECT 1 FROM payment_claims c WHERE c.enrollment_id = e.id AND c.status IN ('pending', 'review'))`,
+         AND EXISTS (SELECT 1 FROM payment_claims c WHERE c.enrollment_id = e.id AND c.status IN ('pending', 'review') AND (? IS NULL OR c.id = ?))`,
     )
-    .bind(tgId, enrollmentId ?? null, enrollmentId ?? null)
+    .bind(tgId, enrollmentId ?? null, enrollmentId ?? null, claimId ?? null, claimId ?? null)
     .first();
   return !!row;
 }
 const HOLD_MS = 30_000; // bounded: a reply that never finished frees the chat by itself
+// 023: each update (webhook, finished receipt, outbox notice) releases only the holds it created, so a concurrent unrelated
+// reply to the same customer cannot free another request's hold early and let an invitation overtake its "being verified".
+const holdScope = new AsyncLocalStorage<string[]>();
+export const withHoldScope = <T>(fn: () => Promise<T>) => holdScope.run([], fn);
 /** Marks the chat as having a reply in flight (an outbox row that is never sent itself). */
-export const holdChat = (db: D1Database, tgId: string) =>
-  db
+export const holdChat = (db: D1Database, tgId: string) => {
+  const id = randomId('o_');
+  holdScope.getStore()?.push(id);
+  return db
     .prepare(`INSERT INTO outbox (id, kind, dedupe_key, payload, status, next_attempt_at, created_at, chat_id, sending_until) VALUES (?, 'hold', ?, '{}', 'skipped', ?, ?, ?, ?)`)
-    .bind(randomId('o_'), `hold:${randomId('', 16)}`, nowIso(), nowIso(), tgId, new Date(clock.now() + HOLD_MS).toISOString());
-/** The reply was sent (or failed): the chat's held messages may go. */
-export const releaseChat = (db: D1Database, tgId: string) => db.prepare(`UPDATE outbox SET sending_until = NULL WHERE chat_id = ? AND kind = 'hold' AND sending_until IS NOT NULL`).bind(tgId).run();
+    .bind(id, `hold:${randomId('', 16)}`, nowIso(), nowIso(), tgId, new Date(clock.now() + HOLD_MS).toISOString());
+};
+/** The reply was sent (or failed): the holds this update created may go (outside a scope: every hold of the chat, as before). */
+export const releaseChat = async (db: D1Database, tgId: string) => {
+  const mine = holdScope.getStore();
+  if (!mine) return db.prepare(`UPDATE outbox SET sending_until = NULL WHERE chat_id = ? AND kind = 'hold' AND sending_until IS NOT NULL`).bind(tgId).run();
+  const ids = mine.splice(0);
+  if (ids.length) await db.prepare(`UPDATE outbox SET sending_until = NULL WHERE chat_id = ? AND kind = 'hold' AND id IN (${ids.map(() => '?').join(',')})`).bind(tgId, ...ids).run();
+};
 
 // ---- Free text, buttons, commands ----
 export async function plainText(env: Env, who: Who, text: string): Promise<BotReply> {

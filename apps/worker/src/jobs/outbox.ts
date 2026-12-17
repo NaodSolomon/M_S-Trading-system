@@ -3,7 +3,7 @@
 import { alertAdmins, clock, config, nowIso, outboxStmt, type Env } from '../core.ts';
 import { issueInvite } from '../access/index.ts';
 import { sendMessage, telegram, TelegramApiError, TelegramDisabledError } from '../telegram/client.ts';
-import { releaseChat, renderNotice, sendReply } from '../telegram/customer.ts';
+import { releaseChat, renderNotice, sendReply, withHoldScope } from '../telegram/customer.ts';
 import { deliverStaffReply } from '../support/index.ts';
 import { EmailAmbiguousError, EmailError, retryDelayMs, sendPaymentReport } from '../reports/daily.ts';
 
@@ -26,7 +26,8 @@ const handlers: Record<string, (env: Env, p: Record<string, string>) => Promise<
   document: (env, p) => telegram(env)('sendDocument', { chat_id: p.chatId, document: p.document, filename: p.filename, caption: p.caption }),
 };
 
-async function sendNotice(env: Env, p: Record<string, string>) {
+const sendNotice = (env: Env, p: Record<string, string>) => withHoldScope(() => renderAndSend(env, p));
+async function renderAndSend(env: Env, p: Record<string, string>) {
   const r = await renderNotice(env, p.chatId!, p);
   if (!r) return 'skipped'; // the customer moved on (cancelled, new receipt, verified meanwhile): nothing stale is sent
   try {

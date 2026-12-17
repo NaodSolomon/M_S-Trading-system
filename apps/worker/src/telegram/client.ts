@@ -25,16 +25,20 @@ export type TelegramCall = (method: string, params: Record<string, unknown>) => 
 export const mockTelegram = {
   calls: [] as { method: string; params: Record<string, unknown> }[],
   fail: null as null | ((method: string, params: Record<string, unknown>) => Error | undefined),
+  /** Tests only: awaited before the mock answers, to hold a call in flight (a slow Telegram). */
+  gate: null as null | ((method: string, params: Record<string, unknown>) => Promise<void> | void),
   /** Synthetic attachments by file_id, served by getFile/downloadFile in mock mode only. */
   files: new Map<string, Uint8Array<ArrayBuffer>>(),
   reset() {
     this.calls = [];
     this.fail = null;
+    this.gate = null;
     this.files.clear();
   },
 };
 
 async function mockCall(method: string, params: Record<string, unknown>): Promise<unknown> {
+  await mockTelegram.gate?.(method, params);
   mockTelegram.calls.push({ method, params });
   const err = mockTelegram.fail?.(method, params);
   if (err) throw err;
