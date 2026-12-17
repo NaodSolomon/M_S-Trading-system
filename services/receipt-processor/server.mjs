@@ -24,6 +24,7 @@ import { ManagedStateError } from './state.mjs';
 import { createRoutedReader, noLocalEngine } from './routed.mjs';
 import { createSmsWorker, smsFromEnv } from './sms-extraction.mjs';
 import { createEnrichmentWorker, retrieveTransactionDetail, serialReader } from './cbe-receipt.mjs';
+import { retrieveTransactionDetailViaBrowser } from './cbe-browser.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -36,6 +37,10 @@ const ONCE = process.argv.includes('--once');
 const ENRICH = process.env.CBE_RECEIPT_ENRICHMENT === 'on';
 // MC-CBE-JSON-INTEGRATION-016: the official transaction-detail JSON first. OFF until the owner probe confirms access from this server.
 const ENRICH_JSON = ENRICH && process.env.CBE_RECEIPT_JSON === 'on';
+// MC-CBE-BROWSER-002: how that JSON is retrieved. direct_json (default; any other value) or browser_json (the receipt page's own
+// request in headless Chromium, browser image only). Exclusive: never a fallback from one to the other, and no page fallback.
+const BROWSER_JSON = ENRICH_JSON && process.env.CBE_RECEIPT_RETRIEVAL === 'browser_json';
+const BROWSER_AUTHORIZED = process.env.CBE_AUTOMATED_ACCESS_AUTHORIZED === 'yes';
 const ENRICH_IDLE_MS = 30_000;
 const OCR_ENGINE = arg('--ocr-engine', process.env.OCR_ENGINE ?? 'tesseract');
 if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
@@ -149,6 +154,15 @@ poller = createPoller({ api, reader, log, once: ONCE, onEnrichmentDue: () => wak
 const jsonOnly = MODE === 'mistral';
 if (ENRICH && jsonOnly && !ENRICH_JSON) log('CBE receipt enrichment needs CBE_RECEIPT_JSON=on in RECEIPT_EXTRACTION_MODE=mistral: not started, queued receipts wait');
 let enriching = ENRICH && !ONCE && (!jsonOnly || ENRICH_JSON);
+// browser_json fails closed: without the owner's authorization flag, or without the browser image, nothing is retrieved at all
+// (no switch to direct_json); queued receipts wait. Each retrieval checks the flag again (cbe-browser.mjs).
+if (enriching && BROWSER_JSON && !BROWSER_AUTHORIZED) {
+  log('CBE_RECEIPT_RETRIEVAL=browser_json needs CBE_AUTOMATED_ACCESS_AUTHORIZED=yes: CBE receipt enrichment not started, queued receipts wait');
+  enriching = false;
+} else if (enriching && BROWSER_JSON && !(await import('playwright-core').then(() => true, () => false))) {
+  log('CBE_RECEIPT_RETRIEVAL=browser_json needs the browser image (Dockerfile --target browser): CBE receipt enrichment not started, queued receipts wait');
+  enriching = false;
+}
 let smsRunning = !!sms && !ONCE;
 const stop = () => {
   enriching = false;
@@ -160,7 +174,8 @@ const stop = () => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 async function enrichLoop() {
-  const worker = createEnrichmentWorker({ api, reader, detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null, log, pageFallback: !jsonOnly });
+  const detail = BROWSER_JSON ? (url) => retrieveTransactionDetailViaBrowser(url, { authorized: BROWSER_AUTHORIZED }) : ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null;
+  const worker = createEnrichmentWorker({ api, reader, detail, log, pageFallback: !jsonOnly && !BROWSER_JSON });
   while (enriching) {
     const r = await worker.runOnce();
     // Idle or failed: wait (a stop wakes it). Retries of a receipt are paced by the Worker, not here.
@@ -178,7 +193,7 @@ async function smsLoop() {
 
 const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, no local engine` : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
 log(`receipt processor polling ${WORKER.origin} with ${engine}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
-if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? 'ON' : 'off'}; page fallback ${jsonOnly ? 'off' : 'on'})`);
+if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? `ON via ${BROWSER_JSON ? 'browser_json' : 'direct_json'}` : 'off'}; page fallback ${jsonOnly || BROWSER_JSON ? 'off' : 'on'})`);
 if (sms) log(ONCE ? 'merchant SMS extraction: not run with --once' : `merchant SMS extraction ON (${sms.health().model})`);
 const enrichment = enriching ? enrichLoop() : null;
 const smsWork = smsRunning ? smsLoop() : null;

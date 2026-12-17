@@ -237,7 +237,7 @@ describe('transaction-detail JSON (off by default; CBE_RECEIPT_JSON=on)', () => 
   it('017: disabled by default: only CBE_RECEIPT_JSON=on (with enrichment on) passes a JSON reader; the shipped template leaves it off', () => {
     const server = readFileSync('services/receipt-processor/server.mjs', 'utf8');
     expect(server).toContain("const ENRICH_JSON = ENRICH && process.env.CBE_RECEIPT_JSON === 'on';");
-    expect(server).toContain('detail: ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null');
+    expect(server).toContain('ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null'); // 002: after the browser_json choice (cbe-browser-retrieval.test.ts)
     expect(readFileSync('deploy/receipt-processor/processor.env.example', 'utf8')).not.toMatch(/^\s*CBE_RECEIPT_JSON\s*=\s*on/m);
   });
   it('017: gzip JSON (a server may ignore "identity") is decoded within bounds; corrupt, truncated, bombs and other encodings are refused', async () => {

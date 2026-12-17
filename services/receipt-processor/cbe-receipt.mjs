@@ -230,6 +230,9 @@ export async function retrieveTransactionDetail(receiptUrl, { get = httpsGet, ho
   }
 }
 
+/** MC-CBE-BROWSER-002: the browser transport of the same JSON (cbe-browser.mjs), loaded on demand. Used by the owner probe. */
+export const browserTransport = () => import('./cbe-browser.mjs');
+
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 /** "3000.00", "3,000.00" -> minor units (integers only); anything else -> null. */
 const minor = (v) => (str(v) ? parseEtbToMinor(str(v)) : null);
@@ -370,10 +373,11 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
   if (detail) {
     const t0 = Date.now();
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
-    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0 });
+    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}) });
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
-    if (j.status === 401 || j.status === 403) return { ok: false, error: jsonError }; // CBE refused: final, no other route tried (017)
+    // CBE refused (or, through the browser, challenged): final, no other route tried (017, MC-CBE-BROWSER-002)
+    if (j.status === 401 || j.status === 403 || j.refused === true) return { ok: false, error: jsonError };
     if (!pageFallback) return { ok: false, error: jsonError };
   }
   const res = await readPage(url, { reader, retrieve, trace });
@@ -413,7 +417,7 @@ const safe = (v) => (/^[a-z_]{1,40}$/.test(String(v)) ? v : 'other');
  * account, amount or body: only route names, integers and the fixed error codes.
  */
 export function describeEnrichment(jobId, trace, result, workerStatus) {
-  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
+  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
   const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${RETRYABLE.has(result.error)}`;
   return `CBE enrichment ${String(jobId).replace(/[^\w]/g, '').slice(0, 6)}... ${[...steps, `outcome=${outcome}`].join(' | ')} (worker_post_http_status=${workerStatus})`;
 }
