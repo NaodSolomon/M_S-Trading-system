@@ -50,6 +50,8 @@
     "bench:parser": "node tests/bench/parser.mjs",
     "bench:ocr": "node tests/bench/ocr.mjs",
     "load:campaign": "vitest run --config vitest.load.config.ts",
+    "evidence:031": "vitest run --config vitest.evidence.config.ts tests/evidence/manual-cbe-031/capture.evidence.ts && node tests/evidence/manual-cbe-031/docs.mjs docs/evidence/mc-manual-cbe-visual-review-031",
+    "demo:031": "vitest run --config vitest.evidence.config.ts tests/evidence/manual-cbe-031/demo-server.evidence.ts",
     "receipt:demo": "node scripts/receipt-demo.mjs",
     "qa:interactive": "node scripts/qa-interactive.mjs",
     "qa:fixtures": "node scripts/qa-interactive.mjs --verify"
