@@ -9,7 +9,7 @@ Written for: the founder.
 - `746b683`: load harness, evidence capture and browser bench.
 - A fourth commit fixes 3 test expectations (§9). A last commit holds this report, the runbook and the evidence (`git log -5`).
 
-**Time:** 13:51 to about 14:55 EAT on 2026-12-17, about 65 minutes of the 120-minute timebox.
+**Time:** 13:51 to 14:49 EAT on 2026-12-17, about 58 minutes of the 120-minute timebox.
 
 **What deploys**
 - Migration `0018_lookup_indexes.sql` (three indexes only).
