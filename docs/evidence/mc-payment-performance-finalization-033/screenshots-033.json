@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-12-17T11:30:47.841Z",
+  "world": "fictional 031+032 demo, mocked services",
+  "index": [
+    {
+      "file": "01-mode-switch/M01-manual-in-effect.png",
+      "title": "Manual verification in effect",
+      "shows": "Owner strip: \"CBE: Manual verification\" with the two-button control; reviewers see the status only."
+    },
+    {
+      "file": "01-mode-switch/M02-automatic-requested-not-ready.png",
+      "title": "Automatic requested, not ready",
+      "shows": "The request is recorded; Manual stays in effect and the reason is shown (processor disconnected)."
+    },
+    {
+      "file": "01-mode-switch/M03-automatic-validation-pending.png",
+      "title": "Automatic in effect, live validation pending",
+      "shows": "Processor connected with browser retrieval; no official receipt enriched yet, so the status says validation is pending."
+    },
+    {
+      "file": "01-mode-switch/M04-reviewer-sees-status-only.png",
+      "title": "Reviewer view",
+      "shows": "A reviewer sees the mode status but no switch (owner only, also enforced by the server)."
+    },
+    {
+      "file": "02-fallback/F01-access-refused-fallback.png",
+      "title": "Fallback after a bank refusal",
+      "shows": "CBE refused automated access (403): Manual fallback in effect, Automatic still requested, no automatic return."
+    },
+    {
+      "file": "02-fallback/F02-after-owner-confirmed.png",
+      "title": "Owner confirmed the refusal was resolved",
+      "shows": "Restoring Automatic after a refusal needs an explicit confirmation (dialog text in F02-confirmation-dialogs.txt)."
+    },
+    {
+      "file": "03-dedicated-workspace/W01-queue.png",
+      "title": "Queue",
+      "shows": "The manual queue before a case is opened."
+    },
+    {
+      "file": "03-dedicated-workspace/W02-case-open-desktop.png",
+      "title": "Case open: the page is the workspace",
+      "shows": "Queue and tabs hidden; \"Back to queue\" at the top and bottom."
+    },
+    {
+      "file": "03-dedicated-workspace/W03-back-to-queue.png",
+      "title": "Back to queue",
+      "shows": "After confirming the discard question (typed input), the queue returns at the same position."
+    },
+    {
+      "file": "03-dedicated-workspace/W04-case-open-mobile-390.png",
+      "title": "Case open on a 390 px phone (emulated)",
+      "shows": "Dedicated workspace on a narrow viewport (browser emulation, not a real device)."
+    },
+    {
+      "file": "03-dedicated-workspace/W05-case-open-midnight.png",
+      "title": "Midnight theme",
+      "shows": "Dedicated workspace in the Midnight theme."
+    },
+    {
+      "file": "05-exact-sms-lookup/L-used.png",
+      "title": "Typed SMS ID: used",
+      "shows": "Status from the server only (no SMS text requested); Verify explains why it is unavailable."
+    },
+    {
+      "file": "05-exact-sms-lookup/L-expired-text.png",
+      "title": "Typed SMS ID: expired-text",
+      "shows": "Status from the server only (no SMS text requested); Verify explains why it is unavailable."
+    },
+    {
+      "file": "05-exact-sms-lookup/L-not-found.png",
+      "title": "Typed SMS ID: not-found",
+      "shows": "Status from the server only (no SMS text requested); Verify explains why it is unavailable."
+    },
+    {
+      "file": "05-exact-sms-lookup/L-invalid.png",
+      "title": "Typed SMS ID: invalid",
+      "shows": "Status from the server only (no SMS text requested); Verify explains why it is unavailable."
+    },
+    {
+      "file": "04-expired-sms/E01-text-expired-label.png",
+      "title": "Text expired",
+      "shows": "A distinct \"Text expired\" label (tooltip: verify with a fresh merchant statement or escalate) instead of a View button."
+    },
+    {
+      "file": "07-session-expiry/S01-warning.png",
+      "title": "15-minute warning",
+      "shows": "The 8-hour session ends soon: finish or release the case; the session is not extended."
+    },
+    {
+      "file": "07-session-expiry/S02-ended.png",
+      "title": "Session ended",
+      "shows": "Merchant SMS, receipts and the workspace are removed; nothing is resubmitted; sign in again from the bot."
+    }
+  ],
+  "notes": []
+}

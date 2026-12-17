@@ -1,0 +1,13 @@
+
+ RUN  v5.1.2 C:/Users/naods/Documents/Projects/Masterclass-enrollment-012
+
+(node:40852) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:204) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+   Start at  14:47:13
+   Duration  28.49s (tests 91%, import 8%, transform 1%)
+

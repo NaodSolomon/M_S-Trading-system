@@ -1,0 +1,41 @@
+{
+ "note": "LOCAL node:sqlite in-memory (not D1). Lookup of a customer enrollment by Telegram ID, as every bot interaction does. 2,000 lookups each.",
+ "rows": [
+  {
+   "N": 100,
+   "index": false,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SCAN e",
+   "usPerLookup": 8
+  },
+  {
+   "N": 100,
+   "index": true,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SEARCH e USING INDEX enrollments_participant (participant_id=?)",
+   "usPerLookup": 3
+  },
+  {
+   "N": 3000,
+   "index": false,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SCAN e",
+   "usPerLookup": 92
+  },
+  {
+   "N": 3000,
+   "index": true,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SEARCH e USING INDEX enrollments_participant (participant_id=?)",
+   "usPerLookup": 5
+  },
+  {
+   "N": 10000,
+   "index": false,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SCAN e",
+   "usPerLookup": 279
+  },
+  {
+   "N": 10000,
+   "index": true,
+   "plan": "SEARCH p USING INDEX sqlite_autoindex_participants_2 (telegram_user_id=?) / SEARCH e USING INDEX enrollments_participant (participant_id=?)",
+   "usPerLookup": 5
+  }
+ ]
+}
