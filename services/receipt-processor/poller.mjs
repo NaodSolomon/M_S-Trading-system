@@ -18,6 +18,19 @@ export const LEASE_MARGIN_MS = 5_000; // stop retrying a job this long before it
 // lease. Reading must end this long before the poller's lease end, leaving time to post the result.
 export const POST_RESERVE_MS = 2_000;
 export const DISCONNECTED_AFTER = 15; // failed polls in a row (about 1 min) before "reconnecting" becomes "disconnected"
+// MC-RECEIPT-PROCESSOR-CONCURRENCY-026: independent receipt jobs processed at once. 1 (the default) is the pre-026 behaviour.
+// 8 is the validated ceiling (tests); the VPS (2 vCPU / 4 GB) only waits on Mistral, so slots cost memory, not CPU.
+export const MAX_CONCURRENCY = 8;
+const LATENCY_WINDOW = 200; // recent job durations kept for the health percentiles (numbers only)
+
+/** RECEIPT_PROCESSOR_CONCURRENCY -> 1..MAX_CONCURRENCY (unset or empty = 1). Throws on anything else: the processor refuses to start. */
+export function concurrencyFromEnv(env) {
+  const raw = String(env.RECEIPT_PROCESSOR_CONCURRENCY ?? '').trim();
+  if (raw === '') return 1;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 1 || n > MAX_CONCURRENCY) throw new Error(`RECEIPT_PROCESSOR_CONCURRENCY must be a whole number from 1 to ${MAX_CONCURRENCY}`);
+  return n;
+}
 
 const TRANSIENT = new Set([500, 502, 503, 504]);
 
@@ -58,8 +71,10 @@ const short = (id) => String(id).slice(0, 6) + '...';
  * @param {(ms: number, signal: AbortSignal) => Promise<void>} [o.sleep]
  * @param {(msg: string) => void} [o.log]
  * @param {boolean} [o.once]  exit when the queue is empty (or on a configuration error)
+ * @param {number} [o.concurrency]  jobs processed at once (1..MAX_CONCURRENCY); a job is leased only when a slot is free
  */
-export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false, onEnrichmentDue = () => {}, onSmsDue = () => {} }) {
+export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep, log = () => {}, once = false, onEnrichmentDue = () => {}, onSmsDue = () => {}, concurrency = 1 }) {
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CONCURRENCY) throw new Error(`concurrency must be 1..${MAX_CONCURRENCY}`);
   const ac = new AbortController();
   const iso = () => new Date(now()).toISOString();
   const s = {
@@ -72,7 +87,13 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
     nextRetryAt: null,
     processed: 0,
     failed: 0,
+    // 026: slot metrics (counts and milliseconds only; never ids, names, references or file contents)
+    concurrency,
+    active: 0,
+    peakActive: 0,
+    leaseLost: 0, // cancelled, superseded, expired or lease ended before the result was stored
   };
+  const durations = []; // lease -> result posted, ms, last LATENCY_WINDOW jobs
   const stopping = () => ac.signal.aborted;
   const wait = async (ms) => {
     s.nextRetryAt = ms === Infinity ? null : new Date(now() + ms).toISOString();
@@ -89,7 +110,10 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
 
   /** Liveness vs readiness: a processor riding out a Worker outage is alive but not ready. No secrets or receipt data. */
   function health() {
-    return { ok: true, alive: true, ready: s.status === 'operational' || s.status === 'busy', ...s };
+    const sorted = [...durations].sort((a, b) => a - b);
+    const pct = (p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : null);
+    const latencyMs = { jobs: sorted.length, avg: sorted.length ? Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length) : null, p50: pct(50), p95: pct(95), max: sorted.at(-1) ?? null };
+    return { ok: true, alive: true, ready: s.status === 'operational' || s.status === 'busy', ...s, slotsFree: concurrency - s.active, latencyMs };
   }
 
   function configError(why) {
@@ -173,13 +197,16 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
   }
 
   async function processJob(job) {
+    s.active++;
+    s.peakActive = Math.max(s.peakActive, s.active);
     s.busy = true;
-    s.status = 'busy';
+    if (s.status !== 'configuration_error') s.status = 'busy';
+    const started = now();
     const leaseEnd = now() + (Number(job.leaseMs) || 120_000) - LEASE_MARGIN_MS;
     const leaseOk = (ms) => now() + ms < leaseEnd;
     try {
       const file = await download(job, leaseOk, () => leaseEnd - now());
-      if (file.gone) return log(`job ${short(job.id)} no longer leased`);
+      if (file.gone) return s.leaseLost++, log(`job ${short(job.id)} no longer leased`);
       let result;
       try {
         result = file.error ? { ok: false, error: file.error } : await reader.read(file.bytes, { deadline: leaseEnd - POST_RESERVE_MS });
@@ -189,20 +216,31 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
       const status = await post(job, result, leaseOk);
       if (result.ok) s.processed++;
       else s.failed++;
+      if (status === 409 || status === 0) s.leaseLost++; // the Worker did not take it as current (expired, superseded) or never got it
+      durations.push(now() - started);
+      if (durations.length > LATENCY_WINDOW) durations.shift();
       // Never the fields themselves: only the outcome and timings.
       log(`job ${short(job.id)} ${job.kind} -> ${result.ok ? `fields:${Object.keys(workerResult(result).fields).length}${result.fields.conflict ? ' conflict' : ''}` : result.error}${result.diagnostics ? ` [${result.diagnostics.route}, worker ${result.diagnostics.workerAction}]` : ''} (${result.timingsMs?.total ?? '-'} ms, post ${status})`);
     } catch (e) {
       s.failed++;
       log(`job ${short(job.id)} failed unexpectedly (${e?.name ?? 'error'}); the lease will expire and the Worker re-offers it once`);
     } finally {
-      s.busy = false;
-      if (s.status === 'busy') s.status = 'operational';
+      s.active--;
+      s.busy = s.active > 0;
+      if (s.status === 'busy' && !s.busy) s.status = 'operational';
     }
   }
 
   /** Runs until stop() (or, with once, an empty queue). Resolves to the exit code. */
   async function run() {
-    while (!stopping()) {
+    // 026: a bounded set of slots. A job is leased only when a slot is free (no idle backlog whose leases would run out); a free
+    // slot polls again at once. Each job has its own lease, deadline, bytes and result; one job's failure never touches another.
+    const active = new Set();
+    while (!stopping() && s.status !== 'configuration_error') {
+      if (active.size >= concurrency) {
+        await Promise.race(active);
+        continue;
+      }
       const { res, err } = await request('/receipts/jobs/lease', { method: 'POST' });
       // The Worker says an official CBE receipt is waiting: wake the enrichment loop now (server.mjs), not on its timer.
       if (!err && res.headers?.get?.('x-enrichment-due') === '1') onEnrichmentDue();
@@ -217,13 +255,18 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
           await wait(pollFailed(classify(null, e)));
           continue;
         }
-        await processJob(job);
-        if (s.status === 'configuration_error') break;
+        const p = processJob(job).finally(() => active.delete(p));
+        active.add(p);
+        if (concurrency === 1) await p; // exactly the pre-026 sequence
         continue;
       }
       if (!err && res.status === 204) {
         pollOk();
-        if (once) break;
+        if (once && active.size === 0) break;
+        if (once) {
+          await Promise.race(active); // --once: finish what is running, then look again
+          continue;
+        }
         await wait(IDLE_MS);
         continue;
       }
@@ -234,6 +277,7 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
       }
       await wait(pollFailed(c));
     }
+    await Promise.allSettled(active); // stop and --once finish the jobs already leased (their own waits end on stop)
     if (s.status === 'configuration_error') {
       if (!once) await wait(Infinity); // stay up and visible on /health until stopped; no restart loop
       s.status = 'stopping';
@@ -245,7 +289,7 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
 
   function stop() {
     if (stopping()) return;
-    log(s.busy ? 'stopping after the current job…' : 'stopping…');
+    log(s.busy ? `stopping after the current job${s.active > 1 ? `s (${s.active})` : ''}…` : 'stopping…');
     s.status = 'stopping';
     ac.abort();
   }

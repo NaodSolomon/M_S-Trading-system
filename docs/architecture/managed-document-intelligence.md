@@ -141,7 +141,7 @@ The Worker's reconciliation still needs independent receiving-side evidence, the
 | Repeated outages (timeout, refused connection, 5xx, 429) | **Circuit breaker:** after 3 in a row, no request for 120 s; then exactly one probe. A failed probe doubles the pause, up to 15 min; a success closes it. Configuration errors (key, billing, model) are not outages and disable the client instead. The breaker is in memory, so a restart closes it |
 | Administrative stop | `managed-admin.mjs disable` sets a switch in the state file. The next job reads locally, no restart needed; `enable` clears it. Budget and privacy settings still apply |
 | Invalid JSON, missing annotation, schema failure, no page text | `invalid_response`; local fallback |
-| Concurrency above `MANAGED_OCR_MAX_CONCURRENCY` (1) | Refused; local fallback |
+| Concurrency above `MANAGED_OCR_MAX_CONCURRENCY` (026: defaults to `RECEIPT_PROCESSOR_CONCURRENCY`, 1; never set below it) | Refused; local fallback |
 
 **Durable usage limits** (`state.mjs`; failure handling revised in 007F, D-91):
 

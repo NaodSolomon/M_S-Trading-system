@@ -380,3 +380,55 @@ describe('CBE, Mistral-led: SMS text extraction -> verified link -> transaction-
     expect(money().alloc).toBe(0);
   });
 });
+
+describe('026 parallel receipt slots against the real Worker (synthetic receipts, mocked Mistral)', () => {
+  /** Each customer's own screenshot bytes (index in the last byte) and the matching annotation. */
+  const png = (i: number) => new Uint8Array([...PNG, i]);
+  async function sendOwnReceipt(u: string, i: number) {
+    if (i === 0) await poll(); // the processor is seen alive (a later poll would lease the previous job)
+    await tap(env, u, BUTTONS.receipt.en);
+    await tap(env, u, 'telebirr');
+    const id = `f026-${i}`;
+    mockTelegram.files.set(id, png(i));
+    await webhook(env, { message: { photo: [{ file_id: id, file_unique_id: id, file_size: PNG.length + 1, width: 900, height: 700 }], chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
+  }
+  function readInParallel(refOf: (i: number) => string, concurrency: number) {
+    const now = () => clock.now();
+    let calls = 0;
+    const fetchImpl = vi.fn(async (_u: unknown, init: RequestInit) => {
+      calls++;
+      const url = JSON.parse(String(init.body)).document.image_url as string;
+      const b = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+      const ref = refOf(b[b.length - 1] ?? 0);
+      return new Response(JSON.stringify({ model: 'mistral-ocr-4-1', pages: [{ index: 0, markdown: screen({ ref }) }], usage_info: { pages_processed: 1 }, document_annotation: JSON.stringify(v2Headline({ reference: ref })) }), { status: 200 });
+    });
+    const managed = createMistralOcr({ apiKey: 'test-mistral-key-NOT-REAL-0123456789', now, sleep: async () => {}, contract: CONTRACTS.mistral, fetchImpl, maxConcurrency: concurrency });
+    const reader = createRoutedReader({ local: ocrLocal, managed, fallback: 'none', mode: 'mistral', now });
+    const p = createPoller({ api, reader, now, sleep: async () => {}, once: true, concurrency });
+    return p.run().then((code: number) => ({ code, calls, health: p.health() }));
+  }
+
+  it('6 customers, 4 slots: each receipt verifies its own payment once; a second customer reusing a reference gets no second allocation', async () => {
+    await linkPhone();
+    const users = ['7992600001', '7992600002', '7992600003', '7992600004', '7992600005', '7992600006'];
+    const refs = ['QA026PAR01', 'QA026PAR02', 'QA026PAR03', 'QA026PAR04', 'QA026PAR05'];
+    for (const u of users) await register(u);
+    for (const r of refs) await telebirrPaid(r);
+    for (const [i, u] of users.entries()) await sendOwnReceipt(u, i);
+    expect(n(`receipt_jobs WHERE status = 'queued'`)).toBe(6);
+    // Customer 6 (index 5) shows customer 1's transaction: the conflicting claim on one merchant credit.
+    const r = await readInParallel((i) => refs[i] ?? refs[0]!, 4);
+    expect(r).toMatchObject({ code: 0, calls: 6, health: { peakActive: 4, processed: 6, failed: 0 } });
+    expect(ocrLocal.read).not.toHaveBeenCalled();
+    for (const ref of refs.slice(1)) expect(claim(ref)).toMatchObject({ status: 'approved', decided_by: 'system', entry_method: 'receipt' });
+    expect(n(`payment_claims WHERE reference_norm = 'QA026PAR01' AND status = 'approved'`)).toBe(1); // one winner, whichever posted first
+    expect(money()).toMatchObject({ credits: 5, alloc: 5, ent: 5, comm: 5, paid: 5 }); // one credit per merchant payment, each allocated once
+    expect(q(`SELECT max(c) m FROM (SELECT count(*) c FROM allocations GROUP BY credit_id)`)).toEqual({ m: 1 });
+    await processOutbox(env);
+    const links = users.map(inviteLinkFor).filter(Boolean);
+    expect(new Set(links).size).toBe(5); // five unique invitations, none for the reused reference
+    // Re-running the processor finds nothing: no job is read or stored twice.
+    expect(await readInParallel(() => 'QA026PAR99', 4)).toMatchObject({ calls: 0 });
+    expect(money()).toMatchObject({ alloc: 5, ent: 5, comm: 5 });
+  });
+});

@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { annotationToFields, ANNOTATION_PROMPT, markdownText, RECEIPT_SCHEMA, SCHEMA_VERSION, validateAgainst } from './extraction.mjs';
 import { CONTRACT_PROMPT, CONTRACT_SCHEMA, CONTRACT_VERSION, contractFields } from './contract.mjs';
 import { memoryBudget, openState } from './state.mjs';
+import { concurrencyFromEnv } from './poller.mjs';
 
 export const MISTRAL = {
   endpoint: 'https://api.mistral.ai/v1/ocr',
@@ -130,6 +131,7 @@ export function createMistralOcr({
   if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) throw new Error('MISTRAL_OCR_ENDPOINT must be an https Mistral API host');
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 8) throw new Error('MANAGED_OCR_MAX_PAGES must be 1..8');
   if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 3) throw new Error('MANAGED_OCR_MAX_RETRIES must be 0..3');
+  if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 8) throw new Error('MANAGED_OCR_MAX_CONCURRENCY must be 1..8');
   if ((maxRetries + 1) * timeoutMs + maxRetries * maxRetryAfterMs > MANAGED_MAX_MS) throw new Error(`MANAGED_OCR_TIMEOUT_MS x attempts must stay within ${MANAGED_MAX_MS} ms (the Worker lease must leave room for local fallback)`);
   const state = { disabled: apiKey ? null : 'not_configured', inFlight: 0, attempts: 0, responses: 0, validated: 0, failures: {} };
   const fail = (error) => {
@@ -329,6 +331,8 @@ export function managedFromEnv(env, { log, fetchImpl, now } = {}) {
   const fallback = extraction === 'mistral' ? 'none' : configured;
   if (extraction === 'mistral' && configured === 'local' && env.MANAGED_OCR_FALLBACK) log?.('MANAGED_OCR_FALLBACK=local is ignored in RECEIPT_EXTRACTION_MODE=mistral (no local engine runs)');
   const settings = budgetSettings(env);
+  const processorSlots = concurrencyFromEnv(env);
+  if (env.MANAGED_OCR_MAX_CONCURRENCY && num('MANAGED_OCR_MAX_CONCURRENCY', 1) < processorSlots) throw new Error('MANAGED_OCR_MAX_CONCURRENCY must not be below RECEIPT_PROCESSOR_CONCURRENCY (a parallel receipt would be refused and the customer asked to type the reference)');
   let ledger; // opened after every setting is validated: a bad setting stops the processor, a bad ledger only managed OCR
   const client = createMistralOcr({
     apiKey: env.MISTRAL_API_KEY,
@@ -337,7 +341,8 @@ export function managedFromEnv(env, { log, fetchImpl, now } = {}) {
     timeoutMs: num('MANAGED_OCR_TIMEOUT_MS', MISTRAL.timeoutMs),
     maxRetries: num('MANAGED_OCR_MAX_RETRIES', MISTRAL.maxRetries),
     maxPages: num('MANAGED_OCR_MAX_PAGES', MISTRAL.maxPages),
-    maxConcurrency: num('MANAGED_OCR_MAX_CONCURRENCY', MISTRAL.maxConcurrency),
+    // 026: unset = the processor's own slot count (RECEIPT_PROCESSOR_CONCURRENCY), so a parallel job is never refused locally.
+    maxConcurrency: num('MANAGED_OCR_MAX_CONCURRENCY', processorSlots),
     breaker: createBreaker({ threshold: num('MANAGED_OCR_CIRCUIT_THRESHOLD', 3), cooldownMs: num('MANAGED_OCR_CIRCUIT_COOLDOWN_MS', 120_000), ...(now ? { now } : {}) }),
     adminDisabled: () => store.flag(ADMIN_FLAG) === '1',
     budget: { reserve: (p) => ledger.reserve(p), settle: (id, n) => ledger.settle(id, n), release: (id) => ledger.release(id), snapshot: () => ledger.snapshot() },

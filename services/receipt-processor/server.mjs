@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createIsolatedReader } from './isolated.mjs';
-import { createPoller } from './poller.mjs';
+import { concurrencyFromEnv, createPoller } from './poller.mjs';
 import { extractionModeFromEnv, managedFromEnv } from './mistral.mjs';
 import { ManagedStateError } from './state.mjs';
 import { createRoutedReader, noLocalEngine } from './routed.mjs';
@@ -62,6 +62,14 @@ try {
 }
 if (MODE === 'mistral' && !wantsManaged) {
   console.error('RECEIPT_EXTRACTION_MODE=mistral needs MANAGED_OCR=mistral and MISTRAL_API_KEY');
+  process.exit(2);
+}
+// MC-RECEIPT-PROCESSOR-CONCURRENCY-026: customer receipts read at once (1..8, default 1 = the pre-026 behaviour). Invalid: refuse to start.
+let CONCURRENCY;
+try {
+  CONCURRENCY = concurrencyFromEnv(process.env);
+} catch (e) {
+  console.error(e.message);
   process.exit(2);
 }
 let managed = null;
@@ -144,11 +152,13 @@ if (MODE === 'mistral') {
 } else {
   const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed
   reader = managed ? createRoutedReader({ local: isolated, managed: managed.client, fallback: managed.fallback, cache: managed.cache, log, mode: 'legacy' }) : isolated;
-  if (ENRICH) reader = serialReader(reader); // customer receipts and CBE receipts share one reader, one document at a time
+  // Customer receipts and CBE receipts share one reader, one document at a time. 026: the legacy local reader is one child process
+  // (a timed-out job kills it for every job in it), so with parallel slots it stays serialized too; only the Mistral-led mode reads in parallel.
+  if (ENRICH || CONCURRENCY > 1) reader = serialReader(reader);
 }
 let wake = () => {};
 let wakeSms = () => {};
-poller = createPoller({ api, reader, log, once: ONCE, onEnrichmentDue: () => wake(), onSmsDue: () => wakeSms() });
+poller = createPoller({ api, reader, log, once: ONCE, concurrency: CONCURRENCY, onEnrichmentDue: () => wake(), onSmsDue: () => wakeSms() });
 // In the Mistral-led mode the official CBE receipt is the transaction-detail JSON or nothing: without CBE_RECEIPT_JSON=on no
 // retrieval runs and the queued receipts wait (no page, PDF or image is fetched).
 const jsonOnly = MODE === 'mistral';
@@ -192,7 +202,7 @@ async function smsLoop() {
 }
 
 const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, no local engine` : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
-log(`receipt processor polling ${WORKER.origin} with ${engine}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
+log(`receipt processor polling ${WORKER.origin} with ${engine}, ${CONCURRENCY} receipt slot${CONCURRENCY > 1 ? 's' : ''}${CONCURRENCY > 1 && MODE !== 'mistral' ? ' (legacy reading stays one at a time)' : ''}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
 if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? `ON via ${BROWSER_JSON ? 'browser_json' : 'direct_json'}` : 'off'}; page fallback ${jsonOnly || BROWSER_JSON ? 'off' : 'on'})`);
 if (sms) log(ONCE ? 'merchant SMS extraction: not run with --once' : `merchant SMS extraction ON (${sms.health().model})`);
 const enrichment = enriching ? enrichLoop() : null;

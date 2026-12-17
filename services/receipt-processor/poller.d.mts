@@ -4,6 +4,8 @@ export const MAX_RETRY_AFTER_MS: number;
 export const LEASE_MARGIN_MS: number;
 export const POST_RESERVE_MS: number;
 export const DISCONNECTED_AFTER: number;
+export const MAX_CONCURRENCY: number;
+export function concurrencyFromEnv(env: Record<string, string | undefined>): number;
 export function retryAfterMs(value: string | null | undefined, nowMs: number): number;
 export interface ProcessorHealth {
   ok: true;
@@ -18,6 +20,12 @@ export interface ProcessorHealth {
   nextRetryAt: string | null;
   processed: number;
   failed: number;
+  concurrency: number;
+  active: number;
+  peakActive: number;
+  leaseLost: number;
+  slotsFree: number;
+  latencyMs: { jobs: number; avg: number | null; p50: number | null; p95: number | null; max: number | null };
 }
 export function createPoller(o: {
   api: (path: string, init?: RequestInit) => Promise<Response>;
@@ -28,4 +36,5 @@ export function createPoller(o: {
   once?: boolean;
   onEnrichmentDue?: () => void;
   onSmsDue?: () => void;
-}): { run(): Promise<number>; stop(): void; health(): ProcessorHealth; state: Omit<ProcessorHealth, 'ok' | 'alive' | 'ready'> };
+  concurrency?: number;
+}): { run(): Promise<number>; stop(): void; health(): ProcessorHealth; state: Omit<ProcessorHealth, 'ok' | 'alive' | 'ready' | 'slotsFree' | 'latencyMs'> };
