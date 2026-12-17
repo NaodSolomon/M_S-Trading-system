@@ -240,12 +240,30 @@ class MainActivity : Activity() {
     }
 
     private fun toggleCapture() {
-        if (prefs.captureConsentAt > 0) { prefs.captureConsentAt = 0; return refresh() }
+        if (prefs.captureConsentAt > 0) return confirmWithdrawal()
         if (prefs.senders.isEmpty()) return toast("No authorized sender has been configured by the owner yet.")
         AlertDialog.Builder(this).setTitle("Allow payment message capture?")
             .setMessage("With your consent this phone will read NEW incoming text messages from these senders only: ${prefs.senders.joinToString(", ")}.\n\n" +
                 "Only a message that looks like an incoming payment is uploaded, in full, over HTTPS to the M_S Trading server for review. For a message with an amount whose direction is unclear, only the time and provider are reported, never its text. One-time codes, verification and account-security messages, and everyone else's messages are never uploaded. Old messages are never read. You can turn this off at any time.")
             .setPositiveButton("I agree") { _, _ -> prefs.captureConsentAt = System.currentTimeMillis(); refresh() }.setNegativeButton("Not now", null).show()
+    }
+
+    /**
+     * 024: withdrawing consent stops capture AND forwarding. Unsent captured payment messages are deleted from this app's queue
+     * (never sent later, even if consent is given again); the phone's own Messages inbox is not touched. Already acknowledged
+     * payments stay on the server under its own policy. A network pause is not a withdrawal: use Sync now for that.
+     */
+    private fun confirmWithdrawal() {
+        val waiting = EventQueue(this).size()
+        AlertDialog.Builder(this).setTitle("Turn payment message capture off?")
+            .setMessage("New payment messages will no longer be read or sent.\n\n" +
+                (if (waiting > 0) "Up to $waiting message${if (waiting == 1) "" else "s"} still waiting to upload will be deleted from this app and NOT sent. Payments in them must then be checked by the admin against the merchant statement.\n\n" else "") +
+                "Your phone's Messages inbox is not changed. Payments the server already received stay there. Turning capture on again later only captures NEW messages.")
+            .setPositiveButton("Turn off and delete unsent") { _, _ ->
+                prefs.captureConsentAt = 0 // the sync refuses raw captures from here on, before any removal finishes
+                thread { val n = runCatching { EventQueue(this).removeRaw() }.getOrDefault(0); if (n > 0) prefs.count("withdrawn", n); runOnUiThread { refresh() } }
+                refresh()
+            }.setNegativeButton("Keep capture on", null).show()
     }
 
     private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
@@ -302,12 +320,19 @@ class MainActivity : Activity() {
         row("Not forwarded", "${prefs.stage("ignSender")} other senders · ${prefs.stage("ignNotPayment")} not a payment · ${prefs.stage("ignCaptureOff")} while capture was off",
             if (prefs.stage("ignCaptureOff") > 0) WARN else INK)
         if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (text kept on this phone; the admin is notified)")
-        row("Uploads", "${prefs.stage("queued")} queued · ${prefs.stage("sent")} sent · ${prefs.stage("accepted")} accepted · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused" +
+        row("Uploads", "${prefs.stage("queued")} queued · ${prefs.stage("sent")} upload attempts · ${prefs.stage("accepted")} accepted · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused" +
             (if (prefs.lastAckAt == 0L) "" else " · last server receipt ${rel(prefs.lastAckAt)}"))
         row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)
         if (prefs.dropped > 0) row("Dropped events", "${prefs.dropped} (queue was full). Tell the admin.", BAD)
+        // 024: items that left the queue WITHOUT reaching the server. Never counted as delivered; the admin checks the merchant statement.
+        val undelivered = listOf("unreadable" to "unreadable (could not be decrypted)", "expired" to "older than 30 days", "withdrawn" to "deleted when capture was turned off")
+            .filter { prefs.stage(it.first) > 0 }.joinToString(" · ") { "${prefs.stage(it.first)} ${it.second}" }
+        if (undelivered.isNotEmpty()) row("Not delivered", "$undelivered. Tell the admin to check these payments in the merchant statement.", BAD)
+        queued.takeIf { it > 0 }?.let { EventQueue(this).oldestMillis() }?.let { row("Oldest waiting item", "${rel(it)} · items are dropped, not sent, after 30 days", if (now - it > 3_600_000) WARN else INK) }
+        if (prefs.stage("authRefused") > 0) row("Server refusals", "${prefs.stage("authRefused")} · last reason ${prefs.lastRefusal ?: "unknown"}", WARN)
+        if (prefs.stage("protocolError") > 0) row("Format errors", "${prefs.stage("protocolError")} uploads refused (HTTP 400). Queued payments are kept; tell the admin.", WARN)
 
         captureText.text = when {
             prefs.senders.isEmpty() -> "Off. The owner has not configured any authorized sender yet, so no message is captured."

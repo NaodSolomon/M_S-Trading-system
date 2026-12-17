@@ -15,11 +15,14 @@ import et.masterclass.receiver.parser.SmsParser
 import et.masterclass.receiver.parser.eventId
 import et.masterclass.receiver.parser.toEventJson
 import java.io.File
+import java.security.InvalidKeyException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -101,6 +104,8 @@ class Prefs(context: Context) {
     /** Server clock minus phone clock, from the server's Date header; requests are signed with the corrected time. */
     var clockOffsetMs: Long get() = sp.getLong("clockOffset", 0); set(v) = sp.edit().putLong("clockOffset", v).apply()
     var lastAckAt: Long get() = sp.getLong("lastAck", 0); set(v) = sp.edit().putLong("lastAck", v).apply()
+    /** 024: the last whole-request refusal reason code (stale, unknown_or_revoked, bad_signature, replay, malformed, other). */
+    var lastRefusal: String? get() = sp.getString("lastRefusal", null); set(v) = sp.edit().putString("lastRefusal", v).apply()
     fun stage(name: String): Int = sp.getInt("stage_$name", 0)
     fun count(name: String, n: Int = 1) = sp.edit().putInt("stage_$name", stage(name) + n).apply()
     fun stages(names: List<String> = ALL_STAGES): Map<String, Int> = names.associateWith(::stage)
@@ -109,7 +114,10 @@ class Prefs(context: Context) {
         /** Accepted by every Worker since WO-160. */
         val LEGACY_STAGES = listOf("received", "ignored", "unparsed", "parsed", "notifications")
         /** MC-TELEBIRR-RECEIVER-001: why a message was not forwarded, and what happened to the ones that were. */
-        val ALL_STAGES = LEGACY_STAGES + listOf("captured", "ambiguous", "ignSender", "ignNotPayment", "ignCaptureOff", "queued", "sent", "accepted", "duplicate", "rejected")
+        /** Accepted by every Worker since 022. */
+        val STAGES_022 = LEGACY_STAGES + listOf("captured", "ambiguous", "ignSender", "ignNotPayment", "ignCaptureOff", "queued", "sent", "accepted", "duplicate", "rejected")
+        /** 024: refusals, partly unacknowledged batches, undecryptable / expired / consent-withdrawn items dropped, upload protocol errors. */
+        val ALL_STAGES = STAGES_022 + listOf("authRefused", "unacked", "unreadable", "expired", "withdrawn", "protocolError")
     }
 }
 
@@ -138,14 +146,23 @@ object DeviceKey {
     }
 }
 
+/** The queue key could not be used right now (Keystore busy or unavailable): nothing is discarded, the run retries later. */
+class KeystoreUnavailable(cause: Throwable) : Exception("keystore unavailable", cause)
+
 /**
  * Bounded private queue: one AES-GCM (Keystore key) encrypted file per event in no-backup storage.
  * Same event id overwrites (duplicate broadcast = one entry). Holds parsed fields, or the complete text of a screened raw capture.
+ * 024: items are read one by one, so a file that can never be decrypted (truncated, tampered, or its key lost) is discarded
+ * and counted instead of blocking every later event; a temporary Keystore failure discards nothing. No new key is created to
+ * read, there is no insecure fallback, and no text is ever logged.
  */
 class EventQueue(context: Context) {
     private val dir = File(context.noBackupFilesDir, "queue").apply { mkdirs() }
 
     fun size(): Int = dir.list()?.size ?: 0
+
+    /** Age of the oldest waiting item (file time), for the status screen and the heartbeat. */
+    fun oldestMillis(): Long? = dir.listFiles()?.minOfOrNull { it.lastModified() }
 
     /** False when full; the caller records the drop so the merchant and admin see it. */
     fun add(eventId: String, json: String): Boolean {
@@ -156,22 +173,62 @@ class EventQueue(context: Context) {
         return true
     }
 
-    fun peek(n: Int): List<Pair<String, String>> = (dir.listFiles() ?: emptyArray()).sortedBy { it.lastModified() }.take(n).mapNotNull { f ->
-        runCatching {
-            val bytes = f.readBytes()
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
-            f.name to String(c.doFinal(bytes, 12, bytes.size - 12))
-        }.getOrNull()
+    /**
+     * Up to n readable items, oldest first. Unreadable files are deleted and reported through onUnreadable (count only).
+     * Throws KeystoreUnavailable when the key cannot be used at the moment (retry later; nothing is removed).
+     */
+    fun next(n: Int, onUnreadable: () -> Unit): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val key = existingKey()
+        for (f in (dir.listFiles() ?: emptyArray()).sortedBy { it.lastModified() }) {
+            if (out.size >= n) break
+            val plain = try {
+                decrypt(f.readBytes(), key ?: throw AEADBadTagException("queue key missing")) // no key but files = key lost
+            } catch (e: AEADBadTagException) { null } // tampered, truncated or written with a lost key: can never be read
+            catch (e: KeyPermanentlyInvalidatedException) { null }
+            catch (e: IllegalArgumentException) { null } // shorter than IV + tag
+            catch (e: java.io.IOException) { throw KeystoreUnavailable(e) } // storage hiccup: keep the file
+            catch (e: InvalidKeyException) { throw KeystoreUnavailable(e) }
+            catch (e: java.security.GeneralSecurityException) { throw KeystoreUnavailable(e) }
+            catch (e: java.security.ProviderException) { throw KeystoreUnavailable(e) }
+            if (plain == null) { f.delete(); onUnreadable() } else out += f.name to plain
+        }
+        return out
     }
 
     fun remove(eventId: String) {
         File(dir, eventId).delete()
     }
 
+    /** Consent withdrawn: delete every unsent raw capture now; returns how many (parsed and content-free events stay). */
+    fun removeRaw(): Int {
+        val key = existingKey() ?: return 0
+        var n = 0
+        for (f in dir.listFiles() ?: emptyArray()) {
+            val plain = runCatching { decrypt(f.readBytes(), key) }.getOrNull() ?: continue // unreadable ones go on the next sync
+            if (plain.contains("\"type\":\"sms_raw\"")) { f.delete(); n++ }
+        }
+        return n
+    }
+
+    private fun decrypt(bytes: ByteArray, key: SecretKey): String {
+        require(bytes.size > 12 + 16) { "truncated" }
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12)) }
+        return String(c.doFinal(bytes, 12, bytes.size - 12))
+    }
+
     companion object {
         const val MAX = 2000
         private const val ALIAS = "mc_queue_aes"
 
+        /** The queue key only if it exists (reading never creates one). Throws KeystoreUnavailable if the Keystore itself fails. */
+        internal fun existingKey(): SecretKey? = try {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+        } catch (e: Exception) {
+            throw KeystoreUnavailable(e)
+        }
+
+        /** For writing: the existing key, or a new one on first use (same alias and location as 0.4.0, so upgrades keep it). */
         internal fun key(): SecretKey {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }

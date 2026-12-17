@@ -15,6 +15,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import et.masterclass.receiver.parser.Json
 import et.masterclass.receiver.parser.ClockSkew
+import et.masterclass.receiver.parser.QueuePolicy
 import et.masterclass.receiver.parser.RetryPolicy
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -79,7 +80,10 @@ object ServerApi {
 }
 
 /**
- * Drains the queue in batches; server acks (accepted/duplicate/rejected) are final, anything else retries.
+ * Drains the queue in bounded batches (QueuePolicy.BATCH events, at most QueuePolicy.MAX_BODY_BYTES): one upload at a time
+ * (single flight). Server acks (accepted/duplicate/rejected) are final for their ids; anything unacknowledged stays and retries.
+ * 024: the heartbeat runs even when the event upload fails; expired, consent-withdrawn and malformed items leave the queue with
+ * a count (never as delivered); a 400 is a visible protocol incident, never a reason to drop events.
  * Retries are scheduled here with a capped delay (RetryPolicy) instead of WorkManager backoff.
  */
 class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -87,54 +91,105 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val prefs = Prefs(applicationContext)
         val queue = EventQueue(applicationContext)
         if (prefs.deviceId == null) return Result.success()
+        val wantsHeartbeat = inputData.getBoolean(HEARTBEAT, false)
         // The periodic heartbeat and the one-time chain are separate unique works; never drain in parallel.
         synchronized(LOCK) {
-            Log.i(TAG, "attempt queue=${queue.size()} heartbeat=${inputData.getBoolean(HEARTBEAT, false)}")
+            Log.i(TAG, "attempt queue=${queue.size()} heartbeat=$wantsHeartbeat")
             var contacted = false
-            return try {
-                while (true) {
-                    val batch = queue.peek(50)
-                    if (batch.isEmpty()) break
-                    val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
-                    prefs.count("sent", batch.size)
-                    // Each ack is {"eventId":"...","status":"accepted|duplicate|rejected"}; only an acked id leaves the queue.
-                    val acks = runCatching { JSONObject(res).getJSONArray("acks").let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
-                    val acked = acks.map { it.optString("eventId") }.filter { it.isNotEmpty() }.toSet()
-                    if (acked.isEmpty()) return retryLater(prefs, "Server did not acknowledge events; will retry")
-                    acks.forEach { a -> a.optString("status").takeIf { it in setOf("accepted", "duplicate", "rejected") }?.let { prefs.count(it) } }
-                    prefs.lastAckAt = System.currentTimeMillis()
-                    acked.forEach(queue::remove)
-                    contacted = true
-                }
-                if (inputData.getBoolean(HEARTBEAT, false)) { heartbeat(prefs, queue); contacted = true }
-                // Only a server reply counts as a successful sync: an empty run proves nothing about the server.
-                if (contacted) {
-                    prefs.lastSyncAt = System.currentTimeMillis()
-                    prefs.lastError = null
-                    prefs.syncFailures = 0
-                }
-                Log.i(TAG, if (contacted) "ok" else "nothing to send (state unchanged)")
-                Result.success()
+            var failure: Result? = null
+            var refused = false
+            try {
+                val d = drain(prefs, queue)
+                contacted = d.contacted
+                if (!d.complete) failure = retryLater(prefs, "Some events were not acknowledged by the server; they stay queued. Will retry")
             } catch (e: HttpStatusException) {
-                when {
-                    // Still stale after the Date-header correction: the clock keeps moving (manual time, travel). Not a pairing problem.
-                    e.code == 401 && e.reason == "stale" -> retryLater(prefs, "Phone date and time differ from the server; turn on automatic date and time. Will retry")
-                    e.code == 401 || e.code == 400 -> {
-                        // Re-pairing makes a NEW device that has no merchant-account link, so it is never the app's first advice.
-                        prefs.lastError = when {
-                            e.code == 400 -> "Server error 400"
-                            e.reason == "unknown_or_revoked" -> "Server refused this phone: its pairing was revoked or replaced. Ask the admin before pairing again."
-                            else -> "Server refused this phone's signature (${e.reason ?: "401"}). Tell the admin; do not pair again unless asked."
-                        }
-                        Log.i(TAG, "failed http=${e.code} reason=${e.reason} (no retry)")
-                        Result.failure()
-                    }
-                    else -> retryLater(prefs, "Server error ${e.code}; will retry")
-                }
+                refused = e.code == 401 && QueuePolicy.failure(e.code, e.reason) == QueuePolicy.Failure.REFUSED
+                failure = onHttpFailure(prefs, e, "upload")
+            } catch (e: KeystoreUnavailable) {
+                failure = retryLater(prefs, "The phone's secure storage is busy; queued payments are kept. Will retry")
             } catch (e: Exception) {
-                retryLater(prefs, "Offline or unreachable; will retry")
+                failure = retryLater(prefs, "Offline or unreachable; will retry")
+            }
+            // Independent of the upload: a failed or refused batch must not silence the phone's health report. Skipped only
+            // after a signature refusal (it would be refused the same way).
+            if (wantsHeartbeat && !refused) {
+                try {
+                    heartbeat(prefs, queue); contacted = true
+                } catch (e: HttpStatusException) {
+                    if (failure == null) failure = onHttpFailure(prefs, e, "status report")
+                } catch (e: Exception) {
+                    if (failure == null) failure = retryLater(prefs, "Offline or unreachable; will retry")
+                }
+            }
+            // Only a server reply counts as contact: an empty run proves nothing. A rejected request is never contact.
+            if (contacted) prefs.lastSyncAt = System.currentTimeMillis()
+            if (contacted && failure == null) {
+                prefs.lastError = null
+                prefs.syncFailures = 0
+            }
+            Log.i(TAG, if (failure == null) (if (contacted) "ok" else "nothing to send (state unchanged)") else "incomplete")
+            return failure ?: Result.success()
+        }
+    }
+
+    /** contacted: the server answered at least one upload. complete: every upload this run was fully acknowledged. */
+    private class Drain(val contacted: Boolean, val complete: Boolean)
+
+    private fun drain(prefs: Prefs, queue: EventQueue): Drain {
+        var contacted = false
+        var guard = EventQueue.MAX / QueuePolicy.BATCH + EventQueue.MAX // each round removes at least one item or stops
+        while (guard-- > 0) {
+            val now = System.currentTimeMillis() + prefs.clockOffsetMs
+            val items = queue.next(QueuePolicy.BATCH) { prefs.count("unreadable") }
+            if (items.isEmpty()) break
+            val send = mutableListOf<Pair<String, String>>()
+            for ((id, json) in items) when (QueuePolicy.disposition(id, json, prefs.captureConsentAt, now)) {
+                QueuePolicy.Disposition.SEND -> send += id to json
+                QueuePolicy.Disposition.EXPIRED -> { queue.remove(id); prefs.count("expired") }
+                QueuePolicy.Disposition.WITHDRAWN -> { queue.remove(id); prefs.count("withdrawn") }
+                QueuePolicy.Disposition.MALFORMED -> { queue.remove(id); prefs.count("unreadable") }
+            }
+            if (send.isEmpty()) continue
+            val batch = send.take(QueuePolicy.fit(send.map { it.second }))
+            val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
+            prefs.count("sent", batch.size) // upload attempts, not deliveries
+            contacted = true
+            // Each ack is {"eventId":"...","status":"accepted|duplicate|rejected"}; only an acked id of THIS batch leaves the queue.
+            val acks = runCatching { JSONObject(res).getJSONArray("acks").let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
+            val ids = batch.map { it.first }.toSet()
+            val acked = acks.filter { it.optString("eventId") in ids && it.optString("status") in setOf("accepted", "duplicate", "rejected") }
+            acked.forEach { prefs.count(it.optString("status")) }
+            if (acked.isNotEmpty()) prefs.lastAckAt = System.currentTimeMillis()
+            acked.forEach { queue.remove(it.optString("eventId")) }
+            if (acked.size < batch.size) {
+                prefs.count("unacked")
+                return Drain(contacted = true, complete = false) // the rest retries later; never loop on the same unacknowledged items
             }
         }
+        return Drain(contacted, complete = true)
+    }
+
+    /** A whole-request failure: counted, explained, retried with backoff where retrying can help. */
+    private fun onHttpFailure(prefs: Prefs, e: HttpStatusException, what: String): Result = when (QueuePolicy.failure(e.code, e.reason)) {
+        // Still stale after the Date-header correction: the clock keeps moving (manual time, travel). Not a pairing problem.
+        QueuePolicy.Failure.CLOCK -> {
+            prefs.count("authRefused"); prefs.lastRefusal = "stale"
+            retryLater(prefs, "Phone date and time differ from the server; turn on automatic date and time. Will retry")
+        }
+        QueuePolicy.Failure.REFUSED -> {
+            prefs.count("authRefused"); prefs.lastRefusal = QueuePolicy.refusalCode(e.reason)
+            // Re-pairing makes a NEW device that has no merchant-account link, so it is never the app's first advice.
+            prefs.lastError = if (e.reason == "unknown_or_revoked") "Server refused this phone: its pairing was revoked or replaced. Ask the admin before pairing again."
+                else "Server refused this phone's signature (${e.reason ?: "401"}). Tell the admin; do not pair again unless asked."
+            Log.i(TAG, "failed http=${e.code} reason=${e.reason} (no fast retry; periodic check continues)")
+            Result.failure()
+        }
+        // The app and the server disagree on the request format: a blocking incident for the owner. Queued payments are kept.
+        QueuePolicy.Failure.PROTOCOL -> {
+            prefs.count("protocolError")
+            retryLater(prefs, "Server refused the $what format (HTTP ${e.code}). Queued payments are kept; tell the admin (app or server update needed). Will retry")
+        }
+        QueuePolicy.Failure.TRANSIENT -> retryLater(prefs, "Server error ${e.code}; will retry")
     }
 
     /** Queues the next attempt (CONNECTED constraint still applies) and ends this run; the queue stays on disk. */
@@ -152,13 +207,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
     private fun heartbeat(prefs: Prefs, queue: EventQueue) {
         val granted = applicationContext.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
         val last = prefs.lastSmsAt.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() }
+        val iso = { ms: Long -> ms.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() } }
         val base = mapOf("smsPermission" to granted, "queueDepth" to (queue.size() + prefs.dropped), "appVersion" to BuildConfig.VERSION_NAME, "lastSmsAt" to last)
-        val full = base + mapOf(
-            "stages" to prefs.stages(), "captureReady" to prefs.captureOn, "clockOffsetS" to (prefs.clockOffsetMs / 1000).toInt(),
-            "lastAckAt" to prefs.lastAckAt.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() },
+        val v022 = base + mapOf("captureReady" to prefs.captureOn, "clockOffsetS" to (prefs.clockOffsetMs / 1000).toInt(), "lastAckAt" to iso(prefs.lastAckAt))
+        val full = v022 + mapOf(
+            "stages" to prefs.stages(), "consent" to (prefs.captureConsentAt > 0), "lastRefusal" to prefs.lastRefusal, "lastSyncAt" to iso(prefs.lastSyncAt),
+            "oldestQueuedS" to queue.oldestMillis()?.let { ((System.currentTimeMillis() - it) / 1000).coerceIn(0, 100_000_000).toInt() },
         )
-        // Newest first; an older Worker answers 400 to keys it does not know: 022 fields, then WO-160 stages (007A has neither).
-        val payloads = listOf(full, base + ("stages" to prefs.stages(Prefs.LEGACY_STAGES)), base)
+        // Newest first; an older Worker answers 400 to keys it does not know: 024 fields, then 022 fields, then WO-160 stages (007A has neither).
+        val payloads = listOf(full, v022 + ("stages" to prefs.stages(Prefs.STAGES_022)), base + ("stages" to prefs.stages(Prefs.LEGACY_STAGES)), base)
         var res: String? = null
         for ((i, p) in payloads.withIndex()) {
             try {
