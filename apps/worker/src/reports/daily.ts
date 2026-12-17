@@ -2,10 +2,12 @@
 // Stages: calculate -> immutable snapshot row (one per campaign/influencer/Addis day) -> delivery queue on the
 // same row -> transport -> acknowledgement. Bounded retries; an unknown outcome is 'ambiguous' and only an
 // admin may resend (/resend_report). A mock delivery is recorded as 'simulated', never as 'sent'. Real delivery
-// (Resend) needs EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, RESEND_API_KEY, EMAIL_FROM and a real recipient.
+// (Resend) needs EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, RESEND_API_KEY, EMAIL_FROM and a real recipient; Gmail
+// (MC-EMAIL-GMAIL-001, reports/gmail.ts) needs EMAIL_MODE=gmail and the GMAIL_* secrets instead of the Resend key.
 import { addisDate, addisDayStart, AFFILIATE_COMMISSION_MINOR, lastCompletedReportDay, rate, rate2 } from '@mc/domain';
-import { alertAdmins, clock, config, getCampaign, liveEmailProblems, nowIso, randomId, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clock, config, getCampaign, liveEmailProblems, nowIso, randomId, type Env } from '../core.ts';
 import { computeAnalytics, loadDataset, type Dataset } from '../analytics/index.ts';
+import { gmailSend } from './gmail.ts';
 
 const DAY_MS = 86400_000;
 const MAX_ATTEMPTS = 5;
@@ -161,11 +163,20 @@ ${table('Your affiliate link (validated)', rows(s.link.period))}${table('Campaig
 // ---- Transport ----
 export class EmailError extends Error {
   readonly permanent: boolean;
-  constructor(message: string, permanent: boolean) {
+  readonly retryAfterMs: number | undefined; // provider's Retry-After (429/503), honoured as a minimum backoff
+  constructor(message: string, permanent: boolean, retryAfterMs?: number) {
     super(message);
     this.permanent = permanent; // plain field: Node's type stripping (scripts) cannot run parameter properties
+    this.retryAfterMs = retryAfterMs;
   }
 }
+/** The provider may have accepted the message (timeout or network error after the request left): never re-sent
+ *  automatically; the row becomes 'ambiguous' for owner reconciliation (MC-EMAIL-GMAIL-001). */
+export class EmailAmbiguousError extends Error {}
+/** Backoff after a failed attempt: exponential, never sooner than the provider asked. */
+export const retryDelayMs = (attempts: number, e: unknown) => Math.max(2 ** attempts * 60_000, e instanceof EmailError ? (e.retryAfterMs ?? 0) : 0);
+/** MC-EMAIL-GMAIL-001: production is daily only, whatever INFLUENCER_REPORT_MODE says (per_payment is a staging demonstration). */
+export const reportModeOf = (cfg: ReturnType<typeof config>) => (cfg.production ? ('daily' as const) : cfg.reportMode);
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -174,7 +185,7 @@ export interface EmailMessage {
   idempotencyKey: string; // same key -> the provider sends at most once (Resend keeps keys for 24 hours)
 }
 interface Transport {
-  name: 'mock' | 'resend';
+  name: 'mock' | 'resend' | 'gmail';
   /** Status recorded on success: a mock delivery is never 'sent'. */
   okStatus: 'simulated' | 'sent';
   send(m: EmailMessage): Promise<unknown>;
@@ -217,7 +228,8 @@ export async function resendSend(env: Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM'>
   throw new EmailError(`http_${res.status}`, true); // 400/401/403/422: configuration or sender problem
 }
 
-/** Mock in local/test; Resend only when every live setting is present (liveEmailProblems). Otherwise nothing. */
+/** Mock in local/test; Resend or Gmail only when every live setting is present (liveEmailProblems). Otherwise nothing:
+ *  exactly one provider is ever selected, and an incomplete one never falls back to the other. */
 function emailTransport(env: Env): Transport | null {
   const mode = config(env).emailMode;
   if (mode === 'mock')
@@ -231,6 +243,7 @@ function emailTransport(env: Env): Transport | null {
       },
     };
   if (mode === 'resend' && liveEmailProblems(env).length === 0) return { name: 'resend', okStatus: 'sent', send: (m) => resendSend(env, m) };
+  if (mode === 'gmail' && liveEmailProblems(env).length === 0) return { name: 'gmail', okStatus: 'sent', send: (m) => gmailSend(env, m) };
   return null;
 }
 
@@ -238,7 +251,7 @@ function emailTransport(env: Env): Transport | null {
 /** Idempotent: one snapshot per completed Addis day (unique key). Safe to run on every cron tick. */
 export async function generateDailyReports(env: Env): Promise<number> {
   const cfg = config(env);
-  if (!cfg.reportEnabled || cfg.reportMode !== 'daily') return 0; // 016A: never both modes at once
+  if (!cfg.reportEnabled || reportModeOf(cfg) !== 'daily') return 0; // 016A: never both modes at once
   const db = env.DB;
   const camp = await getCampaign(db);
   if (!camp) return 0;
@@ -277,7 +290,7 @@ interface ReportRow {
 
 /** Delivers due reports. With delivery disabled nothing changes: rows stay queued and visible as pending. */
 export async function deliverDailyReports(env: Env, limit = 10): Promise<{ delivered: number; failed: number }> {
-  const transport = config(env).reportMode === 'daily' ? emailTransport(env) : null; // 016A: queued daily rows wait while the demonstration runs
+  const transport = reportModeOf(config(env)) === 'daily' ? emailTransport(env) : null; // 016A: queued daily rows wait while the demonstration runs
   if (!transport) return { delivered: 0, failed: 0 };
   const db = env.DB;
   const recipient = env.INFLUENCER_1_EMAIL?.trim();
@@ -298,17 +311,20 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
     }
     const email = renderReportEmail(JSON.parse(row.snapshot) as ReportSnapshot);
     try {
-      await transport.send({ to: recipient, ...email, idempotencyKey: `report:${row.id}:${row.resend_count}` });
-      await db.prepare(`UPDATE influencer_reports SET status = ?, attempts = attempts + 1, last_error = NULL, transport = ?, delivered_at = ? WHERE id = ?`).bind(transport.okStatus, transport.name, nowIso(), row.id).run();
+      const messageId = await transport.send({ to: recipient, ...email, idempotencyKey: `report:${row.id}:${row.resend_count}` });
+      await db.batch([
+        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = attempts + 1, last_error = NULL, transport = ?, delivered_at = ? WHERE id = ?`).bind(transport.okStatus, transport.name, nowIso(), row.id),
+        ...(typeof messageId === 'string' ? [auditStmt(db, 'system', 'email_accepted', row.id, { provider: transport.name, messageId })] : []),
+      ]);
       delivered++;
     } catch (e) {
       failed++;
       const attempts = row.attempts + 1;
-      // Redacted: error class only, never the address or provider response body.
-      const reason = e instanceof EmailError ? (e.permanent ? 'permanent_failure' : 'temporary_failure') : 'unknown_outcome';
+      // Redacted: error class or reason code only, never the address, token or provider response body.
+      const reason = e instanceof EmailError ? (e.message === 'reauthorization_required' ? e.message : e.permanent ? 'permanent_failure' : 'temporary_failure') : 'unknown_outcome';
       const status = !(e instanceof EmailError) ? 'ambiguous' : e.permanent || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
       await db.batch([
-        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, transport = ? WHERE id = ?`).bind(status, attempts, new Date(clock.now() + 2 ** attempts * 60_000).toISOString(), reason, transport.name, row.id),
+        db.prepare(`UPDATE influencer_reports SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, transport = ? WHERE id = ?`).bind(status, attempts, new Date(clock.now() + retryDelayMs(attempts, e)).toISOString(), reason, transport.name, row.id),
         ...(status === 'pending' ? [] : alertAdmins(db, env, `email-report:${row.id}:${row.resend_count}`, `Daily influencer report ${row.id} is ${status} (${reason}). Check, then /resend_report ${row.id} <reason>.`)),
       ]);
     }
@@ -326,7 +342,7 @@ export async function deliverDailyReports(env: Env, limit = 10): Promise<{ deliv
 export async function sendPaymentReport(env: Env, allocationId: string): Promise<'skipped' | undefined> {
   const cfg = config(env);
   const to = env.EMAIL_TEST_RECIPIENT?.trim();
-  const transport = cfg.reportEnabled && cfg.reportMode === 'per_payment' && to ? emailTransport(env) : null;
+  const transport = cfg.reportEnabled && reportModeOf(cfg) === 'per_payment' && to ? emailTransport(env) : null;
   if (!transport || !to) return 'skipped';
   const db = env.DB;
   const row = await db.prepare('SELECT a.created_at, e.pricing_basis FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id WHERE a.id = ?').bind(allocationId).first<{ created_at: string; pricing_basis: string }>();
@@ -344,7 +360,9 @@ export async function sendPaymentReport(env: Env, allocationId: string): Promise
     subject: `${BRAND} report for ${name}: payment confirmed, ${s.periodStartDate}`,
     banner: `Demonstration report, sent because a payment was confirmed (temporary mode). Figures cover ${s.periodStartDate} from 00:00 to ${upTo} Addis Ababa time.`,
   });
-  await transport.send({ to, ...email, idempotencyKey: `influencer-report:${allocationId}` });
+  const messageId = await transport.send({ to, ...email, idempotencyKey: `influencer-report:${allocationId}` });
+  // Accepted already: a failing audit write must not make the outbox send it again.
+  if (typeof messageId === 'string') await auditStmt(db, 'system', 'email_accepted', allocationId, { provider: transport.name, messageId }).run().catch(() => undefined);
 }
 
 export async function resendReport(env: Env, actor: string, id: string, reason: string): Promise<string> {
