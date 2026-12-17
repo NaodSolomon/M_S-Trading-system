@@ -55,6 +55,7 @@ async function shot(page: Page, id: string, title: string, action: string, expec
 const ws = (p: Page, sel: string) => p.locator(`#desk-ws ${sel}`);
 const text = async (p: Page, sel: string) => ((await p.locator(sel).first().textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim();
 async function review(p: Page, claimId: string) {
+  if (await p.locator('#desk-ws [data-back]').count()) await p.locator('#desk-ws [data-back]').first().click(); // 033G: an open case hides the queue
   await p.getByRole('button', { name: 'CBE manual queue', exact: true }).click();
   await sleep(300);
   await p.locator(`[data-key="rev:${claimId}"]`).click();

@@ -64,6 +64,7 @@ const OUTBOX: Record<string, Outbox> = { '25/25': [25, 25], '50/50': [50, 50], '
 const results: Record<string, unknown>[] = [];
 
 // ---- statistics -----------------------------------------------------------------------------------------------------------
+const sleepReal = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pct = (xs: number[], p: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)]! : null);
 const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
 const stats = (xs: number[]) => ({ n: xs.length, avg: avg(xs), p50: pct(xs, 50), p95: pct(xs, 95), max: xs.length ? Math.max(...xs) : null });
@@ -90,7 +91,9 @@ const smsModel = async (_u: unknown, init: RequestInit) => {
 };
 const extractSms = () => createSmsWorker({ api, log: () => {}, extractor: createMistralText({ apiKey: 'test-mistral-key-NOT-REAL-0123456789', budget: memoryBudget({ maxRequests: 100_000, maxSpendUsd: 1_000, pricePer1000Pages: 0.2 }), fetchImpl: smsModel, now: () => clock.now() }) }).runOnce();
 const noReader = { read: async () => ({ ok: false, error: 'internal' }), close: async () => {} };
-const enrich = () => createEnrichmentWorker({ api, reader: noReader, retrieve: async () => ({ ok: false, error: 'network' }), detail: async (url: string) => ({ ok: true, data: transactionDetail({ id: cbeRef(Number(url.slice(-4))), dateTimes: [new Date(clock.now() - 30_000).toISOString().slice(0, 19) + 'Z'], processingDate: new Date(clock.now() + 3 * 3_600_000).toISOString().slice(0, 10) }) }), pageFallback: false }).runOnce();
+// 033M: with cbeFault on, every 5th CBE receipt retrieval fails once with a retryable error (timeout / crashed browser), then succeeds.
+const cbeFault = { on: false, failedOnce: new Set<string>(), failures: 0 };
+const enrich = () => createEnrichmentWorker({ api, reader: noReader, retrieve: async () => ({ ok: false, error: 'network' }), detail: async (url: string) => Number(url.slice(-4)) % 5 === 0 && cbeFault.on && !cbeFault.failedOnce.has(url) ? (cbeFault.failedOnce.add(url), cbeFault.failures++, { ok: false as const, error: 'network' }) : ({ ok: true, data: transactionDetail({ id: cbeRef(Number(url.slice(-4))), dateTimes: [new Date(clock.now() - 30_000).toISOString().slice(0, 19) + 'Z'], processingDate: new Date(clock.now() + 3 * 3_600_000).toISOString().slice(0, 10) }) }), pageFallback: false }).runOnce();
 let seq = 0;
 const tbBody = (ref: string) => `Dear QA Recipient\n\nYou have received ETB 3,000.00 from QA Sample Payer(2519****0001) 100209 on ${smsTime()}. Your transaction number is ${ref}. Your current E-Money Account balance is ETB 15,416.30.\n\nThank you for using telebirr\n\nEthio telecom`;
 const sms = (sender: string, body: string, eventId = `sms-029-${++seq}`) => sendEvents(env, phone, [{ eventId, type: 'sms_raw', sender, parts: 2, occurredAt: new Date(clock.now() - 5_000).toISOString(), body }]);
@@ -229,7 +232,27 @@ async function readScreenshots(refOf: (b: number) => string, slots: number) {
 }
 
 /** Fixed mix per customer index: half CBE; a quarter of CBE customers type before the merchant SMS; every 5th telebirr customer sends a screenshot. */
-const plan = (i: number) => ({ cbe: i % 2 === 1, claimFirst: i % 4 === 3, screenshot: i % 10 === 0 });
+// 033M: cbeShare (0..1) replaces the half/half split with a deterministic spread; null keeps the 029 plan exactly.
+let cbeShare: number | null = null;
+const isCbe = (i: number) => (cbeShare === null ? i % 2 === 1 : (i * 37) % 100 < cbeShare * 100);
+const plan = (i: number) => { const cbe = isCbe(i); return { cbe, claimFirst: cbe && i % 4 === 3, screenshot: i % 10 === 0 }; };
+/** 033M: the processor keeps polling: retryable CBE failures come due and are retried (virtual minutes pass). */
+async function retryCbeOnce() {
+  await processorAlive();
+  while ((await enrich()) === 'done');
+}
+/** 033: the real processor polls the job queue every 2 s, which keeps it "in contact"; the harness polls only when nothing waits. */
+async function processorAlive() {
+  if (!n(`receipt_jobs WHERE status = 'queued'`)) await poll();
+}
+async function retryCbe() {
+  for (let k = 0; k < 12 && n(`merchant_transactions WHERE enrichment_status IN ('pending', 'retry')`); k++) {
+    vt += 60_000;
+    await processorAlive();
+    while ((await enrich()) === 'done');
+    await afterRequest();
+  }
+}
 
 interface Journey {
   label: string;
@@ -306,6 +329,8 @@ async function journey(o: Journey) {
   }
   await readScreenshots((b) => tbRef(shots[b]!), o.slots ?? 2);
   for (const [i] of users.entries()) if (plan(i).claimFirst) await merchantPays(i, true); // the merchant SMS after the reference
+  const tbAllocatedBeforeCbeRetries = users.filter((u, i) => !plan(i).cbe && tg.inviteAt.has(u)).length; // 033M: telebirr never waits for CBE retries
+  await retryCbe();
   const tPay = performance.now() - tPay0;
 
   // Burst: every waiting request run fires now (two at a time), then the cron each virtual minute.
@@ -361,8 +386,17 @@ async function journey(o: Journey) {
   clearInterval(sampler);
   const cpu = process.cpuUsage(cpu0);
   const e2e = users.filter((u) => tg.inviteAt.has(u)).map((u) => tg.inviteAt.get(u)! - claimAt.get(u)!);
+  const e2eOf = (cbe: boolean) => users.filter((u, i) => plan(i).cbe === cbe && tg.inviteAt.has(u)).map((u) => tg.inviteAt.get(u)! - claimAt.get(u)!);
   const row = {
     scenario: o.label,
+    cbeShare: cbeShare ?? 0.5,
+    cbeCustomers: users.filter((_, i) => plan(i).cbe).length,
+    telebirrCustomers: users.filter((_, i) => !plan(i).cbe).length,
+    telebirrAllocatedBeforeCbeRetries: tbAllocatedBeforeCbeRetries,
+    cbeRetrievalFailuresInjected: cbeFault.failures,
+    cbeMerchantTransactionsFailedFinal: n(`merchant_transactions WHERE enrichment_status = 'failed'`),
+    paymentToInvitationVirtualMsTelebirr: stats(e2eOf(false)),
+    paymentToInvitationVirtualMsCbe: stats(e2eOf(true)),
     kind: 'measured-local',
     customers: N,
     outbox: o.outbox.join('/'),
@@ -530,6 +564,7 @@ describe('029 campaign load (measured locally, mocks; see header)', () => {
         }
         if (p.claimFirst) await merchantPays(i, true);
         paidN++;
+        if (cbeFault.on && k % 10 === 9) await retryCbeOnce();
       }
       cron.push((await delivering(() => runScheduled(env, '* * * * *')))[1]);
       rssPeak = Math.max(rssPeak, process.memoryUsage().rss);
@@ -576,4 +611,190 @@ describe('029 campaign load (measured locally, mocks; see header)', () => {
           results.push(simulateSlots({ slots, meanMs, ...load }));
     expect(results.some((r) => r.kind === 'modeled')).toBe(true);
   });
+});
+
+// ---- 033M: mixed-provider campaign (run with LOAD_033=1; LOAD_SCALE=quick shortens the hour) -------------------------------
+const MIXES = [0.05, 0.1, 0.25, 0.5, 1, 0];
+describe.runIf(process.env.LOAD_033 === '1')('033 mixed providers (measured locally, mocks; CBE retrieval mocked with injected retryable failures)', () => {
+  afterAll(() => { cbeShare = null; cbeFault.on = false; });
+  for (const share of MIXES)
+    it(`100 customers, ${share * 100}% CBE / ${(1 - share) * 100}% telebirr, CBE faults injected`, async () => {
+      cbeShare = share; cbeFault.on = true; cbeFault.failedOnce.clear(); cbeFault.failures = 0;
+      const r = await journey({ label: `033 mix ${share * 100}% CBE, 100 customers`, customers: 100, outbox: OUTBOX['50/50']! });
+      expect(r.allocations).toBe(100); // every valid payment exactly once, CBE retries included
+      expect(r.duplicateAllocationsPerCredit).toBeLessThanOrEqual(1);
+      expect(r.duplicateInvitesPerEntitlement).toBeLessThanOrEqual(1);
+      expect(r.verifyingNoticeAfterInvitation).toBe(0);
+      expect(r.cbeMerchantTransactionsFailedFinal).toBe(0);
+      // No starvation: every telebirr customer except the screenshot ones (read later) had the invitation before any CBE retry ran.
+      expect(r.telebirrAllocatedBeforeCbeRetries).toBeGreaterThanOrEqual(r.telebirrCustomers - Number(r.screenshotClaims));
+    }, 600_000);
+  for (const burst of [10, 25, 50, 100])
+    it(`burst of ${burst} simultaneous claims, 25% CBE`, async () => {
+      cbeShare = 0.25; cbeFault.on = true; cbeFault.failedOnce.clear(); cbeFault.failures = 0;
+      const r = await journey({ label: `033 burst ${burst}, 25% CBE`, customers: burst, outbox: OUTBOX['50/50']!, burst: true });
+      expect(r.allocations).toBe(burst);
+      expect(r.duplicateAllocationsPerCredit).toBeLessThanOrEqual(1);
+    }, 600_000);
+  it('033E isolation: a CBE receipt retrieval that hangs does not delay telebirr claims or screenshot reading', async () => {
+    cbeShare = 0; cbeFault.on = false;
+    await boot(OUTBOX['50/50']!);
+    // One CBE merchant SMS whose official-receipt retrieval hangs (a stuck browser page) until released.
+    let release!: () => void;
+    const hung = new Promise<void>((r) => (release = r));
+    smsAnswer = () => ({ ...SMS_BASE, transaction_date_time: smsTime(), provider: 'cbe', direction: 'incoming', reference: null, amount: '3,000.00', currency: 'ETB', receiving_account_suffix: '2065', official_receipt_url: receiptLink(cbeToken(1)) });
+    await sms('CBE', cbeSms({ amount: '3,000.00', token: cbeToken(1) }));
+    await extractSms();
+    const stuck = createEnrichmentWorker({ api, reader: noReader, retrieve: async () => ({ ok: false, error: 'network' }), detail: async () => (await hung, { ok: false as const, error: 'timeout' }), pageFallback: false }).runOnce();
+    await sleepReal(20);
+    expect(n(`merchant_transactions WHERE enrichment_status = 'processing'`)).toBe(1);
+    const t0 = performance.now();
+    const users = Array.from({ length: 20 }, (_, i) => user(i));
+    for (const [i, u] of users.entries()) { await register(u); await merchantPays(i, false); }
+    for (const [i, u] of users.slice(0, 10).entries()) await typeReference(u, 'telebirr', tbRef(i));
+    for (const [k, u] of users.slice(10).entries()) await sendScreenshot(u, k);
+    await readScreenshots((b) => tbRef(10 + b), 2);
+    const ms = performance.now() - t0;
+    const allocatedWhileCbeHung = n('allocations');
+    const stillHung = n(`merchant_transactions WHERE enrichment_status = 'processing'`);
+    release();
+    await stuck;
+    results.push({ kind: 'measured-local', scenario: '033E: telebirr + screenshots while one CBE retrieval hangs', telebirrClaims: 20, allocatedWhileCbeHung, cbeRetrievalStillInProgress: stillHung, localMs: Math.round(ms) });
+    expect(allocatedWhileCbeHung).toBe(20);
+    expect(stillHung).toBe(1);
+  }, 600_000);
+  it('033D telebirr: 100 merchant SMS in two batches, 50 claims at once (half before the SMS), equal amounts, a same-reference race; every query plan recorded', async () => {
+    cbeShare = 0; cbeFault.on = false;
+    await boot(OUTBOX['50/50']!);
+    const seen = new Map<string, number>();
+    const raw = db.raw as unknown as { prepare: (sql: string) => unknown };
+    const orig = raw.prepare.bind(raw);
+    raw.prepare = (sql: string) => (seen.set(sql, (seen.get(sql) ?? 0) + 1), orig(sql));
+    const users = Array.from({ length: 100 }, (_, i) => user(i));
+    for (const u of users) await register(u);
+    smsAnswer = (text) => ({ ...SMS_BASE, transaction_date_time: smsTime(), provider: 'telebirr', direction: 'incoming', reference: /transaction number is (\w+)/.exec(text)?.[1] ?? null, amount: '3,000.00', currency: 'ETB', receiving_account_suffix: null, official_receipt_url: null });
+    const t0 = performance.now();
+    // 25 customers type their reference before their SMS arrives, all at once.
+    const early = users.slice(50, 75);
+    await Promise.all(early.map((u, k) => typeReference(u, 'telebirr', tbRef(50 + k))));
+    const tEarly = performance.now() - t0;
+    // 100 merchant SMS, as the phone sends them (50 per batch), equal amounts.
+    const t1 = performance.now();
+    for (const half of [0, 50]) {
+      const events = Array.from({ length: 50 }, (_, k) => ({ eventId: `sms-033d-${half + k}`, type: 'sms_raw', sender: '127', parts: 2, occurredAt: new Date(clock.now() - 5_000).toISOString(), body: tbBody(tbRef(half + k)) }));
+      expect((await sendEvents(env, phone, events)).status).toBe(200);
+    }
+    const tUpload = performance.now() - t1;
+    const t2 = performance.now();
+    for (let k = 0; k < 300 && n(`sms_candidates WHERE provider = 'telebirr' AND extraction_status IN ('pending', 'retry')`); k++) await extractSms();
+    const tExtract = performance.now() - t2;
+    // 25 more customers type at once after the SMS (merchant first); a second customer races one of them with the same reference.
+    const t3 = performance.now();
+    await register('7993399999');
+    await Promise.all([...users.slice(0, 25).map((u, k) => typeReference(u, 'telebirr', tbRef(k))), typeReference('7993399999', 'telebirr', tbRef(0))]);
+    const tLate = performance.now() - t3;
+    await afterRequest();
+    raw.prepare = orig;
+    const hot = /^(incoming_credits|payment_claims|sms_candidates|allocations|merchant_transactions|entitlements|outbox|enrollments|participants|invites|commission_earnings|receipt_jobs)$/;
+    const scans: { table: string; detail: string; calls: number; sql: string }[] = [];
+    for (const [sql, calls] of seen) {
+      if (!/^\s*(SELECT|UPDATE|DELETE|WITH)/i.test(sql)) continue;
+      let plan: { detail: string }[];
+      try { plan = db.raw.prepare('EXPLAIN QUERY PLAN ' + sql).all() as { detail: string }[]; } catch { continue; }
+      // Every full scan is recorded (SQLite names an aliased table by its alias, so the table is taken from the SQL text as well).
+      for (const p of plan) { const m = /^SCAN (\w+)/.exec(p.detail); if (m && !/USING (COVERING )?INDEX|CONSTANT ROW|SUBQUERY/.test(p.detail)) scans.push({ table: m[1]!, detail: p.detail, calls, sql: sql.replace(/\s+/g, ' ').slice(0, 220) }); }
+    }
+    const row = {
+      kind: 'measured-local', scenario: '033D telebirr: 100 SMS, 50 simultaneous claims, same-reference race',
+      claimsBeforeSmsLocalMs: Math.round(tEarly), smsUploadTwoBatchesLocalMs: Math.round(tUpload), smsExtractionLocalMs: Math.round(tExtract), claimsAfterSmsLocalMs: Math.round(tLate),
+      telebirrCredits: n(`incoming_credits WHERE provider = 'telebirr'`), allocations: n('allocations'),
+      raceLoserAllocations: n(`allocations a JOIN payment_claims p ON p.id = a.claim_id JOIN enrollments e ON e.id = p.enrollment_id JOIN participants pa ON pa.id = e.participant_id WHERE pa.telegram_user_id = '7993399999'`),
+      duplicateAllocationsPerCredit: q<{ m: number }>(`SELECT coalesce(max(c), 0) m FROM (SELECT count(*) c FROM allocations GROUP BY credit_id)`).m,
+      contestedReferenceClaims: n(`payment_claims WHERE reference_norm = '${tbRef(0)}'`),
+      contestedReferenceStatuses: db.raw.prepare(`SELECT status, review_reason FROM payment_claims WHERE reference_norm = ?`).all(tbRef(0)),
+      distinctStatements: seen.size, unindexedScansOnPaymentTables: scans,
+    };
+    results.push(row);
+    expect(row.telebirrCredits).toBe(101); // 100 + the setup's 10 birr test payment
+    // Two customers claimed one reference at the same moment: never first-come, so neither is approved automatically (both are held
+    // for review with the rival flag); the other 49 claims (25 claim-first, 24 merchant-first) are allocated once each.
+    expect(row.allocations).toBe(49);
+    expect(n(`allocations a JOIN payment_claims p ON p.id = a.claim_id WHERE p.reference_norm = '${tbRef(0)}'`)).toBe(0);
+    expect(row.contestedReferenceClaims).toBe(2);
+    expect(row.duplicateAllocationsPerCredit).toBe(1);
+    const hotScans = scans.filter((x) => hot.test(x.table) || [...x.sql.matchAll(/(?:FROM|JOIN|UPDATE) (\w+)(?: AS)? (\w+)?/gi)].some((m) => hot.test(m[1]!) && (m[2] === x.table || m[1] === x.table)));
+    expect(hotScans).toEqual([]); // every payment-table statement of this flow uses an index
+  }, 600_000);
+  for (const share of QUICK ? [0.1, 0.5] : MIXES)
+    it(`3,000 registrations, 1,800 paying, over a modeled hour at ${share * 100}% CBE${QUICK ? ' [quick: 10 minutes]' : ''}`, async () => {
+      cbeShare = share; cbeFault.on = true; cbeFault.failedOnce.clear(); cbeFault.failures = 0;
+      await boot(OUTBOX['50/50']!);
+      const minutes = QUICK ? 10 : 60;
+      const cron: number[] = [];
+      const t0 = performance.now();
+      const cpu0 = process.cpuUsage();
+      let rssPeak = process.memoryUsage().rss;
+      let i = 0;
+      let paidN = 0;
+      for (let m = 0; m < minutes; m++) {
+        const shots: number[] = [];
+        await processorAlive();
+        for (let k = 0; k < 50; k++, i++) {
+          const u = user(i);
+          await register(u);
+          vt += 1_200;
+          if (i % 5 >= 3) continue; // 40% register without paying: 1,800 of 3,000 pay, 30 per minute
+          const p = plan(i);
+          if (!p.claimFirst) await merchantPays(i, p.cbe);
+          if (p.screenshot && !p.cbe) {
+            shots.push(i);
+            await sendScreenshot(u, shots.length - 1);
+            await readScreenshots((b) => tbRef(shots[b]!), 2);
+          } else {
+            await typeReference(u, p.cbe ? 'CBE' : 'telebirr', p.cbe ? cbeRef(i) : tbRef(i));
+            await delivering(() => runOutbox(env, 'request'));
+          }
+          if (p.claimFirst) await merchantPays(i, true);
+          paidN++;
+          if (k % 10 === 9) await retryCbeOnce();
+        }
+        cron.push((await delivering(() => runScheduled(env, '* * * * *')))[1]);
+        rssPeak = Math.max(rssPeak, process.memoryUsage().rss);
+      }
+      await retryCbe();
+      let drain = 0;
+      while (n(`outbox WHERE status = 'pending'`) && drain < 30) {
+        vt += 60_000;
+        cron.push((await delivering(() => runScheduled(env, '* * * * *')))[1]);
+        drain++;
+      }
+      const cpu = process.cpuUsage(cpu0);
+      const row = {
+        kind: 'measured-local',
+        scenario: `033 ${minutes * 50} registrations over ${minutes} virtual minutes, ${share * 100}% CBE`,
+        cbeShare: share,
+        outbox: '50/50',
+        registrations: minutes * 50,
+        paying: paidN,
+        cbeRetrievalFailuresInjected: cbeFault.failures,
+        localWallSeconds: Math.round((performance.now() - t0) / 1000),
+        statementsPerCronTick: stats(cron),
+        drainTicksAfterCampaign: drain,
+        allocations: n('allocations'),
+        commissions: n('commission_earnings'),
+        invitationLinks: n('invites'),
+        duplicateAllocationsPerCredit: q<{ m: number }>(`SELECT coalesce(max(c), 0) m FROM (SELECT count(*) c FROM allocations GROUP BY credit_id)`).m,
+        duplicateEntitlementsPerEnrollment: q<{ m: number }>(`SELECT coalesce(max(c), 0) m FROM (SELECT count(*) c FROM entitlements GROUP BY enrollment_id)`).m,
+        verifyingNoticeAfterInvitation: tg.verifyingAfterInvite,
+        expiredClaims: n(`payment_claims WHERE status = 'expired'`),
+        cbeMerchantTransactionsFailedFinal: n(`merchant_transactions WHERE enrichment_status = 'failed'`),
+        cpuUserMs: Math.round(cpu.user / 1000),
+        peakRssMb: Math.round(rssPeak / 1048576),
+      };
+      results.push(row);
+      expect(row.allocations).toBe(paidN);
+      expect(row.duplicateAllocationsPerCredit).toBeLessThanOrEqual(1);
+      expect(row.duplicateEntitlementsPerEnrollment).toBeLessThanOrEqual(1);
+      expect(Math.max(...cron)).toBeLessThan(1_000);
+    }, 1_800_000);
 });

@@ -61,6 +61,7 @@ async function shot(page: Page, id: string, title: string, action: string, expec
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click().then(() => sleep(300));
 const ws = (page: Page, sel: string) => page.locator(`#desk-ws ${sel}`);
 async function review(page: Page, claimId: string) {
+  if (await page.locator('#desk-ws [data-back]').count()) await page.locator('#desk-ws [data-back]').first().click(); // 033G: an open case hides the queue
   await tab(page, 'CBE manual queue');
   await page.locator(`[data-key="rev:${claimId}"]`).click();
   await ws(page, '#ws-live').waitFor();
