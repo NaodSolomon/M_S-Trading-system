@@ -6,7 +6,8 @@
 import { cbeReceiptUrl, normalizeReference } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, rawSmsCutoff, SMS_ARRIVAL, type Env } from '../core.ts';
 import { allocate, loadClaim, MERCHANT_DISPUTED, UNKNOWN_RECIPIENT, WRONG_RECIPIENT } from './index.ts';
-import { queueRejectionNotice, manualDecisionView } from '../telegram/customer.ts';
+import { queueRejectionNotice, manualDecisionView, manualRejectView } from '../telegram/customer.ts';
+import { telegramPausedUntil } from '../telegram/client.ts';
 
 export const CLAIM_LEASE_MS = 5 * 60_000; // renewable by the assignee
 export const SMS_RESERVE_MS = 5 * 60_000;
@@ -58,11 +59,94 @@ export async function merchantSmsList(env: Env, limit = 100) {
     .bind(rawSmsCutoff(), limit)
     .all<{ verification_status: string; credit_id: string | null; reserved_until: string | null; parse_status: string; [k: string]: unknown }>();
   const now = clock.now();
-  return rows.results.map((s) => ({
-    ...s,
-    selection:
-      s.credit_id || s.verification_status === 'accepted' ? 'consumed' : s.verification_status === 'rejected' ? 'disputed' : s.reserved_until && Date.parse(s.reserved_until) > now ? 'reserved' : 'available',
-  }));
+  return rows.results.map((s) => ({ ...s, selection: selectionOf(s, now) }));
+}
+
+export const SMS_STATES = ['eligible', 'available', 'reserved', 'consumed', 'disputed', 'all'] as const;
+export interface SmsSearch {
+  claimId?: string;
+  reference?: string; // exact, normalized; or
+  smsId?: string;
+  amountMinor?: number;
+  from?: string;
+  to?: string;
+  deviceId?: string;
+  accountSuffix?: string;
+  state: (typeof SMS_STATES)[number];
+  page: number;
+}
+export const SMS_PAGE = 25;
+const selectionOf = (s: { credit_id: unknown; verification_status: string; reserved_until: string | null }, now: number) =>
+  s.credit_id || s.verification_status === 'accepted' ? 'consumed' : s.verification_status === 'rejected' ? 'disputed' : s.reserved_until && Date.parse(s.reserved_until) > now ? 'reserved' : 'available';
+
+/**
+ * 032C: every CBE merchant SMS a reviewer may inspect, searched and paged on the server (25 a page, never the text). With a case,
+ * the order is a SUGGESTION only: the SMS reserved for this case, then an SMS that itself carries the customer's reference, then the
+ * exact fee closest in time to the customer's submission, then the rest. Amount and time never prove identity; verifyManual decides.
+ */
+export async function searchMerchantSms(env: Env, actor: string, o: SmsSearch) {
+  const db = env.DB;
+  const now = nowIso();
+  const claim = o.claimId
+    ? await db.prepare(`SELECT p.id, p.reference_norm, p.created_at, e.price_minor FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ? AND p.route = 'manual'`).bind(o.claimId).first<{ id: string; reference_norm: string; created_at: string; price_minor: number }>()
+    : null;
+  const where = [`s.provider = 'cbe'`];
+  const args: (string | number)[] = [];
+  const open = `s.verification_status = 'pending' AND s.credit_id IS NULL`;
+  const states: Record<string, [string, ...string[]]> = {
+    eligible: [open],
+    available: [`${open} AND (s.reserved_until IS NULL OR s.reserved_until <= ?)`, now],
+    reserved: [`${open} AND s.reserved_until > ?`, now],
+    consumed: [`(s.credit_id IS NOT NULL OR s.verification_status = 'accepted')`],
+    disputed: [`s.verification_status = 'rejected'`],
+  };
+  const filters: [string, string | number | undefined][] = [
+    ['s.id = ?', o.smsId], ['s.reference_norm = ?', o.reference], ['s.amount_minor = ?', o.amountMinor], ['s.occurred_at >= ?', o.from],
+    ['s.occurred_at <= ?', o.to], ['s.device_id = ?', o.deviceId], ['substr(s.account_ref, -4) = ?', o.accountSuffix],
+  ];
+  const st = states[o.state];
+  if (st) { where.push(st[0]); args.push(...st.slice(1)); }
+  for (const [sql, v] of filters) if (v) { where.push(sql); args.push(v); }
+  const order = claim
+    ? `(s.reserved_for = ?) DESC, (s.reference_norm IS NOT NULL AND s.reference_norm = ?) DESC, (s.amount_minor = ?) DESC, abs(julianday(s.occurred_at) - julianday(?)), s.id`
+    : 's.occurred_at DESC, s.id';
+  const orderArgs = claim ? [claim.id, claim.reference_norm, claim.price_minor, claim.created_at] : [];
+  const rows = await db
+    .prepare(
+      `SELECT s.id, s.device_id, s.occurred_at, s.amount_minor, s.account_ref, s.reference_norm, s.verification_status, s.credit_id, s.reserved_by, s.reserved_for, s.reserved_until,
+              (s.body IS NOT NULL AND ${SMS_ARRIVAL('s.')} >= ?) AS has_text
+       FROM sms_candidates s WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    )
+    .bind(rawSmsCutoff(), ...args, ...orderArgs, SMS_PAGE + 1, o.page * SMS_PAGE)
+    .all<{ id: string; credit_id: string | null; verification_status: string; reserved_until: string | null; reserved_by: string | null; reserved_for: string | null; amount_minor: number | null; occurred_at: string; reference_norm: string | null; has_text: number; [k: string]: unknown }>();
+  const t = clock.now();
+  const results = rows.results.slice(0, SMS_PAGE).map((s) => {
+    const selection = selectionOf(s, t);
+    return {
+      ...s,
+      selection,
+      reservedByMe: selection === 'reserved' && s.reserved_by === actor,
+      reservedForCase: !!claim && selection === 'reserved' && s.reserved_for === claim.id,
+      referenceInSms: !!s.reference_norm,
+      matchesFee: !!claim && s.amount_minor === claim.price_minor,
+    };
+  });
+  return { results, more: rows.results.length > SMS_PAGE, page: o.page, pageSize: SMS_PAGE };
+}
+
+/** 032H: what happened to the customer messages that follow a decision, from the outbox (never re-sent from here). */
+export async function decisionDelivery(env: Env, claimId: string) {
+  const db = env.DB;
+  const c = await db.prepare(`SELECT p.id, p.status, p.review_reason, p.enrollment_id FROM payment_claims p WHERE p.id = ? AND p.route = 'manual'`).bind(claimId).first<{ status: string; review_reason: string | null; enrollment_id: string }>();
+  if (!c) return null;
+  const rows = await db
+    .prepare(
+      `SELECT kind, status, attempts, next_attempt_at FROM outbox WHERE dedupe_key = ? OR dedupe_key = (SELECT 'invite:' || t.id FROM entitlements t WHERE t.enrollment_id = ?) ORDER BY created_at`,
+    )
+    .bind(`rejected:${claimId}`, c.enrollment_id)
+    .all<{ kind: string; status: string; attempts: number; next_attempt_at: string }>();
+  const pausedUntil = await telegramPausedUntil(db);
+  return { claimStatus: c.status, reason: c.review_reason, telegramPaused: pausedUntil > clock.now(), messages: rows.results.map((r) => ({ what: r.kind === 'issue_invite' ? 'invitation' : 'decision_notice', status: r.status, attempts: r.attempts })) };
 }
 
 /** Full text of one merchant SMS for an authorized reviewer, with the official receipt link taken from that text only. */
@@ -256,7 +340,7 @@ export async function rejectManual(env: Env, actor: string, claimId: string, cod
   if (!(await holdsLease(env, actor, claimId))) return { error: 'lease_required' as const };
   if (code === 'payment_not_found' && opts.sourceHealthy !== true) return { error: 'source_check_required' as const };
   const now = nowIso();
-  const view = manualDecisionView([code]);
+  const view = manualDecisionView([code]) ?? manualRejectView(code);
   const r = await db.batch([
     db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ?, assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND status IN ('pending', 'review')`).bind(code, now, actor, now, claimId),
     db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL`).bind(claimId),

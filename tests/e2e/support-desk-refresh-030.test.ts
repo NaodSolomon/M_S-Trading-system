@@ -180,7 +180,11 @@ describe('030: the Support desk keeps the reviewer’s workspace through 3-secon
     expect(await ws('button[data-act="take"]').isDisabled()).toBe(false);
     expect((await dash(rev2, 'POST', `/cbe/claims/${id}/lease`, { action: 'release' })).status).toBe(200);
     await cycles(1);
-    expect(await ws('button[data-act="verify"]').isDisabled()).toBe(false);
+    // 032F changed this from "verify enabled": only actions that are genuinely permitted come back. Verify needs this reviewer's
+    // own lease (the server always refused it without one), so Take is enabled and the page says why Verify is not.
+    expect(await ws('button[data-act="take"]').isDisabled()).toBe(false);
+    expect(await ws('button[data-act="verify"]').isDisabled()).toBe(true);
+    expect(await ws('#ws-why').textContent()).toContain('Take this case before verifying');
 
     // The reviewer verifies from the page while refreshes continue.
     await ws('button[data-act="take"]').click();
@@ -216,7 +220,9 @@ describe('030: the Support desk keeps the reviewer’s workspace through 3-secon
     await ws('#ws-sms').fill(sid); // the SMS already used above
     expect(await ws('#ws-live').textContent()).toContain('used (read-only)');
     expect(await ws('button[data-act="verify"]').isDisabled()).toBe(true);
-    expect(await ws('button[data-act="decide"]').first().isDisabled()).toBe(false);
+    // 032F changed this from "decide enabled": decisions need the lease on the server (lease_required), so before Take they are disabled.
+    expect(await ws('button[data-act="decide"]').first().isDisabled()).toBe(true);
+    expect(await ws('button[data-act="take"]').isDisabled()).toBe(false);
     expect((await dash(rev2, 'POST', `/cbe/claims/${id2}/lease`, { action: 'take' })).status).toBe(200);
     expect((await dash(rev2, 'POST', `/cbe/sms/${sid2}/reserve`, { claimId: id2, action: 'reserve' })).status).toBe(200);
     const v = await dash(rev2, 'POST', `/cbe/claims/${id2}/verify`, { smsCandidateId: sid2, reference: 'FT26SYN0002B', amount: '3,000.00', currency: 'ETB', receiverSuffix: '2065', statusWord: 'Completed', transactionAt: new Date(T0).toISOString(), evidenceSource: 'sms_and_official_receipt', confirmIndependent: true });

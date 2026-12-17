@@ -7,7 +7,7 @@ import { normalizeReference, parseEtbToMinor } from '@mc/domain';
 import { auditStmt, can, clock, config, getSetting, nowIso, setSetting, sha256Hex, type Env } from '../core.ts';
 import { requirePerm, sessionViewer } from './auth.ts';
 import { manualCbeOn, verificationAvailable } from '../payments/index.ts';
-import { escalateManual, manualQueue, merchantSmsDetail, merchantSmsList, rejectManual, REJECT_CODES, releaseCase, releaseSms, reserveSms, takeCase, verifyManual, type VerifyInput } from '../payments/manual.ts';
+import { decisionDelivery, escalateManual, manualQueue, merchantSmsDetail, merchantSmsList, rejectManual, REJECT_CODES, releaseCase, releaseSms, reserveSms, searchMerchantSms, SMS_STATES, takeCase, verifyManual, type VerifyInput } from '../payments/manual.ts';
 import { downloadFile } from '../telegram/client.ts';
 import { RECEIPT_LIMITS, PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { deviceHealth } from '../device/health.ts';
@@ -88,14 +88,9 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
       .bind(id)
       .first<{ price_minor: number; enrollment_created_at: string; reference_norm: string; [k: string]: unknown }>();
     if (!claim) return c.json({ error: 'not_found' }, 404);
-    // Advisory only: SMS with the exact fee after the enrollment opened. Never a statement that one of them is this payment.
-    const likely = await db
-      .prepare(
-        `SELECT id, occurred_at, amount_minor, account_ref, reserved_by, reserved_until FROM sms_candidates WHERE provider = 'cbe' AND verification_status = 'pending' AND credit_id IS NULL
-         AND amount_minor = ? AND occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', ?, '-1 hour') ORDER BY occurred_at LIMIT 20`,
-      )
-      .bind(claim.price_minor, claim.enrollment_created_at)
-      .all();
+    // Advisory only: unused SMS with the exact fee, closest in time to this submission first (032: no longer the 20 oldest).
+    // Never a statement that one of them is this payment. The workspace searches all SMS with /dashboard/api/cbe/sms.
+    const likely = await searchMerchantSms(c.env, await actorOf(c), { claimId: id, amountMinor: claim.price_minor, state: 'eligible', page: 0 });
     const credit = await db.prepare(`SELECT id, status, amount_minor, account_ref, occurred_at, source FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ?`).bind(claim.reference_norm).first();
     const rivals = await db.prepare(`SELECT id, status, created_at FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? ORDER BY created_at DESC LIMIT 10`).bind(claim.reference_norm, id).all();
     await auditStmt(db, await actorOf(c), 'manual_case_viewed', id).run();
@@ -117,6 +112,39 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
     } catch {
       return c.json({ error: 'unavailable' }, 502);
     }
+  });
+
+  // 032C: search and page every CBE merchant SMS (never its text). Filters are exact and bounded; 25 rows a page.
+  app.get('/dashboard/api/cbe/sms', requirePerm('cbe_review'), async (c) => {
+    const q = (k: string) => (c.req.query(k) ?? '').trim();
+    const state = (SMS_STATES as readonly string[]).includes(q('state')) ? (q('state') as (typeof SMS_STATES)[number]) : 'eligible';
+    const claimId = q('claim');
+    const text = q('q').slice(0, 64);
+    const amount = q('amount') ? parseEtbToMinor(q('amount').replace(/,/g, '').replace(/\s*(ETB|birr)$/i, '')) : null;
+    const time = (v: string) => (v && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : undefined);
+    if ((claimId && !ID.test(claimId)) || (q('amount') && !amount) || (q('account') && !/^[0-9]{4}$/.test(q('account'))) || (q('device') && !ID.test(q('device')))) return c.json({ error: 'invalid_search' }, 400);
+    const ref = text && !ID.test(text) ? normalizeReference(text) : null;
+    if (text && !ID.test(text) && !ref) return c.json({ error: 'invalid_search' }, 400);
+    const r = await searchMerchantSms(c.env, await actorOf(c), {
+      claimId: claimId || undefined,
+      smsId: text && ID.test(text) ? text : undefined,
+      reference: ref ?? undefined,
+      amountMinor: amount ?? undefined,
+      from: time(q('from')),
+      to: time(q('to')),
+      deviceId: q('device') || undefined,
+      accountSuffix: q('account') || undefined,
+      state,
+      page: Math.min(Math.max(Number(q('page')) || 0, 0), 200),
+    });
+    return c.json(r, 200, { 'cache-control': 'no-store' });
+  });
+
+  // 032H: the outcome of the customer messages after a decision (queued, accepted by Telegram, failed, unknown). Read-only.
+  app.get('/dashboard/api/cbe/claims/:id/delivery', requirePerm('cbe_review'), async (c) => {
+    const id = idParam(c);
+    const d = id ? await decisionDelivery(c.env, id) : null;
+    return d ? c.json(d, 200, { 'cache-control': 'no-store' }) : c.json({ error: 'not_found' }, 404);
   });
 
   app.get('/dashboard/api/cbe/sms/:id', requirePerm('cbe_review'), async (c) => {

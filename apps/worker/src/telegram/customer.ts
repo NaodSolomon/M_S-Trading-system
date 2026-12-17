@@ -755,7 +755,7 @@ async function receiptFinished(env: Env, tgId: string, jobId: string) {
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
 export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string; enrollmentId?: string; claimId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
-  if (p.view === 'claim_rejected' || p.view === 'verification_timeout') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  if (p.view === 'claim_rejected' || p.view === 'verification_timeout' || p.view === 'manual_wrong_account' || p.view === 'manual_failed') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
   if (isDecisionView(p.view)) return decisionNotice(ctx, p.view);
   // MC-TELEGRAM-RACE-001: a "being verified / awaiting review" notice is sent only while that is still true at the moment of sending.
   if ((p.view === 'claim_received' || p.view === 'claim_manual' || p.view === 'claim_open') && !(await stillPending(env.DB, chatId, p.enrollmentId, p.claimId))) return null;
@@ -813,7 +813,7 @@ export async function sendReply(env: Env, chatId: string, r: BotReply, fromPart 
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
-export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | DecisionView = 'claim_rejected') =>
+export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | 'manual_wrong_account' | 'manual_failed' | DecisionView = 'claim_rejected') =>
   outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }); // one notice per claim, whatever ended it
 
 // ---- 022: manual CBE decisions, PDF refusal, per-chat send ordering ----
@@ -828,6 +828,8 @@ export function manualDecisionView(reasons: string[]): DecisionView | null {
   if (reasons.includes('insufficient_amount')) return 'amount_discrepancy';
   return null;
 }
+/** 032: reviewer decisions that keep EN-29's buttons but now say which check failed (only when the reviewer recorded that reason). */
+export const manualRejectView = (code: string) => (code === 'wrong_receiving_account' ? 'manual_wrong_account' : code === 'failed_payment' ? 'manual_failed' : null);
 function decisionNotice(ctx: Ctx, v: DecisionView): BotReply {
   const L = ctx.lang;
   const again = v === 'manual_resubmit' || v === 'manual_not_found' ? [nav(L, 'receipt_again', 'receipt')] : [];

@@ -118,6 +118,21 @@ tr.sel td{background:rgba(15,123,90,.08)}tr.prio-high td:first-child{box-shadow:
 .receipt-img{max-width:100%;max-height:28rem;border:1px solid var(--line);border-radius:8px;margin-top:.5rem}
 .btn.danger{background:#fff;color:#a5281b;border-color:#e0b4ae}
 @media (max-width:900px){.ws{grid-template-columns:1fr}}
+/* 032D/F: three-area verification workspace, bounded evidence list, inline feedback, distinct disabled and busy buttons */
+.ws3{grid-template-columns:minmax(0,1fr)}.ws3 .panel{min-width:0}
+@media (min-width:760px){.ws3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ws3 .act{grid-column:1/-1}}
+@media (min-width:1200px){.ws3{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr) minmax(0,1fr)}.ws3 .act{grid-column:auto;position:sticky;top:5.5rem;align-self:start;max-height:calc(100vh - 6.5rem);overflow:auto}}
+.ws-search{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.35rem .5rem;margin:.5rem 0}.ws-search label.f{display:flex;flex-direction:column;font-size:.78rem;color:var(--muted);gap:.15rem}
+.ws-search input,.ws-search select{min-height:2.2rem;padding:0 .45rem;border:1px solid #c9ced6;border-radius:8px;background:var(--card);color:var(--ink);font-size:.86rem;width:100%}
+.ws-results{max-height:26rem;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:0 .7rem;margin-top:.5rem}.ws-results .status-row{align-items:flex-start}.ws-results .status-row.chosen{background:rgba(15,123,90,.08);margin:0 -.7rem;padding:.8rem .7rem}
+.ws-results .sms-main{min-width:0}.ws-results .d{display:block}.ws-results .row{flex-wrap:nowrap}
+.fb{margin:.6rem 0 0;font-size:.9rem;font-weight:600}.fb.ok{color:var(--accent)}.fb.error{color:#a5281b}.why{font-size:.84rem;color:var(--ink2);margin:.4rem 0 0}.why:empty{display:none}
+.btn:disabled,.btn:disabled:hover{background:var(--bg);color:var(--muted);border:1px dashed var(--muted);cursor:not-allowed;filter:none;opacity:.85}
+.btn[aria-busy=true]{cursor:progress;opacity:.7}.panel.done{border-color:var(--accent);margin-top:.6rem}
+@media (max-width:640px){.table-wrap[data-t=queue]{overflow:visible;border:0;background:none}.table-wrap[data-t=queue] thead{display:none}.table-wrap[data-t=queue] caption{text-align:left;padding:0 0 .5rem}
+.table-wrap[data-t=queue] table,.table-wrap[data-t=queue] tbody,.table-wrap[data-t=queue] tr,.table-wrap[data-t=queue] td{display:block;width:auto}
+.table-wrap[data-t=queue] tr{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin:0 0 .6rem;padding:.35rem 0}.table-wrap[data-t=queue] td{border:0;padding:.2rem .8rem;white-space:normal}
+.table-wrap[data-t=queue] td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:.72rem;color:var(--muted)}.ws-results .row{flex-wrap:wrap}}
 @media (max-width:900px){.sup{grid-template-columns:1fr}.tickets{max-height:40vh}.msg{max-width:92%}}
 html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted:#8f97a3;--line:#262b33;--line2:#343a44;--bg:#0b0d10;--card:#14171c;--raise:#1b1f26;
 --navy:#0f1216;--navy2:#1b1f26;--accent:#c0923a;--gold:#d6ac55;--track:#1f242c;--ok:#4cc38a;--okbg:#17261f;--warn:#e3a948;--warnbg:#2a2214;--bad:#f2817a;--badbg:#2d1b1a;--focus:#d6ac55}
@@ -132,6 +147,7 @@ html[data-theme=midnight]{color-scheme:dark;--ink:#e9ebee;--ink2:#c3c8d0;--muted
 [data-theme=midnight] .nav a[aria-current=page]{background:var(--raise);color:var(--gold);box-shadow:inset 3px 0 0 var(--gold)}
 [data-theme=midnight] .top{background:rgba(11,13,16,.92)}
 [data-theme=midnight] .filters select,[data-theme=midnight] .filters input{background:var(--card);border-color:var(--line2)}
+[data-theme=midnight] .btn:disabled,[data-theme=midnight] .btn:disabled:hover{background:transparent;color:var(--muted);border:1px dashed var(--muted)}[data-theme=midnight] .fb.error{color:var(--bad)}[data-theme=midnight] .fb.ok{color:var(--gold)}
 [data-theme=midnight] .banner{color:var(--warn);border-color:#4a3a1c}[data-theme=midnight] .banner.error{color:var(--bad);border-color:#5a2a27}
 [data-theme=midnight] .kpi.hero{background:linear-gradient(160deg,#1f1b12,var(--card) 70%);border-color:#4a3d22;color:var(--ink)}
 [data-theme=midnight] .kpi.hero .kpi-label,[data-theme=midnight] .kpi.hero .kpi-hint,[data-theme=midnight] .kpi.hero small{color:#b8ab8c}
@@ -504,14 +520,51 @@ setInterval(async () => {
 // Polls one consolidated endpoint every 3 s while visible (never overlapping; late answers dropped; ETag 304 when unchanged).
 // Every text is set with textContent. A poll never re-renders the open workspace form, so a reviewer's typing is kept.
 // 030: a poll never closes what the reviewer opened either: expanded SMS text stays, focus returns, the workspace shows live status.
-const desk = { tab: 'queue', state: null, etag: null, seq: 0, inflight: false, lastOk: 0, offset: 0, open: null, detail: null, smsOpen: new Map(), cust: { q: '', source: '', provider: '', pay: '', page: 0 } };
+const desk = { tab: 'queue', state: null, etag: null, seq: 0, inflight: false, lastOk: 0, offset: 0, open: null, detail: null, smsOpen: new Map(), cust: { q: '', source: '', provider: '', pay: '', page: 0 }, busy: false, done: null, find: { q: '', amount: '', from: '', to: '', device: '', account: '', state: 'eligible', page: 0 }, findSeq: 0, signedOut: false };
 const STATE_L = { queued: ['Queued', 'neutral'], waiting_evidence: ['Waiting for merchant evidence', 'warn'], ready_for_review: ['Ready for review', 'ok'], in_review: ['In review', 'neutral'], escalated: ['Escalated', 'bad'] };
 const PRIO_L = { normal: ['Normal', 'neutral'], high: ['High priority', 'warn'], critical: ['Critical', 'bad'] };
 const SEL_L = { available: ['Available', 'ok'], reserved: ['Reserved', 'warn'], consumed: ['Used (read-only)', 'neutral'], disputed: ['Disputed / invalid', 'bad'] };
 const age = (ms) => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + 'h ' : '') + m + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
-// 030B: a refresh re-renders in one synchronous step, so every scroll position is read just before and written back before the
-// next paint: the window (kept on the first visible row when rows are added above it), table side-scroll and open SMS text.
-// Positions are read at render time, never at request time, so a reviewer who scrolled meanwhile keeps their own position.
+// 032E: what a refusal means, in words. The code stays in the audit log (manual_verify_refused) for authorized diagnostics.
+const ERR = {
+  insufficient_amount: 'The credited amount is less than the required enrollment fee.',
+  overpayment: 'The credited amount is more than the enrollment fee. Do not verify: escalate to the owner.',
+  transaction_already_used: 'This transaction has already been used for another payment.',
+  already_paid: 'This enrollment is already paid.',
+  not_open: 'This case is no longer open. Another reviewer may have decided it.',
+  not_manual: 'This is not a manual CBE case.',
+  lease_required: 'Take this case first (your hold may have expired after 5 minutes).',
+  held_by_another_reviewer_or_closed: 'Another reviewer currently holds this case, or it is closed.',
+  not_holder: 'You do not hold this case.',
+  reference_invalid: 'Enter the FT reference exactly as printed on the official receipt or statement.',
+  reference_mismatch: 'This FT reference differs from the customer\'s reference. Do not verify: request a clearer receipt or reference.',
+  currency: 'Only ETB payments can be verified.',
+  wrong_receiving_account: 'The receiving account is not one of our CBE accounts.',
+  failed_payment: 'The transaction is not shown as successful, or it was reversed.',
+  outside_payment_window: 'The transaction time is outside this enrollment\'s payment window.',
+  competing_claim: 'Another open case claims the same reference. Escalate to the owner.',
+  sms_required: 'Select the merchant SMS for this payment: no merchant-phone credit exists for it yet.',
+  sms_not_available: 'This SMS is not available: it is used, disputed or reserved by another reviewer.',
+  sms_already_used: 'This SMS has already been allocated to a payment.',
+  sms_amount_mismatch: 'The amount differs from the selected merchant SMS.',
+  sms_account_mismatch: 'The receiving account differs from the selected merchant SMS.',
+  sms_time_mismatch: 'The transaction time is more than an hour away from the selected merchant SMS.',
+  evidence_text_expired: 'This SMS text has expired: use "Merchant SMS + merchant statement" with a fresh statement, or escalate.',
+  credit_mismatch: 'These details differ from the payment the merchant phone already recorded.',
+  evidence_disputed: 'This transaction is disputed in the merchant records. Escalate to the owner.',
+  allocation_refused: 'Nothing was recorded: the SMS, payment or case was used meanwhile.',
+  source_check_required: 'Confirm that the merchant statement and evidence sources were checked first.',
+  invalid_amount: 'Enter the amount as shown, for example 3,000.00.',
+  invalid_request: 'Some fields are missing or invalid.',
+  invalid_search: 'Check the search: an FT reference or SMS ID, an amount such as 3000, 4 account digits.',
+  forbidden: 'Your role does not allow this action.',
+  not_found: 'Not found: it may have been removed.',
+};
+const errText = (e) => ERR[e.message] || (e instanceof TypeError || /^HTTP 5/.test(e.message)
+  ? 'The server could not be reached, so the result is unknown. Nothing is retried automatically: wait for the next refresh and check the case before trying again.'
+  : 'The action was refused (' + e.message + ').');
+// 030B: a refresh renders in one synchronous step; every scroll position is read just before and written back before the next paint.
+// 032A: rows are now updated in place, so this mostly has nothing to do; it stays as the safety net for the rare rebuild.
 function scrollKey(n, root) {
   const box = n.closest('[data-sms-text]'), base = box && root.contains(box) ? box : root, path = [];
   for (let x = n; x !== base; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement.children, x));
@@ -526,18 +579,91 @@ function byScrollKey(root, key) {
 function keepScroll(root, render) {
   if (!root) return render();
   const x = scrollX, y = scrollY, inner = [];
-  for (const n of root.querySelectorAll('.table-wrap, .smstext')) if (n.scrollTop || n.scrollLeft) inner.push([scrollKey(n, root), n.scrollTop, n.scrollLeft]);
+  for (const n of root.querySelectorAll('.table-wrap, .smstext, .ws-results')) if (n.scrollTop || n.scrollLeft) inner.push([scrollKey(n, root), n.scrollTop, n.scrollLeft]);
   const top = document.querySelector('.top'), edge = top ? top.getBoundingClientRect().bottom : 0;
   const first = Array.prototype.find.call(root.querySelectorAll('[data-row]'), (r) => r.getBoundingClientRect().bottom > edge);
   const anchor = first ? [first.dataset.row, first.getBoundingClientRect().top] : null;
   try { return render(); } finally {
-    for (const [k, t, l] of inner) { const n = byScrollKey(root, k); if (n) { n.scrollTop = t; n.scrollLeft = l; } }
+    for (const [k, t, l] of inner) { const n = byScrollKey(root, k); if (n && (n.scrollTop !== t || n.scrollLeft !== l)) { n.scrollTop = t; n.scrollLeft = l; } }
     if (scrollX !== x || scrollY !== y) scrollTo(x, y);
     const again = anchor && root.querySelector('[data-row="' + CSS.escape(anchor[0]) + '"]');
     if (again && y > 0) { const d = again.getBoundingClientRect().top - anchor[1]; if (Math.abs(d) >= 1) scrollBy(0, d); }
   }
 }
-const deskErr = (e) => $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Support: ' + e.message));
+/**
+ * 032A: a keyed table. Built once per view; each refresh changes only cells whose content changed (a signature per cell), inserts
+ * new rows, removes rows no longer listed and moves a row only when the order changed. Unchanged rows, their buttons and open SMS
+ * text keep the same DOM nodes. Cells are text or nodes built with textContent: nothing is parsed as HTML.
+ */
+function syncTable(host, id, cols, rows, keyOf, caption, rowClass) {
+  let wrap = host.querySelector(':scope > .table-wrap[data-t="' + id + '"]');
+  if (!wrap) { wrap = table(cols, [], caption); wrap.dataset.t = id; host.replaceChildren(wrap); }
+  const tbody = wrap.querySelector('tbody'), have = new Map();
+  for (const tr of tbody.children) have.set(tr.dataset.row, tr);
+  let prev = null;
+  for (const r of rows) {
+    const k = keyOf(r);
+    let tr = have.get(k);
+    if (tr) have.delete(k); else tr = el('tr', { 'data-row': k }, ...cols.map((c) => el('td', { class: c.n ? 'n' : '', 'data-label': c.h })));
+    cols.forEach((c, i) => {
+      const td = tr.children[i], sig = c.sig ? c.sig(r) : String(c.f(r));
+      if (td.dataset.sig === sig) return;
+      td.dataset.sig = sig;
+      const v = c.f(r);
+      if (v instanceof Node) { if (v.parentNode !== td || td.childNodes.length !== 1) td.replaceChildren(v); } else td.textContent = String(v);
+    });
+    const cls = rowClass ? rowClass(r) : '';
+    if (tr.className !== cls) tr.className = cls;
+    const want = prev ? prev.nextSibling : tbody.firstChild;
+    if (want !== tr) tbody.insertBefore(tr, want);
+    prev = tr;
+  }
+  for (const tr of have.values()) tr.remove();
+  return wrap;
+}
+/** 032A: the status strip, keyed: a pill changes only when its text or colour does; the switch button is created once. */
+function syncStrip(strip, items) {
+  const have = new Map([...strip.children].map((n) => [n.dataset.k, n]));
+  let prev = null;
+  for (const it of items) {
+    let n = have.get(it.k);
+    if (n) have.delete(it.k); else { n = it.node ? it.node() : el('span', {}); n.dataset.k = it.k; }
+    if (!it.node) { const cls = 'pill ' + it.cls; if (n.className !== cls) n.className = cls; if (n.textContent !== it.text) n.textContent = it.text; }
+    else if (it.text !== undefined && n.textContent !== it.text) n.textContent = it.text;
+    const want = prev ? prev.nextSibling : strip.firstChild;
+    if (want !== n) strip.insertBefore(n, want);
+    prev = n;
+  }
+  for (const n of have.values()) n.remove();
+}
+const deskErr = (e) => $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Connection problem (' + e.message + '): showing the last data received. Retrying every 3 seconds.'));
+/**
+ * 032I: the session ended (401) or this role may no longer review CBE (403). Everything sensitive is removed from the page (SMS text,
+ * receipt images, the workspace), nothing is submitted again, and the reviewer signs in again with a fresh link.
+ */
+function deskSignedOut(why) {
+  desk.signedOut = true; desk.state = null; desk.detail = null; desk.open = null; desk.smsOpen.clear();
+  for (const id of ['desk-strip', 'desk-body', 'desk-ws']) if ($(id)) $(id).replaceChildren();
+  $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, el('span', {}, why + ' Merchant SMS and receipts were removed from this page and nothing was submitted. Open a new dashboard link from the bot (/dashboard) to sign in again.'), el('a', { class: 'btn', href: '/dashboard' }, 'Sign in')));
+}
+async function deskFetch(path, init) {
+  const r = await fetch(path, { credentials: 'same-origin', ...(init || {}) });
+  if (r.status === 401) { deskSignedOut('Your dashboard session has ended.'); throw new Error('signed_out'); }
+  if (r.status === 403) { deskSignedOut('Your account can no longer review CBE payments.'); throw new Error('forbidden'); }
+  return r;
+}
+async function deskGet(path) {
+  const r = await deskFetch(path);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+async function deskPost(path, data) {
+  const r = await deskFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
 function deskShell() {
   if ($('desk-body')) return;
   if (!me.cbeReview) desk.tab = 'customers';
@@ -551,127 +677,158 @@ function deskShell() {
   $('desk').append(el('div', { id: 'desk-msg' }), el('div', { id: 'desk-strip', class: 'desk-strip' }), tabs, el('div', { id: 'desk-body' }), el('div', { id: 'desk-ws' }));
 }
 async function deskPoll() {
-  if (!me.cbeReview || desk.inflight) return;
+  if (!me.cbeReview || desk.inflight || desk.signedOut) return;
   desk.inflight = true; const seq = ++desk.seq;
   try {
-    const r = await fetch('/dashboard/api/cbe/state', { credentials: 'same-origin', headers: desk.etag ? { 'if-none-match': desk.etag } : {} });
-    if (r.status === 401) { location.reload(); return; }
+    const r = await deskFetch('/dashboard/api/cbe/state', { headers: desk.etag ? { 'if-none-match': desk.etag } : {} });
     if (seq !== desk.seq) return; // an older answer arriving late is dropped
-    if (r.status === 304) { desk.lastOk = Date.now(); keepScroll($('desk'), deskStrip); return; }
+    if (r.status === 304) { desk.lastOk = Date.now(); $('desk-msg').replaceChildren(); keepScroll($('desk'), deskStrip); return; }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ('HTTP ' + r.status));
     const st = await r.json();
     if (seq !== desk.seq) return;
     desk.etag = r.headers.get('etag'); desk.state = st; desk.lastOk = Date.now(); desk.offset = Date.now() - Date.parse(st.generatedAt);
     $('desk-msg').replaceChildren();
     deskRender();
-  } catch (e) { deskErr(e); deskStrip(); } finally { desk.inflight = false; }
+    if (desk.open && !desk.done) wsFind(); // merchant evidence states follow the queue (only when something changed: not on a 304)
+  } catch (e) { if (!desk.signedOut) { deskErr(e); deskStrip(); } } finally { desk.inflight = false; }
 }
 function deskStrip() {
-  const st = desk.state, strip = $('desk-strip'); if (!strip || !me.cbeReview) return;
+  const st = desk.state, strip = $('desk-strip'); if (!strip || !me.cbeReview || desk.signedOut) return;
   const stale = !desk.lastOk || Date.now() - desk.lastOk > 10000;
-  const kids = [pill(stale ? 'Stale: last refresh ' + (desk.lastOk ? new Date(desk.lastOk).toLocaleTimeString() : 'never') : 'Live · refreshed ' + new Date(desk.lastOk).toLocaleTimeString(), stale ? 'bad' : 'ok')];
+  const items = [{ k: 'live', text: stale ? 'Stale: last refresh ' + (desk.lastOk ? new Date(desk.lastOk).toLocaleTimeString() : 'never') : 'Live · refreshed ' + new Date(desk.lastOk).toLocaleTimeString(), cls: stale ? 'bad' : 'ok' }];
   if (st) {
-    kids.push(pill('Manual CBE verification: ' + (st.manualMode ? 'ON' : 'OFF'), st.manualMode ? 'ok' : 'neutral'));
-    if (!st.manualMode) kids.push(pill(st.automaticReady ? 'Automatic CBE configured' : 'Automatic CBE not ready: CBE payments are not offered', st.automaticReady ? 'neutral' : 'warn'));
-    kids.push(pill(st.counts.waiting + ' waiting · ' + st.counts.aged + ' over 5 min', st.counts.aged ? 'warn' : 'neutral'));
-    kids.push(pill('Receipt processor ' + (st.processor.recent ? 'in contact' : 'not polling'), st.processor.recent ? 'ok' : 'warn'));
-    for (const d of st.devices) kids.push(pill(d.label + ': ' + (d.recentContact ? 'in contact' : 'no recent contact') + (d.smsPermission === false ? ' · SMS permission missing' : '') + (d.captureReady === false ? ' · capture not ready' : ''), d.recentContact && d.smsPermission !== false && d.captureReady !== false ? 'ok' : 'warn'));
-    if (!st.devices.length) kids.push(pill('No merchant phone paired', 'warn'));
-    if (me.cbeSwitch) {
-      const b = el('button', { class: 'btn ghost', type: 'button' }, st.manualMode ? 'Switch manual CBE OFF' : 'Switch manual CBE ON');
+    items.push({ k: 'mode', text: 'Manual CBE verification: ' + (st.manualMode ? 'ON' : 'OFF'), cls: st.manualMode ? 'ok' : 'neutral' });
+    if (!st.manualMode) items.push({ k: 'auto', text: st.automaticReady ? 'Automatic CBE configured' : 'Automatic CBE not ready: CBE payments are not offered', cls: st.automaticReady ? 'neutral' : 'warn' });
+    items.push({ k: 'count', text: st.counts.waiting + ' waiting · ' + st.counts.aged + ' over 5 min', cls: st.counts.aged ? 'warn' : 'neutral' });
+    items.push({ k: 'proc', text: 'Receipt processor ' + (st.processor.recent ? 'in contact' : 'not polling'), cls: st.processor.recent ? 'ok' : 'warn' });
+    for (const d of st.devices) { const ok = d.recentContact && d.smsPermission !== false && d.captureReady !== false; items.push({ k: 'dev:' + d.id, text: d.label + ': ' + (d.recentContact ? 'in contact' : 'no recent contact') + (d.smsPermission === false ? ' · SMS permission missing' : '') + (d.captureReady === false ? ' · capture not ready' : ''), cls: ok ? 'ok' : 'warn' }); }
+    if (!st.devices.length) items.push({ k: 'nodev', text: 'No merchant phone paired', cls: 'warn' });
+    if (me.cbeSwitch) items.push({ k: 'switch', text: st.manualMode ? 'Switch manual CBE OFF' : 'Switch manual CBE ON', node: () => {
+      const b = el('button', { class: 'btn ghost', type: 'button' });
       b.addEventListener('click', async () => {
-        const turnOn = !st.manualMode;
+        const s = desk.state, turnOn = !s.manualMode;
         const warn = turnOn ? 'New CBE payments will wait for a reviewer here (no time limit) and automatic CBE receipt retrieval stops. Continue?'
-          : 'New CBE payments will use the automatic path' + (st.automaticReady ? '' : ' (NOT ready: CBE payments will not be offered)') + '. ' + st.counts.waiting + ' open manual case(s) stay here until decided. Continue?';
+          : 'New CBE payments will use the automatic path' + (s.automaticReady ? '' : ' (NOT ready: CBE payments will not be offered)') + '. ' + s.counts.waiting + ' open manual case(s) stay here until decided. Continue?';
         if (!confirm(warn)) return;
-        try { await post('/dashboard/api/cbe/mode', { manual: turnOn }); desk.etag = null; deskPoll(); } catch (e) { deskErr(e); }
+        try { await deskPost('/dashboard/api/cbe/mode', { manual: turnOn }); desk.etag = null; deskPoll(); } catch (e) { $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, errText(e))); }
       });
-      kids.push(b);
-    }
+      return b;
+    } });
   }
-  strip.replaceChildren(...kids);
+  syncStrip(strip, items);
 }
-function deskRender() { keepScroll($('desk'), deskRender1); }
+function deskRender() { if (!desk.signedOut) keepScroll($('desk'), deskRender1); }
 function deskRender1() {
   deskStrip();
   wsLive();
   const body = $('desk-body'); if (!body) return;
   if (desk.tab === 'customers') { if (!$('cust-list')) custShell(); return; }
-  const st = desk.state; if (!st) { body.replaceChildren(el('p', { class: 'empty' }, 'Loading…')); return; }
+  if ($('cust-list')) body.replaceChildren();
+  const st = desk.state; if (!st) { if (!body.firstChild) body.replaceChildren(el('p', { class: 'empty' }, 'Loading…')); return; }
   // An open SMS text stays open only while that SMS is still listed with its text (retention: expired text is never kept here).
   for (const id of [...desk.smsOpen.keys()]) if (!st.sms.some((s) => s.id === id && s.has_text)) desk.smsOpen.delete(id);
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
-  try { deskBody(body, st); } finally { if (focused) { const n = body.querySelector('[data-key="' + CSS.escape(focused) + '"]'); if (n) n.focus({ preventScroll: true }); } }
+  try { deskBody(body, st); } finally { if (focused && !body.contains(document.activeElement)) { const n = body.querySelector('[data-key="' + CSS.escape(focused) + '"]'); if (n) n.focus({ preventScroll: true }); } }
 }
 function deskBody(body, st) {
   if (desk.tab === 'sms') {
-    body.replaceChildren(st.sms.length ? table([
+    if (!st.sms.length) { body.replaceChildren(el('p', { class: 'empty panel' }, 'No CBE merchant SMS received yet.')); return; }
+    syncTable(body, 'sms', [
       { h: 'Received (EAT)', f: (s) => when(s.occurred_at) }, { h: 'Amount', n: 1, f: (s) => s.amount_minor ? etb(s.amount_minor) : 'not parsed' }, { h: 'Account', f: (s) => s.account_ref ? '…' + String(s.account_ref).slice(-4) : '-' },
-      { h: 'Reference in SMS', f: (s) => s.reference_norm || 'none: use the official receipt or statement' }, { h: 'State', f: (s) => pill(SEL_L[s.selection][0], SEL_L[s.selection][1]) },
-      { h: 'Text', f: (s) => { if (desk.smsOpen.has(s.id)) return desk.smsOpen.get(s.id); const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'sms:' + s.id }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode, true)); return b; } }], st.sms) : el('p', { class: 'empty panel' }, 'No CBE merchant SMS received yet.'));
-    body.querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.row = 'sms:' + st.sms[i].id; });
+      { h: 'Reference in SMS', f: (s) => s.reference_norm || 'none: use the official receipt or statement' }, { h: 'State', sig: (s) => s.selection, f: (s) => pill(SEL_L[s.selection][0], SEL_L[s.selection][1]) },
+      { h: 'Text', sig: (s) => desk.smsOpen.has(s.id) ? 'open' : 'view', f: (s) => { if (desk.smsOpen.has(s.id)) return desk.smsOpen.get(s.id); const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'sms:' + s.id }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode, true)); return b; } }], st.sms, (s) => 'sms:' + s.id);
     return;
   }
   const rows = st.queue;
   if (!rows.length) { body.replaceChildren(el('p', { class: 'empty panel' }, st.manualMode ? 'No CBE payment is waiting for review.' : 'Manual CBE verification is off. Open manual cases, if any, stay here until decided.')); return; }
-  const t = table([
-    { h: 'Waiting', f: (q) => el('span', { 'data-age': q.queued_at || q.created_at }, age(q.ageMs)) }, { h: 'Priority', f: (q) => pill(PRIO_L[q.priority][0], PRIO_L[q.priority][1]) },
-    { h: 'Status', f: (q) => pill(STATE_L[q.state][0], STATE_L[q.state][1]) }, { h: 'Customer', f: (q) => (q.display_name || 'Customer') + ' · ' + q.telegram_user_id },
+  syncTable(body, 'queue', [
+    { h: 'Waiting', sig: (q) => 'age:' + (q.queued_at || q.created_at), f: (q) => el('span', { 'data-age': q.queued_at || q.created_at }, age(q.ageMs)) }, { h: 'Priority', sig: (q) => q.priority, f: (q) => pill(PRIO_L[q.priority][0], PRIO_L[q.priority][1]) },
+    { h: 'Status', sig: (q) => q.state, f: (q) => pill(STATE_L[q.state][0], STATE_L[q.state][1]) }, { h: 'Customer', f: (q) => (q.display_name || 'Customer') + ' · ' + q.telegram_user_id },
     { h: 'Fee', n: 1, f: (q) => etb(q.price_minor) }, { h: 'Reference (customer)', f: (q) => q.reference_norm }, { h: 'Reviewer', f: (q) => q.leased ? q.assigned_to : '-' },
     { h: 'Notes', f: (q) => [q.rivals ? 'Same reference claimed by another customer' : null, q.reopened_from ? 'Reopened case' : null, q.candidates ? q.candidates + ' SMS with this amount' : null].filter(Boolean).join(' · ') || '-' },
-    { h: '', f: (q) => { const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'rev:' + q.id }, 'Review'); b.addEventListener('click', () => wsOpen(q.id)); return b; } }], rows, 'Oldest first. Waiting time counts from the first submission, including reopened cases.');
-  t.querySelectorAll('tbody tr').forEach((tr, i) => { tr.className = 'prio-' + rows[i].priority + (rows[i].id === desk.open ? ' sel' : ''); tr.dataset.row = 'claim:' + rows[i].id; });
-  body.replaceChildren(t);
+    { h: '', sig: () => 'review', f: (q) => { const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'rev:' + q.id }, 'Review'); b.addEventListener('click', () => wsOpen(q.id)); return b; } }], rows, (q) => 'claim:' + q.id,
+    'Oldest first. Waiting time counts from the first submission, including reopened cases.', (q) => 'prio-' + q.priority + (q.id === desk.open ? ' sel' : ''));
 }
 // Ages tick every second from server time; a refresh never resets them.
-setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) n.textContent = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (desk.lastOk) keepScroll($('desk'), deskStrip); }, 1000);
+setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) { const t = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (n.textContent !== t) n.textContent = t; } if (desk.lastOk) keepScroll($('desk'), deskStrip); }, 1000);
 setInterval(() => { if (!$('desk').hidden && !document.hidden) { if (desk.tab === 'customers') custList(); else deskPoll(); } }, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('desk').hidden) deskPoll(); });
 async function smsView(id, where, keep) {
   try {
-    const d = await get('/dashboard/api/cbe/sms/' + encodeURIComponent(id));
-    const box = el('div', { 'data-sms-text': id }, el('div', { class: 'smstext' }, d.body || 'Text expired under the retention policy. Captured facts remain: use "Merchant SMS + merchant statement" with a fresh statement, or escalate to the owner.'));
+    const d = await deskGet('/dashboard/api/cbe/sms/' + encodeURIComponent(id));
+    const box = el('div', { 'data-sms-text': id, ...(d.body ? {} : { 'data-empty': '1' }) }, el('div', { class: 'smstext' }, d.body || 'Text expired under the retention policy. Captured facts remain: use "Merchant SMS + merchant statement" with a fresh statement, or escalate to the owner.'));
     // The official receipt opens in its own tab; this page and its open cases stay as they are.
     if (d.officialReceiptUrl) box.append(el('a', { class: 'btn ghost', href: d.officialReceiptUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open official receipt'));
     else box.append(el('p', { class: 'note' }, 'No official receipt link in this SMS: check the merchant statement. Never guess a reference.'));
     const hide = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'hide:' + id }, 'Hide');
     hide.addEventListener('click', () => { desk.smsOpen.delete(id); if (keep) deskRender(); else box.remove(); });
     box.append(hide);
-    if (keep && d.body) desk.smsOpen.set(id, box);
+    if (keep && d.body) { desk.smsOpen.set(id, box); if (where.dataset) where.dataset.sig = 'open'; }
     where.replaceChildren(box);
-  } catch (e) { deskErr(e); }
+  } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
 async function wsOpen(id) {
-  desk.open = id;
-  try { desk.detail = await get('/dashboard/api/cbe/claims/' + encodeURIComponent(id)); wsRender(); deskRender(); } catch (e) { deskErr(e); }
+  desk.open = id; desk.done = null; desk.find.page = 0;
+  try { desk.detail = await deskGet('/dashboard/api/cbe/claims/' + encodeURIComponent(id)); wsRender(); deskRender(); wsFind(); } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
+/** 032E: the result of an action, next to the buttons that caused it (also announced to screen readers). */
+const wsFb = (text, kind) => { const n = $('ws-fb'); if (n) n.replaceChildren(el('div', { class: 'fb ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, text)); };
 function wsRender() {
   const d = desk.detail, c = d.claim, id = encodeURIComponent(c.id), ws = $('desk-ws');
-  const done = (msg) => { $('desk-msg').replaceChildren(el('div', { class: 'banner', role: 'status' }, msg)); };
-  const act = async (path, data, okMsg) => { try { const r = await post('/dashboard/api/cbe/claims/' + id + path, data); desk.etag = null; await deskPoll(); if (okMsg) done(okMsg); return r; } catch (e) { deskErr(e); return null; } };
-  const close = () => { desk.open = null; ws.replaceChildren(); deskRender(); };
+  // One action at a time; the buttons say so; success only after the server answered; nothing is retried automatically.
+  const act = async (btn, path, data, okMsg, then) => {
+    if (desk.busy || desk.done) return null;
+    desk.busy = true; const label = btn.textContent; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Working…'; wsLive(); wsFb('Working…', '');
+    try {
+      const r = await deskPost('/dashboard/api/cbe/claims/' + id + path, data);
+      desk.etag = null; wsFb(okMsg, 'ok');
+      if (then) then(r);
+      return r;
+    } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); return null; }
+    finally { desk.busy = false; btn.removeAttribute('aria-busy'); btn.textContent = label; if (!desk.signedOut) { await deskPoll(); wsLive(); } }
+  };
   const read = [c.receipt_reference ? 'ref ' + c.receipt_reference : null, c.receipt_amount_minor ? etb(c.receipt_amount_minor) : null, c.receipt_receiver_suffix ? 'to …' + c.receipt_receiver_suffix : null, c.receipt_status, c.receipt_flags].filter(Boolean).join(' · ');
+  // AREA 1: what the customer sent. Untrusted until matched to independent merchant evidence.
   const left = el('div', { class: 'panel' }, el('h3', {}, 'Customer evidence (not bank-verified)'),
+    d.otherClaimsForReference.length ? el('div', { class: 'banner error', role: 'note' }, 'Same reference on other claims: ' + d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') + '. Never first-come: check the merchant evidence, escalate if unsure.') : null,
     el('dl', {}, el('dt', {}, 'Customer'), el('dd', {}, (c.display_name || 'Customer') + ' · Telegram ' + c.telegram_user_id), el('dt', {}, 'Source'), el('dd', {}, d.label || '-'),
+      el('dt', {}, 'Enrollment'), el('dd', {}, c.enrollment_id), el('dt', {}, 'Waiting'), el('dd', {}, el('span', { 'data-age': c.queued_at || c.created_at }, '')),
       el('dt', {}, 'Fee (exact, frozen)'), el('dd', {}, etb(c.price_minor)), el('dt', {}, 'Reference submitted'), el('dd', {}, c.reference_norm),
       el('dt', {}, 'Entry'), el('dd', {}, c.entry_method || 'typed'), el('dt', {}, 'Receipt read'), el('dd', {}, read || 'nothing read'),
       el('dt', {}, 'Queued'), el('dd', {}, when(c.queued_at || c.created_at) + (c.reopened_from ? ' (reopened from ' + c.reopened_from + ')' : '')),
+      el('dt', {}, 'Claim status'), el('dd', {}, c.status + (c.manual_state === 'escalated' ? ' · escalated' : '')),
       el('dt', {}, 'Merchant credit'), el('dd', {}, d.credit ? d.credit.status + ' · ' + etb(d.credit.amount_minor) : 'none recorded'),
       el('dt', {}, 'Other claims, same reference'), el('dd', {}, d.otherClaimsForReference.length ? d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') : 'none')));
   if (c.receipt_job_id) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Show receipt image'); b.addEventListener('click', () => b.replaceWith(el('img', { class: 'receipt-img', src: '/dashboard/api/cbe/claims/' + id + '/receipt', alt: 'Customer receipt image' }))); left.append(b); }
-  const smsList = el('div', {}, ...(d.likelySms.length ? d.likelySms.map((s) => {
-    const holder = el('div', {});
-    const view = el('button', { class: 'btn ghost', type: 'button' }, 'View text'); view.addEventListener('click', () => smsView(s.id, holder, false));
-    const use = el('button', { class: 'btn ghost', type: 'button', 'data-reserve': s.id }, 'Reserve for this case');
-    use.addEventListener('click', async () => { try { await post('/dashboard/api/cbe/sms/' + encodeURIComponent(s.id) + '/reserve', { claimId: c.id, action: 'reserve' }); $('ws-sms').value = s.id; use.textContent = 'Reserved'; desk.etag = null; deskPoll(); } catch (e) { deskErr(e); } });
-    return el('div', { class: 'status-row', 'data-sms': s.id }, el('div', {}, el('b', {}, when(s.occurred_at) + ' · ' + etb(s.amount_minor)), el('span', { class: 'd' }, (s.account_ref ? 'account …' + String(s.account_ref).slice(-4) + ' · ' : '') + 'same amount after enrollment: a suggestion, not proof'), holder), el('div', { class: 'row' }, view, use));
-  }) : [el('p', { class: 'note' }, 'No unused CBE SMS with this exact amount yet. The case keeps waiting; it is never rejected by time.')]));
+  // AREA 2: independent merchant evidence: search every SMS, paged on the server, in its own scrolling panel.
+  const f2 = desk.find;
+  const inp = (k, attrs) => { const n = el('input', { id: 'wsf-' + k, ...attrs }); n.value = f2[k]; n.addEventListener('change', () => { f2[k] = n.value.trim(); f2.page = 0; wsFind(); }); return n; };
+  const stateSel = el('select', { id: 'wsf-state', 'aria-label': 'SMS state' }, ...[['eligible', 'Unused (available + reserved)'], ['available', 'Available'], ['reserved', 'Reserved'], ['consumed', 'Used'], ['disputed', 'Disputed'], ['all', 'All states']].map(([v, l]) => el('option', { value: v }, l)));
+  stateSel.value = f2.state; stateSel.addEventListener('change', () => { f2.state = stateSel.value; f2.page = 0; wsFind(); });
+  const devSel = el('select', { id: 'wsf-device', 'aria-label': 'Merchant phone' }, el('option', { value: '' }, 'Any phone'), ...((desk.state && desk.state.devices) || []).map((x) => el('option', { value: x.id }, x.label)));
+  devSel.value = f2.device; devSel.addEventListener('change', () => { f2.device = devSel.value; f2.page = 0; wsFind(); });
+  const lab = (t, n) => el('label', { class: 'f' }, el('span', {}, t), n);
+  const clear = el('button', { class: 'btn ghost', type: 'button' }, 'Clear filters');
+  clear.addEventListener('click', () => { Object.assign(f2, { q: '', amount: '', from: '', to: '', device: '', account: '', state: 'eligible', page: 0 }); for (const k of ['q', 'amount', 'from', 'to', 'account']) $('wsf-' + k).value = ''; stateSel.value = 'eligible'; devSel.value = ''; wsFind(); });
+  const prevB = el('button', { class: 'btn ghost', type: 'button', id: 'wsf-prev' }, 'Previous'), nextB = el('button', { class: 'btn ghost', type: 'button', id: 'wsf-next' }, 'Next');
+  prevB.addEventListener('click', () => { if (f2.page > 0) { f2.page--; wsFind(); } }); nextB.addEventListener('click', () => { f2.page++; wsFind(); });
+  const mid = el('div', { class: 'panel' }, el('h3', {}, 'Independent merchant evidence'),
+    el('p', { class: 'note' }, 'Suggestions only: the exact fee closest in time to this submission comes first. Amount and time never prove a payment; most CBE SMS carry no FT reference (open the official receipt).'),
+    el('div', { class: 'ws-search' }, lab('FT reference or SMS ID', inp('q', { placeholder: 'FT… or sc_…', autocomplete: 'off' })), lab('Amount (ETB)', inp('amount', { inputmode: 'decimal', placeholder: 'any' })),
+      lab('From (EAT)', inp('from', { type: 'datetime-local' })), lab('To (EAT)', inp('to', { type: 'datetime-local' })), lab('Account (last 4)', inp('account', { inputmode: 'numeric', maxlength: '4' })), lab('Phone', devSel), lab('State', stateSel)),
+    el('div', { class: 'row' }, clear, el('span', { id: 'wsf-count', class: 'note', 'aria-live': 'polite' })),
+    el('div', { id: 'ws-results', class: 'ws-results', tabindex: '0', 'aria-label': 'Merchant SMS results' }),
+    el('div', { class: 'row' }, prevB, nextB, el('span', { id: 'wsf-page', class: 'note' })));
+  // AREA 3: the reviewer's reading of the independent evidence, then the decision. Kept within reach (sticky on wide screens).
   const f = el('form', { autocomplete: 'off' });
   f.addEventListener('submit', (e) => e.preventDefault());
+  f.addEventListener('input', () => wsLive()); f.addEventListener('change', () => wsLive());
   const field = (lab, input) => { f.append(el('label', { for: input.id }, lab), input); return input; };
-  field('Merchant SMS used (required unless the device credit already exists)', el('input', { id: 'ws-sms', placeholder: 'reserve one above' })).addEventListener('input', wsLive);
+  field('Merchant SMS used (required unless the device credit already exists)', el('input', { id: 'ws-sms', placeholder: 'reserve one from the evidence list' }));
+  f.append(el('p', { id: 'ws-chosen', class: 'note', 'aria-live': 'polite' }));
   field('Official FT reference (from the official receipt or statement)', el('input', { id: 'ws-ref' }));
   field('Amount credited, ETB (principal, not the customer total with fees)', el('input', { id: 'ws-amt', inputmode: 'decimal' }));
+  f.append(el('label', {}, 'Currency'), el('p', { class: 'note', style: 'margin:0' }, 'ETB'));
   field('Receiving account (last 4 digits)', el('select', { id: 'ws-acc' }, el('option', { value: '' }, 'Select'), ...d.receivingSuffixes.map((x) => el('option', { value: x }, '…' + x))));
   field('Transaction status (as printed)', el('input', { id: 'ws-st', placeholder: 'e.g. Completed' }));
   field('Transaction time (Addis Ababa)', el('input', { id: 'ws-at', type: 'datetime-local' }));
@@ -679,17 +836,17 @@ function wsRender() {
   field('Note (optional)', el('textarea', { id: 'ws-note', maxlength: '500', rows: '2' }));
   const confirmBox = el('input', { id: 'ws-ok', type: 'checkbox' });
   f.append(el('label', {}, confirmBox, ' I confirmed these facts in independent merchant evidence, not the customer\'s screenshot.'));
-  const take = el('button', { class: 'btn', type: 'button', 'data-act': 'take' }, 'Take / renew this case');
-  take.addEventListener('click', () => act('/lease', { action: 'take' }, 'Case reserved for you for 5 minutes. Renew while you work.'));
-  const release = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'release' }, 'Release'); release.addEventListener('click', async () => { if (await act('/lease', { action: 'release' }, 'Released.')) close(); });
-  const verify = el('button', { class: 'btn', type: 'button', 'data-act': 'verify' }, 'Verify payment');
+  const take = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'take' }, 'Take / renew this case');
+  take.addEventListener('click', () => act(take, '/lease', { action: 'take' }, 'You hold this case for 5 minutes. Take / renew again while you work.'));
+  const release = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'release' }, 'Release case');
+  release.addEventListener('click', () => act(release, '/lease', { action: 'release' }, 'Released: the case is back in the queue for any reviewer, with its reserved SMS.'));
+  const verify = el('button', { class: 'btn', type: 'button', 'data-act': 'verify', 'aria-describedby': 'ws-why' }, 'Verify payment');
   verify.addEventListener('click', async () => {
-    if (!confirmBox.checked) return alert('Confirm the independent evidence first.');
-    if (!$('ws-at').value) return alert('Enter the transaction time from the evidence.');
+    if (verify.disabled) return;
     const at = new Date(Date.parse($('ws-at').value + ':00+03:00')).toISOString();
     if (!confirm('Verify ' + etb(c.price_minor) + ' for ' + (c.display_name || 'this customer') + '? This grants access and cannot be undone here.')) return;
-    const r = await act('/verify', { smsCandidateId: $('ws-sms').value.trim() || null, reference: $('ws-ref').value.trim(), amount: $('ws-amt').value.trim(), currency: 'ETB', receiverSuffix: $('ws-acc').value, statusWord: $('ws-st').value.trim(), transactionAt: at, evidenceSource: $('ws-src').value, confirmIndependent: true, note: $('ws-note').value || undefined }, 'Verified. The invitation is queued.');
-    if (r) close();
+    await act(verify, '/verify', { smsCandidateId: $('ws-sms').value.trim() || null, reference: $('ws-ref').value.trim(), amount: $('ws-amt').value.trim(), currency: 'ETB', receiverSuffix: $('ws-acc').value, statusWord: $('ws-st').value.trim(), transactionAt: at, evidenceSource: $('ws-src').value, confirmIndependent: true, note: $('ws-note').value || undefined },
+      'Verified: payment allocated. Invitation queued.', () => wsDone('Payment verified and allocated.'));
   });
   const decide = (code, label, cls) => {
     const b = el('button', { class: 'btn ' + cls, type: 'button', 'data-act': 'decide' }, label);
@@ -697,37 +854,142 @@ function wsRender() {
       let sourceHealthy;
       if (code === 'payment_not_found') { sourceHealthy = confirm('Did you check the merchant statement, and are the phone, SMS capture and bank access all working? Cancel if any source is down: the case must keep waiting or be escalated.'); if (!sourceHealthy) return; }
       else if (!confirm(label + '?')) return;
-      if (await act('/decision', { code, note: $('ws-note').value || undefined, sourceHealthy }, label + ': recorded; the customer was told.')) close();
+      await act(b, '/decision', { code, note: $('ws-note').value || undefined, sourceHealthy }, label + ': decision recorded. Customer notification queued.', () => wsDone(label + ': decision recorded.'));
     });
     return b;
   };
   const esc = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'decide' }, 'Escalate');
-  esc.addEventListener('click', async () => { const note = prompt('Why escalate? (3+ characters)'); if (note && note.trim().length >= 3) await act('/escalate', { note: note.trim() }, 'Escalated to the owner.'); });
+  esc.addEventListener('click', () => { const note = prompt('Why escalate? (3+ characters)'); if (note && note.trim().length >= 3) act(esc, '/escalate', { note: note.trim() }, 'Escalated to the owner: the case stays in the queue, marked Escalated.'); });
   let reassign = null;
-  if (me.cbeSwitch) { reassign = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'reassign' }, 'Free case (owner)'); reassign.addEventListener('click', () => act('/lease', { action: 'reassign' }, 'Case freed for another reviewer.')); }
-  ws.replaceChildren(el('h2', { class: 'sec' }, 'Verification workspace · ' + c.id), el('div', { id: 'ws-live', 'aria-live': 'polite' }), el('div', { class: 'ws' }, left,
-    el('div', { class: 'panel' }, el('h3', {}, 'Independent merchant evidence'), smsList, f,
-      el('div', { class: 'row' }, take, release, reassign, verify),
-      el('h3', {}, 'Other decisions'), el('div', { class: 'row' }, decide('resubmission_requested', 'Request clearer receipt or reference', 'ghost'), decide('transaction_already_used', 'Reject: transaction already used', 'danger'), decide('insufficient_amount', 'Reject: insufficient amount', 'danger'),
-        decide('wrong_receiving_account', 'Reject: wrong receiving account', 'danger'), decide('failed_payment', 'Reject: failed, reversed or invalid', 'danger'), decide('payment_not_found', 'Reject: payment not found', 'danger'), esc))));
+  if (me.cbeSwitch) { reassign = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'reassign' }, 'Free case (owner)'); reassign.addEventListener('click', () => act(reassign, '/lease', { action: 'reassign' }, 'Case freed for another reviewer.')); }
+  const closeB = el('button', { class: 'btn ghost', type: 'button', 'data-close': '1' }, 'Close workspace');
+  closeB.addEventListener('click', () => { desk.open = null; desk.done = null; ws.replaceChildren(); deskRender(); });
+  const actions = el('div', { class: 'panel act' }, el('h3', {}, 'Verification and decision'), el('div', { id: 'ws-live', 'aria-live': 'polite' }), f,
+    el('div', { class: 'row' }, take, release, reassign, verify), el('p', { id: 'ws-why', class: 'why', 'aria-live': 'polite' }), el('div', { id: 'ws-fb' }), el('div', { id: 'ws-delivery', 'aria-live': 'polite' }),
+    el('h3', {}, 'Other decisions'), el('div', { class: 'row' }, decide('resubmission_requested', 'Request clearer receipt or reference', 'ghost'), decide('transaction_already_used', 'Reject: transaction already used', 'danger'), decide('insufficient_amount', 'Reject: insufficient amount', 'danger'),
+      decide('wrong_receiving_account', 'Reject: wrong receiving account', 'danger'), decide('failed_payment', 'Reject: failed, reversed or invalid', 'danger'), decide('payment_not_found', 'Reject: payment not found', 'danger'), esc),
+    el('div', { class: 'row' }, closeB));
+  ws.replaceChildren(el('h2', { class: 'sec' }, 'Verification workspace · ' + c.id), el('div', { class: 'ws ws3' }, left, mid, actions));
   wsLive();
 }
-/** 030: the open case's live status from each poll. Buttons a newer state makes invalid are disabled; the server checks every action again. */
+/** 032C: one page of merchant SMS for this case, from the server. Late answers are dropped; rows are reconciled by id. */
+async function wsFind() {
+  const box = $('ws-results'); if (!box || !desk.open) return;
+  const f2 = desk.find, seq = ++desk.findSeq;
+  const t = (v) => v ? new Date(Date.parse(v + ':00+03:00')).toISOString() : '';
+  try {
+    const r = await deskGet('/dashboard/api/cbe/sms?' + new URLSearchParams({ claim: desk.open, q: f2.q, amount: f2.amount, from: t(f2.from), to: t(f2.to), device: f2.device, account: f2.account, state: f2.state, page: String(f2.page) }));
+    if (seq !== desk.findSeq || !$('ws-results')) return;
+    desk.found = r.results;
+    keepScroll($('desk'), () => wsResults(box, r.results));
+    $('wsf-count').textContent = r.results.length ? 'Showing ' + (f2.page * r.pageSize + 1) + '–' + (f2.page * r.pageSize + r.results.length) + (r.more ? ' (more on the next page)' : '') : 'No merchant SMS matches these filters.';
+    $('wsf-page').textContent = 'Page ' + (f2.page + 1);
+    $('wsf-prev').disabled = f2.page === 0; $('wsf-next').disabled = !r.more;
+    wsLive();
+  } catch (e) { if (seq === desk.findSeq && !desk.signedOut) $('wsf-count').textContent = errText(e); }
+}
+function wsResults(box, rows) {
+  const have = new Map([...box.children].map((n) => [n.dataset.sms, n]));
+  let prev = null;
+  for (const s of rows) {
+    let row = have.get(s.id);
+    if (row) have.delete(s.id);
+    else {
+      const holder = el('div', { class: 'sms-holder' });
+      const view = el('button', { class: 'btn ghost', type: 'button', 'data-view': s.id }, 'View text');
+      view.addEventListener('click', () => { if (holder.firstChild) holder.replaceChildren(); else smsView(s.id, holder, false); });
+      const use = el('button', { class: 'btn ghost', type: 'button', 'data-reserve': s.id }, 'Reserve for this case');
+      use.addEventListener('click', () => wsReserve(s.id, use));
+      row = el('div', { class: 'status-row', 'data-sms': s.id, 'data-row': 'find:' + s.id }, el('div', { class: 'sms-main' }, el('b', {}), el('span', { class: 'd' }), el('span', { class: 'd ref' }), holder), el('div', { class: 'row' }, view, use));
+    }
+    const head = when(s.occurred_at) + ' · ' + (s.amount_minor ? etb(s.amount_minor) : 'amount not parsed') + (s.matchesFee ? ' · exact fee' : '');
+    const sub = (s.account_ref ? 'account …' + String(s.account_ref).slice(-4) + ' · ' : '') + SEL_L[s.selection][0] + (s.reservedForCase ? ' for this case' : s.reservedByMe ? ' by you' : s.selection === 'reserved' ? ' by another reviewer' : '') + ' · ' + s.id;
+    const ref = s.referenceInSms ? 'FT reference in this SMS: ' + s.reference_norm : 'No FT reference in this SMS: open the official receipt (View text) to read it.';
+    const [b, d1, d2, holder] = row.firstChild.children;
+    if (b.textContent !== head) b.textContent = head;
+    if (d1.textContent !== sub) d1.textContent = sub;
+    if (d2.textContent !== ref) d2.textContent = ref;
+    if (!s.has_text && holder.querySelector('[data-sms-text]:not([data-empty])')) holder.replaceChildren(); // 30-day text retention: never kept here
+    const cls = 'status-row' + (s.reservedForCase ? ' chosen' : '');
+    if (row.className !== cls) row.className = cls;
+    const want = prev ? prev.nextSibling : box.firstChild;
+    if (want !== row) box.insertBefore(row, want);
+    prev = row;
+  }
+  for (const n of have.values()) n.remove();
+  const mine = rows.find((s) => s.reservedForCase);
+  if (mine && $('ws-sms') && !$('ws-sms').value) $('ws-sms').value = mine.id;
+}
+async function wsReserve(smsId, btn) {
+  if (desk.busy) return;
+  const s = (desk.found || []).find((x) => x.id === smsId), release = !!(s && s.reservedForCase);
+  desk.busy = true; btn.setAttribute('aria-busy', 'true'); const label = btn.textContent; btn.textContent = 'Working…'; wsLive();
+  try {
+    await deskPost('/dashboard/api/cbe/sms/' + encodeURIComponent(smsId) + '/reserve', { claimId: desk.open, action: release ? 'release' : 'reserve' });
+    if (release) { if ($('ws-sms').value === smsId) $('ws-sms').value = ''; wsFb('SMS released: it is available to other reviewers again.', 'ok'); }
+    else { $('ws-sms').value = smsId; wsFb('SMS reserved for this case for 5 minutes. It is selected below.', 'ok'); }
+    desk.etag = null;
+  } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); } finally { desk.busy = false; btn.removeAttribute('aria-busy'); btn.textContent = label; if (!desk.signedOut) { await deskPoll(); await wsFind(); } }
+}
+/** 032E/H: the case was decided here. The workspace stays as a summary; the customer messages are followed until Telegram answers. */
+function wsDone(summary) {
+  desk.done = { summary, at: Date.now() };
+  for (const b of $('desk-ws').querySelectorAll('button[data-act], button[data-reserve]')) b.disabled = true;
+  wsDelivery();
+}
+const DELIVERY_L = { pending: 'queued', sent: 'accepted by Telegram (this does not prove the customer has read it)', failed: 'delivery failed', ambiguous: 'outcome unknown: Telegram may or may not have delivered it; it is not sent again automatically', skipped: 'not sent: no longer applicable' };
+async function wsDelivery() {
+  if (!desk.done || !desk.open || desk.signedOut) return;
+  try {
+    const r = await deskGet('/dashboard/api/cbe/claims/' + encodeURIComponent(desk.open) + '/delivery');
+    if (!desk.done || !$('ws-delivery')) return;
+    const lines = r.messages.map((m) => (m.what === 'invitation' ? 'Invitation' : 'Customer notification') + ': ' + (DELIVERY_L[m.status] || m.status) + (m.status === 'pending' && m.attempts ? ' (retrying)' : '') + (m.status === 'pending' && r.telegramPaused ? ' · Telegram asked us to wait; it is sent after the pause' : ''));
+    $('ws-delivery').replaceChildren(el('div', { class: 'panel done' }, el('b', {}, desk.done.summary + ' Claim status: ' + r.claimStatus + (r.reason ? ' (' + r.reason + ')' : '') + '.'), ...lines.map((l) => el('div', { class: 'note', style: 'margin:.25rem 0 0' }, l))));
+    if (r.messages.some((m) => m.status === 'pending') && Date.now() - desk.done.at < 10 * 60_000) setTimeout(wsDelivery, 3000);
+  } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); }
+}
+/**
+ * 030/032F: the open case's live status from each poll. A button is enabled only when the server would accept its action now, and
+ * Verify says why it is not; the server checks every action again (lease, SMS, amounts, reference, account, time window).
+ */
 function wsLive() {
   const st = desk.state, live = $('ws-live'), ws = $('desk-ws'); if (!st || !desk.open || !live) return;
   const q = st.queue.find((x) => x.id === desk.open);
   const taken = (s) => s.selection === 'consumed' || s.selection === 'disputed' || (s.selection === 'reserved' && s.reserved_by !== me.actor);
   const chosen = $('ws-sms') ? $('ws-sms').value.trim() : '';
-  const sms = chosen ? st.sms.find((x) => x.id === chosen) : null;
-  const gone = !q, other = !!q && q.leased && q.assigned_to !== me.actor, smsBad = !!sms && taken(sms);
-  live.replaceChildren(gone ? el('div', { class: 'banner error', role: 'status' }, 'This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled.')
-    : other ? el('div', { class: 'banner error', role: 'status' }, 'Another reviewer holds this case (' + q.assigned_to + '). Actions are disabled until it is released.')
-    : smsBad ? el('div', { class: 'banner error', role: 'status' }, 'The merchant SMS entered below is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + '. Choose another; it cannot verify this case.')
-    : el('p', { class: 'note' }, q.leased ? 'You hold this case. Live: updates every 3 seconds.' : 'Not taken yet: take the case before verifying. Live: updates every 3 seconds.'));
-  for (const b of ws.querySelectorAll('button[data-act]')) b.disabled = gone || (other && b.dataset.act !== 'take' && b.dataset.act !== 'reassign') || (smsBad && b.dataset.act === 'verify');
+  const sms = chosen ? (st.sms.find((x) => x.id === chosen) || (desk.found || []).find((x) => x.id === chosen)) : null;
+  const gone = !q && !desk.done, other = !!q && q.leased && q.assigned_to !== me.actor, mine = !!q && q.leased && q.assigned_to === me.actor, smsBad = !!sms && taken(sms);
+  const text = desk.done ? 'Decided on this page: ' + desk.done.summary
+    : gone ? 'This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled.'
+    : other ? 'Another reviewer holds this case (' + q.assigned_to + '). Actions are disabled until it is released.'
+    : smsBad ? 'The merchant SMS entered below is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + '. Choose another; it cannot verify this case.'
+    : q.leased ? 'You hold this case. Live: updates every 3 seconds.' : 'Not taken yet: take the case before verifying. Live: updates every 3 seconds.';
+  const cls = desk.done ? 'banner' : gone || other || smsBad ? 'banner error' : 'note';
+  const cur = live.firstChild;
+  if (!cur || cur.className !== cls || cur.textContent !== text) live.replaceChildren(el(cls === 'note' ? 'p' : 'div', { class: cls, role: 'status' }, text));
+  const v = (id) => ($(id) ? $(id).value.trim() : '');
+  const credit = desk.detail && desk.detail.credit;
+  const why = desk.done ? '' : gone ? 'This case is closed.' : other ? 'Another reviewer currently holds this case.' : !mine ? 'Take this case before verifying.'
+    : smsBad ? (sms.selection === 'consumed' ? 'This transaction has already been used: choose another SMS.' : 'This SMS is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + ': choose another.')
+    : credit && credit.status === 'allocated' ? 'This transaction has already been used.'
+    : !chosen && !(credit && credit.status === 'available') ? 'Select valid merchant evidence: reserve the SMS for this payment.'
+    : !v('ws-ref') || !v('ws-amt') || !v('ws-acc') || !v('ws-st') || !v('ws-at') ? 'Complete the required verification fields.'
+    : !($('ws-ok') && $('ws-ok').checked) ? 'Confirm the independently checked evidence.' : '';
+  for (const b of ws.querySelectorAll('button[data-act]')) {
+    const a = b.dataset.act;
+    const off = desk.busy || !!desk.done || gone || (a === 'take' ? false : a === 'reassign' ? !q || !q.leased : !mine) || (a === 'verify' && !!why);
+    if (b.disabled !== off) b.disabled = off;
+  }
+  if ($('ws-why')) { const t = why ? 'Verify is unavailable: ' + why : ''; if ($('ws-why').textContent !== t) $('ws-why').textContent = t; }
+  if ($('ws-chosen')) { const t = chosen ? 'Selected SMS: ' + chosen + (sms ? ' · ' + SEL_L[sms.selection][0] + (sms.amount_minor ? ' · ' + etb(sms.amount_minor) : '') : '') : 'No SMS selected yet.'; if ($('ws-chosen').textContent !== t) $('ws-chosen').textContent = t; }
   for (const row of ws.querySelectorAll('[data-sms]')) {
-    const s = st.sms.find((x) => x.id === row.dataset.sms), b = row.querySelector('button[data-reserve]');
-    if (s && b) { b.disabled = gone || taken(s); if (taken(s)) b.textContent = SEL_L[s.selection][0]; }
+    const s = (desk.found || []).find((x) => x.id === row.dataset.sms) || st.sms.find((x) => x.id === row.dataset.sms), b = row.querySelector('button[data-reserve]');
+    if (!s || !b || b.getAttribute('aria-busy')) continue;
+    const forCase = s.selection === 'reserved' && s.reserved_by === me.actor && (s.reservedForCase || s.reserved_for === desk.open);
+    const label = forCase ? 'Release SMS' : taken(s) ? SEL_L[s.selection][0] : 'Reserve for this case';
+    const off = !!desk.done || gone || desk.busy || !mine || (taken(s) && !forCase);
+    if (b.textContent !== label) b.textContent = label;
+    if (b.disabled !== off) b.disabled = off;
   }
 }
 function custShell() {
@@ -744,14 +1006,18 @@ async function custList() {
   if (!$('cust-list')) return;
   try {
     const p = desk.cust, r = await get('/dashboard/api/customers?' + new URLSearchParams({ q: p.q, source: p.source, provider: p.provider, pay: p.pay, page: String(p.page) }));
-    keepScroll($('desk'), () => { $('cust-list').replaceChildren(r.customers.length ? table([
+    if (!$('cust-list')) return; // the tab changed while this answer was on its way
+    keepScroll($('desk'), () => { if (!r.customers.length) { $('cust-list').replaceChildren(el('p', { class: 'empty panel' }, 'No customer matches.')); return; }
+      syncTable($('cust-list'), 'cust', [
       { h: 'Customer', f: (x) => (x.display_name || '(no Telegram name)') + ' · ' + x.telegram_user_id }, { h: 'Enrollment', f: (x) => x.enrollment_id }, { h: 'Source', f: (x) => r.labels[x.pricing_basis] || x.pricing_basis || '-' },
       { h: 'Fee', n: 1, f: (x) => etb(x.price_minor) }, { h: 'Provider', f: (x) => x.provider ? x.provider.toUpperCase() : '-' }, { h: 'Payment', f: (x) => x.enrollment_status.replace('_', ' ') + (x.claim_status ? ' · claim ' + x.claim_status + (x.route === 'manual' ? ' (manual)' : '') : '') },
-      { h: 'Invitation delivered', f: (x) => x.invite_delivered_at ? when(x.invite_delivered_at) : '-' }, { h: 'Joined', f: (x) => x.joined_at ? when(x.joined_at) : '-' }], r.customers) : el('p', { class: 'empty panel' }, 'No customer matches.'));
-      $('cust-list').querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.row = 'enr:' + r.customers[i].enrollment_id; }); });
-    const pages = $('cust-pages'); pages.replaceChildren();
-    if (p.page > 0) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Previous'); b.addEventListener('click', () => { p.page--; custList(); }); pages.append(b); }
-    if (r.more) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Next'); b.addEventListener('click', () => { p.page++; custList(); }); pages.append(b); }
+      { h: 'Invitation delivered', f: (x) => x.invite_delivered_at ? when(x.invite_delivered_at) : '-' }, { h: 'Joined', f: (x) => x.joined_at ? when(x.joined_at) : '-' }], r.customers, (x) => 'enr:' + x.enrollment_id); });
+    const pages = $('cust-pages');
+    if (pages.dataset.sig !== p.page + ':' + r.more) { // 032A: rebuilt only when the page or "more" changed, so a focused button stays
+      pages.dataset.sig = p.page + ':' + r.more; pages.replaceChildren();
+      if (p.page > 0) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Previous'); b.addEventListener('click', () => { p.page--; custList(); }); pages.append(b); }
+      if (r.more) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Next'); b.addEventListener('click', () => { p.page++; custList(); }); pages.append(b); }
+    }
   } catch (e) { deskErr(e); }
 }
 async function deskLoad() { deskShell(); deskRender(); if (me.cbeReview) await deskPoll(); }

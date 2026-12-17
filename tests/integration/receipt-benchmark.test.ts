@@ -1,6 +1,6 @@
 // 007D WO-007D-17: the standalone benchmark. Scoring rules, isolation from the Worker/D1/Telegram, the paid-run guards
 // and an end-to-end run on a SYNTHETIC text PDF (native engine only: no OCR model, no network, no key).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -12,6 +12,16 @@ import { receiptImage, SYNTHETIC, textPdf } from '../../services/receipt-process
 
 const BENCH = 'scripts/receipt-benchmark.mjs';
 const run = (...args: string[]) => spawnSync(process.execPath, [BENCH, ...args], { encoding: 'utf8', env: { ...process.env, MISTRAL_API_KEY: '' } });
+/** 032B: the same child, started without blocking, so independent refusal checks run side by side instead of one after another. */
+const runAsync = (args: string[], key = '') =>
+  new Promise<{ status: number | null; stdout: string; stderr: string }>((ok) => {
+    const c = spawn(process.execPath, [BENCH, ...args], { env: { ...process.env, MISTRAL_API_KEY: key } });
+    let stdout = '';
+    let stderr = '';
+    c.stdout.on('data', (b) => (stdout += b));
+    c.stderr.on('data', (b) => (stderr += b));
+    c.on('close', (status) => ok({ status, stdout, stderr }));
+  });
 
 describe('benchmark scoring', () => {
   it('printed dates in the receipt formats seen so far -> ISO date and 24 h time', () => {
@@ -79,16 +89,21 @@ describe('benchmark command line', () => {
     expect(readFileSync(join(out, 'results.private.json'), 'utf8')).toContain('FT26SYN1001A'); // the private file keeps values
   });
 
-  it('paid engines: estimate first; refused without --allow-paid, without a key, or above the spend limit', () => {
-    const est = run('--dir', dir, '--truth', join(dir, 'truth.json'), '--engines', 'mistral', '--estimate-only', '--out', join(dir, 'o1'));
+  it('paid engines: estimate first; refused without --allow-paid, without a key, or above the spend limit', async () => {
+    // 032B: four independent refusal checks (no OCR work). They used to start four Node processes one after another inside the
+    // 5 s test limit, which a loaded machine (browser tests running beside it) could exceed. Same checks, started together.
+    const base = ['--dir', dir, '--truth', join(dir, 'truth.json'), '--engines', 'mistral'];
+    const [est, noFlag, noKey, over] = await Promise.all([
+      runAsync([...base, '--estimate-only', '--out', join(dir, 'o1')]),
+      runAsync([...base, '--out', join(dir, 'o2')]),
+      runAsync([...base, '--allow-paid', '--max-requests', '5', '--out', join(dir, 'o3')]),
+      runAsync([...base, '--allow-paid', '--max-requests', '5', '--max-spend', '0.001', '--out', join(dir, 'o4')], 'x'),
+    ]);
     expect(est.status).toBe(0);
     expect(est.stdout).toMatch(/up to 1 request\(s\), about 1 page\(s\), estimated \$0\.0050/);
-    const noFlag = run('--dir', dir, '--truth', join(dir, 'truth.json'), '--engines', 'mistral', '--out', join(dir, 'o2'));
     expect(noFlag.status).toBe(1);
     expect(noFlag.stderr).toMatch(/--allow-paid/);
-    const noKey = run('--dir', dir, '--truth', join(dir, 'truth.json'), '--engines', 'mistral', '--allow-paid', '--max-requests', '5', '--out', join(dir, 'o3'));
     expect(noKey.stderr).toMatch(/MISTRAL_API_KEY is not set/);
-    const over = spawnSync(process.execPath, [BENCH, '--dir', dir, '--truth', join(dir, 'truth.json'), '--engines', 'mistral', '--allow-paid', '--max-requests', '5', '--max-spend', '0.001', '--out', join(dir, 'o4')], { encoding: 'utf8', env: { ...process.env, MISTRAL_API_KEY: 'x' } });
     expect(over.stderr).toMatch(/above --max-spend/);
   });
 
