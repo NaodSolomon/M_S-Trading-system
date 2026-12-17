@@ -326,7 +326,8 @@ describe('selection (server.mjs): direct_json by default, browser_json only on r
     const { readFileSync } = await import('node:fs');
     const server = readFileSync('services/receipt-processor/server.mjs', 'utf8');
     expect(server).toContain("const BROWSER_JSON = ENRICH_JSON && process.env.CBE_RECEIPT_RETRIEVAL === 'browser_json';");
-    expect(server).toContain('const detail = BROWSER_JSON ? (url) => retrieveTransactionDetailViaBrowser(url, { authorized: BROWSER_AUTHORIZED }) : ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null;');
+    // 033A: browser_json now goes through the persistent pool (or, with CBE_BROWSER_MODE=per_receipt, the per-call browser); still never the direct transport.
+    expect(server).toContain('const detail = BROWSER_JSON ? (url) => (pool ? pool.retrieve(url, { authorized: BROWSER_AUTHORIZED }) : retrieveViaBrowserOnce(url, { authorized: BROWSER_AUTHORIZED })) : ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null;');
     expect(server).toContain('pageFallback: !jsonOnly && !BROWSER_JSON');
     expect(readFileSync('services/receipt-processor/cbe-browser.mjs', 'utf8')).not.toMatch(/^import .*playwright/m); // loaded on first use only
   });

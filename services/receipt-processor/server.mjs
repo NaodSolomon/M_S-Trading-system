@@ -24,7 +24,7 @@ import { ManagedStateError } from './state.mjs';
 import { createRoutedReader, noLocalEngine } from './routed.mjs';
 import { createSmsWorker, smsFromEnv } from './sms-extraction.mjs';
 import { createEnrichmentWorker, retrieveTransactionDetail, serialReader } from './cbe-receipt.mjs';
-import { retrieveTransactionDetailViaBrowser } from './cbe-browser.mjs';
+import { createBrowserPool, retrievalConcurrencyFromEnv, retrieveTransactionDetailViaBrowser as retrieveViaBrowserOnce } from './cbe-browser.mjs';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(name);
@@ -41,7 +41,21 @@ const ENRICH_JSON = ENRICH && process.env.CBE_RECEIPT_JSON === 'on';
 // request in headless Chromium, browser image only). Exclusive: never a fallback from one to the other, and no page fallback.
 const BROWSER_JSON = ENRICH_JSON && process.env.CBE_RECEIPT_RETRIEVAL === 'browser_json';
 const BROWSER_AUTHORIZED = process.env.CBE_AUTOMATED_ACCESS_AUTHORIZED === 'yes';
-const ENRICH_IDLE_MS = 30_000;
+const ENRICH_IDLE_MS = 30_000; // fallback only: the Worker announces due CBE work on the 2-second job poll (x-enrichment-due), which wakes every slot
+// 033B: CBE receipts retrieved at once (1..4, default 1), separate from the customer-receipt slots. 033A: browser_json keeps one Chromium
+// and opens a fresh context per receipt (CBE_BROWSER_MODE=per_receipt restores a browser per receipt, the pre-033 behaviour).
+let CBE_CONCURRENCY;
+try {
+  CBE_CONCURRENCY = retrievalConcurrencyFromEnv(process.env);
+  if (!['', 'persistent', 'per_receipt'].includes((process.env.CBE_BROWSER_MODE ?? '').trim())) throw new Error('CBE_BROWSER_MODE must be persistent or per_receipt');
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+const PERSISTENT = (process.env.CBE_BROWSER_MODE ?? '').trim() !== 'per_receipt';
+let pool = null; // set once enrichment is known to run (read by /health before that)
+let cbeRunning = false;
+const enrichStats = { leased: 0, done: 0, failed: 0, waits: [] };
 const OCR_ENGINE = arg('--ocr-engine', process.env.OCR_ENGINE ?? 'tesseract');
 if (!['tesseract', 'paddle', 'hybrid'].includes(OCR_ENGINE)) {
   console.error('--ocr-engine / OCR_ENGINE must be tesseract, paddle or hybrid');
@@ -131,7 +145,7 @@ let poller; // set below; the health port is bound first because it is the singl
 const health = createServer((req, res) => {
   // /health: liveness (always 200 while the process runs; the container health check uses it).
   // /ready: 200 only when polling the Worker works, 503 while reconnecting, disconnected or misconfigured.
-  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), extractionMode: MODE, ocrEngine: MODE === 'mistral' ? 'none' : OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff, merchantSms: sms?.health() ?? { enabled: false } };
+  const h = { ...(poller?.health() ?? { ok: true, alive: true, ready: false, status: 'starting' }), extractionMode: MODE, ocrEngine: MODE === 'mistral' ? 'none' : OCR_ENGINE, managedOcr: reader?.health?.() ?? managedOff, merchantSms: sms?.health() ?? { enabled: false }, cbeEnrichment: cbeHealth() };
   if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   if (req.url === '/ready') return void res.writeHead(h.ready ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify(h));
   res.writeHead(404).end();
@@ -156,7 +170,11 @@ if (MODE === 'mistral') {
   // (a timed-out job kills it for every job in it), so with parallel slots it stays serialized too; only the Mistral-led mode reads in parallel.
   if (ENRICH || CONCURRENCY > 1) reader = serialReader(reader);
 }
-let wake = () => {};
+const wakers = new Set(); // 033B: every idle CBE slot, so one announcement wakes them all
+const wake = () => {
+  for (const w of wakers) w();
+  wakers.clear();
+};
 let wakeSms = () => {};
 poller = createPoller({ api, reader, log, once: ONCE, concurrency: CONCURRENCY, onEnrichmentDue: () => wake(), onSmsDue: () => wakeSms() });
 // In the Mistral-led mode the official CBE receipt is the transaction-detail JSON or nothing: without CBE_RECEIPT_JSON=on no
@@ -176,6 +194,7 @@ if (enriching && BROWSER_JSON && !BROWSER_AUTHORIZED) {
 let smsRunning = !!sms && !ONCE;
 const stop = () => {
   enriching = false;
+  cbeRunning = false;
   smsRunning = false;
   wake();
   wakeSms();
@@ -183,13 +202,27 @@ const stop = () => {
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+// 033A/B: the browser pool exists only when browser_json retrieval actually runs.
+pool = enriching && BROWSER_JSON && PERSISTENT ? createBrowserPool({ concurrency: CBE_CONCURRENCY }) : null;
+cbeRunning = enriching;
+// 033F: the Worker's readiness check reads which CBE retrieval runs here (a fixed word; nothing else about the configuration).
+headers['x-cbe-retrieval'] = enriching ? (BROWSER_JSON ? 'browser_json' : ENRICH_JSON ? 'direct_json' : 'page') : 'off';
+function cbeHealth() {
+  if (!ENRICH) return { enabled: false };
+  const w = [...enrichStats.waits].sort((a, b) => a - b);
+  const pct = (p) => (w.length ? w[Math.min(w.length - 1, Math.ceil((p / 100) * w.length) - 1)] : null);
+  // Counts and milliseconds only. smsToLeaseMs: merchant SMS recorded -> retrieval leased (needs a 033 Worker).
+  return { enabled: cbeRunning, transport: BROWSER_JSON ? 'browser_json' : ENRICH_JSON ? 'direct_json' : 'page', concurrency: CBE_CONCURRENCY, browser: pool ? 'persistent' : BROWSER_JSON ? 'per_receipt' : 'none', jobs: { leased: enrichStats.leased, done: enrichStats.done, failed: enrichStats.failed }, smsToLeaseMs: { n: w.length, p50: pct(50), p95: pct(95), max: w.at(-1) ?? null }, pool: pool?.health() ?? null };
+}
 async function enrichLoop() {
-  const detail = BROWSER_JSON ? (url) => retrieveTransactionDetailViaBrowser(url, { authorized: BROWSER_AUTHORIZED }) : ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null;
-  const worker = createEnrichmentWorker({ api, reader, detail, log, pageFallback: !jsonOnly && !BROWSER_JSON });
+  const detail = BROWSER_JSON ? (url) => (pool ? pool.retrieve(url, { authorized: BROWSER_AUTHORIZED }) : retrieveViaBrowserOnce(url, { authorized: BROWSER_AUTHORIZED })) : ENRICH_JSON ? (url) => retrieveTransactionDetail(url) : null;
+  const worker = createEnrichmentWorker({ api, reader, detail, log, pageFallback: !jsonOnly && !BROWSER_JSON, onLease: (job) => (enrichStats.leased++, Number.isFinite(job.ageMs) && (enrichStats.waits.push(job.ageMs), enrichStats.waits.length > 200 && enrichStats.waits.shift())) });
   while (enriching) {
     const r = await worker.runOnce();
-    // Idle or failed: wait (a stop wakes it). Retries of a receipt are paced by the Worker, not here.
-    if (r !== 'done' && enriching) await new Promise((res) => ((wake = res), setTimeout(res, ENRICH_IDLE_MS).unref()));
+    if (r === 'done') enrichStats.done++;
+    else if (r === 'error') enrichStats.failed++;
+    // Idle or failed: wait (an announcement or a stop wakes it). Retries of a receipt are paced by the Worker, not here.
+    if (r !== 'done' && enriching) await new Promise((res) => (wakers.add(res), setTimeout(res, ENRICH_IDLE_MS).unref()));
   }
 }
 
@@ -203,9 +236,9 @@ async function smsLoop() {
 
 const engine = MODE === 'mistral' ? `extraction mode mistral (${managed ? `${managed.client.health().model}, contract ${managed.client.health().contract}, no local engine` : 'managed OCR unavailable: customers type the reference'})` : `OCR engine ${OCR_ENGINE}${managed ? `, extraction mode legacy, managed OCR ${managed.client.health().model} first (fallback ${managed.fallback})` : ''}`;
 log(`receipt processor polling ${WORKER.origin} with ${engine}, ${CONCURRENCY} receipt slot${CONCURRENCY > 1 ? 's' : ''}${CONCURRENCY > 1 && MODE !== 'mistral' ? ' (legacy reading stays one at a time)' : ''}${managed ? `, environment ${managed.store.environment}` : ''} (health http://127.0.0.1:${HEALTH_PORT}/health, readiness /ready)`);
-if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (idle poll ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? `ON via ${BROWSER_JSON ? 'browser_json' : 'direct_json'}` : 'off'}; page fallback ${jsonOnly || BROWSER_JSON ? 'off' : 'on'})`);
+if (ENRICH) log(ONCE ? 'CBE receipt enrichment: not run with --once' : `CBE receipt enrichment ${enriching ? 'ON' : 'waiting'} (${CBE_CONCURRENCY} retrieval slot${CBE_CONCURRENCY > 1 ? 's' : ''}${BROWSER_JSON ? `, ${PERSISTENT ? 'persistent browser' : 'browser per receipt'}` : ''}; announced on the 2 s job poll, idle fallback ${ENRICH_IDLE_MS / 1000} s; transaction-detail JSON ${ENRICH_JSON ? `ON via ${BROWSER_JSON ? 'browser_json' : 'direct_json'}` : 'off'}; page fallback ${jsonOnly || BROWSER_JSON ? 'off' : 'on'})`);
 if (sms) log(ONCE ? 'merchant SMS extraction: not run with --once' : `merchant SMS extraction ON (${sms.health().model})`);
-const enrichment = enriching ? enrichLoop() : null;
+const enrichment = enriching ? Promise.all(Array.from({ length: CBE_CONCURRENCY }, enrichLoop)) : null; // 033B: one loop per CBE slot; each leases only when free
 const smsWork = smsRunning ? smsLoop() : null;
 process.exitCode = await poller.run();
 enriching = false;
@@ -214,6 +247,7 @@ wake();
 wakeSms();
 await enrichment;
 await smsWork;
+if (pool) log(`CBE browser closed: ${await pool.close()}`); // 033A: graceful shutdown, no orphan Chromium
 await reader.close();
 managed?.store.close();
 await new Promise((r) => health.close(r));

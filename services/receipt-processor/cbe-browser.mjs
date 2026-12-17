@@ -10,7 +10,8 @@
 // names resolved once, every answer public, and pinned in Chromium (--host-resolver-rules, MAP * ~NOTFOUND, no proxy) ; every
 // request https, default port, official host or aborted ; redirects judged by Location ; fresh context, no profile, cookies,
 // downloads, service workers or permissions ; 256 KiB detail cap, 5 MiB total (CDP) ; 20 s navigation, 30 s total ; one browser at
-// a time ; everything closed in `finally`. It never sends a request of its own: only the page's response for the SAME token
+// a time per call, or (033A) one persistent browser with a fresh context per receipt (createBrowserPool) ; the context, and a per-call
+// browser, closed in `finally`. It never sends a request of its own: only the page's response for the SAME token
 // (GET, https, mb.cbe.com.et, exact path) is read, the first one only. No stealth, user-agent change, cookie import or retry.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isPublicAddress, transactionDetailUrl } from './cbe-receipt.mjs';
@@ -87,27 +88,21 @@ async function run(link, o) {
   const pinned = await pinOfficialHosts(o.resolve ?? dnsLookup);
   if (pinned.error) return done(pinned.error);
 
-  let browser;
+  let lease;
   try {
-    const chromium = o.chromium ?? (await import('playwright-core')).chromium; // absent in the default image: a safe failure
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: o.executablePath || undefined,
-      timeout: LIMITS.launchMs,
-      handleSIGINT: o.handleSIGINT === true, // the processor's own Ctrl+C handler finishes the job; Playwright's would exit
-      handleSIGTERM: true,
-      handleSIGHUP: true,
-      args: [`--host-resolver-rules=${hostRules(pinned.pins)}`, '--no-proxy-server', '--disable-dev-shm-usage'],
-    });
+    lease = await (o.acquire ?? oneShot)(pinned.pins, o);
   } catch {
     return done('browser_start_failed');
   }
+  const browser = lease.browser;
   report.browserStarted = true;
   report.browserStartMs = Date.now() - t0;
+  if (o.acquire) report.warm = lease.warm === true; // 033A (pool only): a context in the already-running browser; the probe's report is unchanged
   o.onBrowser?.(browser);
 
   const deadline = timer(o.totalMs ?? LIMITS.totalMs);
   let context;
+  let onGone = null;
   try {
     context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [], viewport: { width: 800, height: 600 } }); // no profile, no cookies kept
     const page = await context.newPage();
@@ -122,6 +117,9 @@ async function run(link, o) {
     let oversized = false;
 
     o.signal?.addEventListener('abort', () => finish({ kind: 'cancelled' }), { once: true });
+    // 033: the browser went away (crash, kill): retryable, never the final "not observed" (the page may have loaded first).
+    onGone = () => finish({ kind: 'crashed' });
+    browser.on?.('disconnected', onGone);
     if (o.signal?.aborted) finish({ kind: 'cancelled' });
     deadline.promise.then(() => finish({ kind: 'deadline' }));
 
@@ -239,17 +237,40 @@ async function run(link, o) {
     if (out.kind === 'nav_error') return done(navigationErrorCategory(out.e, blockedNavigation));
     if (out.kind === 'redirect_blocked') return done('redirect_blocked');
     if (out.kind === 'cancelled') return done('cancelled');
+    if (out.kind === 'crashed' || !browser.isConnected() || page.isClosed()) return done('browser_disconnected');
     if (out.kind === 'deadline') return done('transaction_response_timeout');
     // idle: the page finished loading without the expected response. A 200 challenge page looks exactly like that.
     const text = await page.content().catch(() => '');
     return done(CHALLENGE.test(text.slice(0, 65_536)) ? 'access_challenge' : 'transaction_response_not_observed');
   } finally {
     deadline.cancel();
-    const bounded = (p) => Promise.race([p.catch(() => {}), timer(LIMITS.closeMs).promise]);
-    if (context) await bounded(context.close());
-    await bounded(browser.close());
-    report.cleanedUp = !browser.isConnected();
+    if (onGone) browser.off?.('disconnected', onGone);
+    let contextClosed = !context;
+    if (context) contextClosed = await bounded(context.close().then(() => true));
+    report.cleanedUp = await lease.release(contextClosed); // one-shot: the browser is closed; pool: the context is (033A)
   }
+}
+
+const bounded = (p) => Promise.race([p.catch(() => false), timer(LIMITS.closeMs).promise.then(() => false)]);
+const launchOptions = (pins, o) => ({
+  headless: true,
+  executablePath: o.executablePath || undefined,
+  timeout: LIMITS.launchMs,
+  handleSIGINT: o.handleSIGINT === true, // the processor's own Ctrl+C handler finishes the job; Playwright's would exit
+  handleSIGTERM: true,
+  handleSIGHUP: true,
+  args: [`--host-resolver-rules=${hostRules(pins)}`, '--no-proxy-server', '--disable-dev-shm-usage'],
+});
+const chromiumOf = async (o) => o.chromium ?? (await import('playwright-core')).chromium; // absent in the default image: a safe failure
+
+/** The pre-033 behaviour (owner probe, tests, CBE_BROWSER_MODE=per_receipt): a browser for this receipt alone, closed afterwards. */
+async function oneShot(pins, o) {
+  const browser = await (await chromiumOf(o)).launch(launchOptions(pins, o));
+  return {
+    browser,
+    warm: false,
+    release: async () => (await bounded(browser.close()), !browser.isConnected()),
+  };
 }
 
 // One browser at a time in this process (processor and probe alike), even when called concurrently.
@@ -266,6 +287,161 @@ export function observeTransactionDetail(link, o = {}) {
   const result = queue.then(() => run(link, o));
   queue = result.catch(() => {});
   return result;
+}
+
+// ---- MC-PAYMENT-PERFORMANCE-FINALIZATION-033 (033A/B): one persistent Chromium, a fresh context per receipt ----------------------
+// Startup was about half of the first live retrieval (12.1 s of 24.5 s). The pool launches Chromium once and opens a new, empty
+// context (no cookies, storage, cache or service workers carried over) for each receipt, closed when that receipt ends. All the
+// controls above are unchanged and per receipt; the DNS pins are part of the browser's launch arguments, so the official names are
+// resolved and checked for EVERY receipt as before, and when an answer changes the running browser is retired (it closes once its
+// open contexts finish) and a new one is launched with the new pins: the pin is never widened. Bounded: at most `concurrency`
+// contexts at once, one running browser (plus a retired one only while its open receipts finish), recycled after `recycleAfter` receipts or `idleCloseMs` without work, and
+// after `maxLaunchFailures` failed launches no launch is tried for `launchBackoffMs` (no restart loop). A crash ends only the
+// receipts open in it (retryable network/timeout results); the next receipt launches a new browser.
+const LATENCY_WINDOW = 200;
+const stats = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const pct = (p) => (s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : null);
+  return { n: s.length, p50: pct(50), p95: pct(95), max: s.at(-1) ?? null };
+};
+
+/** CBE_RETRIEVAL_CONCURRENCY -> 1..4 (unset = 1). Throws on anything else: the processor refuses to start. */
+export const MAX_RETRIEVAL_CONCURRENCY = 4;
+export function retrievalConcurrencyFromEnv(env) {
+  const raw = String(env.CBE_RETRIEVAL_CONCURRENCY ?? '').trim();
+  if (raw === '') return 1;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > MAX_RETRIEVAL_CONCURRENCY) throw new Error(`CBE_RETRIEVAL_CONCURRENCY must be a whole number from 1 to ${MAX_RETRIEVAL_CONCURRENCY}`);
+  return Number(raw);
+}
+
+/**
+ * @param {{concurrency?: number, recycleAfter?: number, idleCloseMs?: number, maxLaunchFailures?: number, launchBackoffMs?: number,
+ *   chromium?: object, executablePath?: string, now?: () => number}} [cfg]
+ */
+export function createBrowserPool(cfg = {}) {
+  const { concurrency = 1, recycleAfter = 200, idleCloseMs = 10 * 60_000, maxLaunchFailures = 3, launchBackoffMs = 60_000, now = Date.now } = cfg;
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_RETRIEVAL_CONCURRENCY) throw new Error(`concurrency must be 1..${MAX_RETRIEVAL_CONCURRENCY}`);
+  let current = null; // { browser, key, inUse, uses }
+  const retiring = new Set();
+  let launching = null;
+  let failures = 0;
+  let blockedUntil = 0;
+  let idleTimer = null;
+  let closed = false;
+  const waiters = [];
+  let active = 0;
+  const m = { concurrency, active: 0, peakActive: 0, browserStarts: 0, browserCrashes: 0, browserRecycles: 0, launchFailures: 0, contextCleanupFailures: 0, browsersAlive: 0, outcomes: {} };
+  const cold = [];
+  const warm = [];
+  const keep = (a, v) => (a.push(v), a.length > LATENCY_WINDOW && a.shift());
+
+  const closeBrowser = async (e) => {
+    retiring.delete(e);
+    await bounded(e.browser.close());
+    m.browsersAlive = (current ? 1 : 0) + retiring.size;
+  };
+  const retire = (e) => {
+    if (!e) return;
+    if (current === e) current = null;
+    retiring.add(e);
+    if (e.inUse === 0) void closeBrowser(e);
+  };
+  async function launch(key, pins, o) {
+    if (now() < blockedUntil) throw new Error('launch backoff');
+    const browser = await (await chromiumOf({ ...cfg, ...o })).launch(launchOptions(pins, { ...o, executablePath: cfg.executablePath ?? o.executablePath }));
+    const e = { browser, key, inUse: 0, uses: 0 };
+    m.browserStarts++;
+    browser.on?.('disconnected', () => {
+      if (current === e) {
+        current = null;
+        if (!closed) m.browserCrashes++; // not closed by us: the next receipt launches a new one
+      }
+      retiring.delete(e);
+      m.browsersAlive = (current ? 1 : 0) + retiring.size;
+    });
+    return e;
+  }
+  async function acquire(pins, o) {
+    if (closed) throw new Error('pool closed');
+    clearTimeout(idleTimer);
+    const key = hostRules(pins);
+    for (;;) {
+      if (current && current.key === key && current.browser.isConnected() && current.uses < recycleAfter) {
+        const e = current;
+        e.inUse++;
+        e.uses++;
+        return { browser: e.browser, warm: e.uses > 1, release: (ok) => release(e, ok) };
+      }
+      if (launching) {
+        await launching.catch(() => {});
+        continue;
+      }
+      if (current) {
+        if (current.key !== key || current.uses >= recycleAfter) m.browserRecycles++;
+        retire(current);
+      }
+      launching = launch(key, pins, o).then(
+        (e) => ((current = e), (failures = 0), (m.browsersAlive = 1 + retiring.size)),
+        (err) => {
+          m.launchFailures++;
+          if (++failures >= maxLaunchFailures) {
+            blockedUntil = now() + launchBackoffMs;
+            failures = 0;
+          }
+          throw err;
+        },
+      );
+      try {
+        await launching;
+      } finally {
+        launching = null;
+      }
+    }
+  }
+  async function release(e, contextClosed) {
+    if (!contextClosed) m.contextCleanupFailures++;
+    e.inUse--;
+    if (retiring.has(e) && e.inUse === 0) await closeBrowser(e);
+    if (current && current.inUse === 0 && !closed) {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => current?.inUse === 0 && retire(current), idleCloseMs);
+      idleTimer.unref?.();
+    }
+    return contextClosed;
+  }
+  /** One receipt, at most `concurrency` at once (a slot is taken before any DNS or browser work). Same result as the one-shot call. */
+  async function observe(link, o = {}) {
+    if (active >= concurrency) await new Promise((r) => waiters.push(r));
+    active++;
+    m.active = active;
+    m.peakActive = Math.max(m.peakActive, active);
+    try {
+      const r = await run(link, { ...o, acquire });
+      m.outcomes[r.category ?? 'ok'] = (m.outcomes[r.category ?? 'ok'] ?? 0) + 1;
+      if (r.report.browserStarted) keep(r.report.warm ? warm : cold, r.report.elapsedMs);
+      return r;
+    } finally {
+      active--;
+      m.active = active;
+      waiters.shift()?.();
+    }
+  }
+  return {
+    observe,
+    retrieve: (url, o = {}) => retrieveTransactionDetailViaBrowser(url, { ...o, observe }),
+    /** Counts and milliseconds only: never a link, token, address or value. */
+    health: () => ({ ...m, launchBackoff: now() < blockedUntil, coldMs: stats(cold), warmMs: stats(warm) }),
+    /** Graceful shutdown: no new receipt; open ones finish (their own 30 s limit), then every browser is closed. */
+    async close() {
+      closed = true;
+      clearTimeout(idleTimer);
+      while (active > 0) await new Promise((r) => setTimeout(r, 50));
+      const all = [...retiring, ...(current ? [current] : [])];
+      current = null;
+      await Promise.all(all.map(closeBrowser));
+      return all.every((e) => !e.browser.isConnected());
+    },
+  };
 }
 
 // The direct transport's error vocabulary (the Worker retries timeout, unavailable and network only; everything else is final).
@@ -291,6 +467,7 @@ const ERROR = {
   invalid_json: 'unreadable',
   response_too_large: 'too_large',
   cancelled: 'internal',
+  browser_disconnected: 'network', // 033: retried by the Worker on its normal schedule
 };
 const REFUSED = new Set(['http_401', 'http_403', 'access_challenge']);
 
@@ -301,7 +478,7 @@ const REFUSED = new Set(['http_401', 'http_403', 'access_challenge']);
 export async function retrieveTransactionDetailViaBrowser(receiptUrl, o = {}) {
   let r;
   try {
-    r = await observeTransactionDetail(receiptUrl, o);
+    r = await (o.observe ?? observeTransactionDetail)(receiptUrl, o);
   } catch {
     return { ok: false, error: 'internal', category: 'internal' };
   }
