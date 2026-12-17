@@ -10,7 +10,7 @@ Written for: the founder.
 | Original branches | Not modified |
 | Staging branch | Not merged. Staging head `a54db59` is an ancestor of this branch, so the update is a fast-forward |
 | Deployed / pushed | Nothing. No remote D1, credential, configuration or provider-account change |
-| Elapsed | 15:05 to about 15:35 EAT, 17 Dec 2026 (inside the 90-minute timebox) |
+| Elapsed | 15:05 to 15:26 EAT, 17 Dec 2026 (about 21 minutes of the 90-minute timebox) |
 | Deploy guide | `docs/runbooks/final-integration-and-live-reliability-034a.md` (replaces the 033 and 034 runbooks for this release) |
 
 ## 1. Summary
