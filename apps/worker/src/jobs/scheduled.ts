@@ -1,4 +1,4 @@
-import { clock, type Env } from '../core.ts';
+import { clock, config, type Env } from '../core.ts';
 import { processOutbox } from './outbox.ts';
 import { deliverDailyReports, generateDailyReports } from '../reports/daily.ts';
 import { expireClaimAttempts, tryMatchClaim } from '../payments/index.ts';
@@ -7,10 +7,16 @@ import { requeueEnrichment } from '../merchant/index.ts';
 import { sweepReceiptJobs } from '../receipts/index.ts';
 import { alertAgedCases } from '../payments/manual.ts';
 
-/** An unused merchant SMS that an open manual CBE case may still need (reserved for it, or its CBE amount inside its window). */
-const KEPT_FOR_MANUAL = `(credit_id IS NULL AND ((reserved_for IS NOT NULL AND reserved_for IN (SELECT id FROM payment_claims WHERE status IN ('pending', 'review')))
-  OR (provider = 'cbe' AND verification_status = 'pending' AND EXISTS (SELECT 1 FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id
-    WHERE p.route = 'manual' AND p.status IN ('pending', 'review') AND p.amount_minor = sms_candidates.amount_minor AND sms_candidates.occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at, '-1 hour')))))`;
+/**
+ * An unused merchant SMS that an open manual CBE case may still need: one a reviewer reserved for it (kept while the case is open),
+ * or an unreserved CBE SMS of its amount inside its payment window (kept at most 30 days past purge_after). Binds: amount-keep cutoff.
+ */
+const keptForManual = (windowHours: number) => `(credit_id IS NULL AND ((reserved_for IS NOT NULL AND reserved_for IN (SELECT id FROM payment_claims WHERE status IN ('pending', 'review')))
+  OR (provider = 'cbe' AND verification_status = 'pending' AND purge_after >= ? AND EXISTS (SELECT 1 FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id
+    WHERE p.route = 'manual' AND p.status IN ('pending', 'review') AND p.amount_minor = sms_candidates.amount_minor
+      AND sms_candidates.occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at, '-1 hour')
+      AND sms_candidates.occurred_at <= strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at, '+${Math.trunc(windowHours) + 1} hours')))))`;
+const AMOUNT_KEEP_DAYS = 30;
 
 export async function runScheduled(env: Env, _cron: string) {
   // MC-FINAL-OCR-011B: the customer attempt deadline (120 s) and automatic Telebirr credit recognition are enforced every tick (every minute).
@@ -22,6 +28,8 @@ export async function runScheduled(env: Env, _cron: string) {
   // The former 6-hour Telegram affiliate reports are no longer sent (WO-048); /report keeps an on-demand preview.
   await generateDailyReports(env);
   const dayAgo = new Date(clock.now() - 86400_000).toISOString();
+  const kept = keptForManual(config(env).windowHours);
+  const amountCutoff = new Date(clock.now() - AMOUNT_KEEP_DAYS * 86400_000).toISOString();
   // Retention: replay-protection rows are only needed for their freshness window.
   await env.DB.batch([
     env.DB.prepare('DELETE FROM device_nonces WHERE created_at < ?').bind(dayAgo),
@@ -34,12 +42,12 @@ export async function runScheduled(env: Env, _cron: string) {
        AND NOT EXISTS (SELECT 1 FROM incoming_credits k JOIN allocations a ON a.credit_id = k.id WHERE k.provider = merchant_transactions.provider AND k.reference_norm = merchant_transactions.reference_norm)`,
     ).bind(new Date(clock.now()).toISOString()),
     // MC-SMS-FASTTRACK-002: unverified SMS candidates expire; only the text of an allocated (verified) payment is kept.
-    // 022/023: an open manual CBE case keeps its possible evidence: an SMS reserved for it, or an unused CBE SMS of its amount that
-    // arrived inside its payment window. Raw text is kept at most 7 days past purge_after; after that only the captured provenance
-    // (device, sender, time, amount, account, reference) stays, and only while such a case is open. Then the normal purge applies.
-    env.DB.prepare(`UPDATE sms_candidates SET body = NULL WHERE body IS NOT NULL AND purge_after < ? AND ${KEPT_FOR_MANUAL}`).bind(new Date(clock.now() - 7 * 86400_000).toISOString()),
-    env.DB.prepare(`DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations)) AND NOT ${KEPT_FOR_MANUAL}`).bind(
+    // 022/023: an open manual CBE case keeps its possible evidence (keptForManual). Raw text is kept at most 7 days past purge_after;
+    // after that only the captured provenance (device, sender, time, amount, account, reference) stays. Then the normal purge applies.
+    env.DB.prepare(`UPDATE sms_candidates SET body = NULL WHERE body IS NOT NULL AND purge_after < ? AND ${kept}`).bind(new Date(clock.now() - 7 * 86400_000).toISOString(), amountCutoff),
+    env.DB.prepare(`DELETE FROM sms_candidates WHERE purge_after < ? AND (credit_id IS NULL OR credit_id NOT IN (SELECT credit_id FROM allocations)) AND NOT ${kept}`).bind(
       new Date(clock.now()).toISOString(),
+      amountCutoff,
     ),
   ]);
   // Safety net: re-match pending claims whose credit exists (an earlier match attempt may have died midway).

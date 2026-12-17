@@ -399,7 +399,7 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     expect((await app.request('/dashboard/api/cbe/state', { headers: { cookie: rev, 'if-none-match': tag } }, env)).status).toBe(200);
   });
 
-  it('only the lease holder releases or escalates; SMS evidence for an open case is kept at most 7 days past its purge date', async () => {
+  it('only the lease holder releases or escalates; SMS text for an open case is kept at most 7 days past its purge date, its facts within bounds', async () => {
     await manualOn();
     await register('7922000081');
     await typeReference('7922000081', 'CBE', FT);
@@ -423,6 +423,20 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     // 023: the text is gone, the captured provenance stays while the case is open, and the case itself is untouched.
     expect(q(`SELECT body, amount_minor, account_ref IS NOT NULL acc, device_id IS NOT NULL dev FROM sms_candidates`)).toEqual({ body: null, amount_minor: 300000, acc: 1, dev: 1 });
     expect(claimOf('7922000081')).toMatchObject({ status: 'pending', route: 'manual' });
+    // An unreserved SMS is kept for an open case at most 30 days past its purge date; a reserved one stays while the case is open.
+    const keeper = await session(OWNER); // escalation released the reservation: the owner takes the case and reserves the SMS again
+    await dash(keeper, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });
+    expect((await dash(keeper, 'POST', `/cbe/sms/${smsId()}/reserve`, { claimId: id, action: 'reserve' })).status).toBe(200);
+    at(Date.parse(purge) - T0 + 31 * 86_400_000);
+    await runScheduled(env, '*/1 * * * *');
+    expect(n('sms_candidates')).toBe(1); // reserved for this open case
+    db.raw.prepare(`UPDATE sms_candidates SET reserved_for = NULL`).run();
+    await runScheduled(env, '*/1 * * * *');
+    expect(n('sms_candidates')).toBe(0);
+    db.raw.prepare(`INSERT INTO sms_candidates (id, device_id, event_id, sender, occurred_at, received_at, provider, amount_minor, parse_status, purge_after) VALUES ('sc_late0000001', ?, 'late-evt-0001', 'CBE', ?, ?, 'cbe', 300000, 'review', ?)`)
+      .run(q<{ id: string }>(`SELECT id FROM devices LIMIT 1`).id, new Date(T0 + 100 * 3_600_000).toISOString(), new Date(T0).toISOString(), new Date(clock.now() - 1_000).toISOString());
+    await runScheduled(env, '*/1 * * * *');
+    expect(n('sms_candidates')).toBe(0); // outside the payment window: never kept for the case
     // Once the case closes, the normal purge removes the row.
     const owner = await session(OWNER);
     await dash(owner, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });
