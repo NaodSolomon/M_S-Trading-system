@@ -10,6 +10,13 @@ class MerchantCaptureTest {
     private val authorized = setOf("TESTSENDER")
     private val payment = "SYNTHETIC: You have received ETB 3,000.00 from A. Person. Ref SYN12345AB. Not a real message."
 
+    /** MC-036A: desktop Java accepts inline flags that Android's ICU regex rejects at class load; keep them out of the app's patterns. */
+    @Test fun noRegexFlagThatAndroidRejects() {
+        val sources = java.io.File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
+        assertTrue(sources.isNotEmpty())
+        for (f in sources) assertFalse(Regex("""\(\?[a-zA-Z]*U|UNICODE_CHARACTER_CLASS""").containsMatchIn(f.readText()), "${f.name}: (?U) / UNICODE_CHARACTER_CLASS crash on Android")
+    }
+
     @Test fun authorizedSenderWithIncomingPaymentIsCaptured() =
         assertEquals(MerchantCapture.Decision.CAPTURE, MerchantCapture.screen(" testsender ", payment, authorized))
 

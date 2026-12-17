@@ -13,8 +13,9 @@ object MerchantCapture {
     private val NEVER = Regex("""(?i)\b(otp|one[- ]?time|verification|verify|passcode|password|pin|code is|log[- ]?in|sign[- ]?in|reset|authenticat\w*|security code)\b""")
     private val INCOMING = Regex("""(?i)\b(received|credited|deposited)\b""")
     private val OUTGOING = Regex("""(?i)\b(debited|sent|paid|transferred|withdrawn|withdrawal|purchase|airtime)\b""")
-    // (?U): a no-break space (U+00A0, possible in UCS-2 messages) between currency and number is still a space.
-    private val AMOUNT = Regex("""(?iU)(?:\b(?:ETB|Birr)\b|ብር)\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s*(?:\b(?:ETB|Birr)\b|ብር)""")
+    // [\s ]: a no-break space (possible in UCS-2 messages) between currency and number is still a space.
+    // Never the inline Unicode-class flag: Android's ICU regex rejects it, and this object then fails to load for every SMS (MC-036A).
+    private val AMOUNT = Regex("""(?i)(?:\b(?:ETB|Birr)\b|ብር)[\s ]*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?[\s ]*(?:\b(?:ETB|Birr)\b|ብር)""")
 
     /**
      * With an amount: incoming word only = CAPTURE; outgoing word only = REJECTED (the merchant's own debit or transfer);
