@@ -308,14 +308,25 @@ const numberFrom = (env) => (name, dflt) => {
 /** Daily and monthly limits (UTC periods) and the price used for estimates. Defaults fit the funded $10 credit. */
 export function budgetSettings(env) {
   const num = numberFrom(env);
+  const pricePer1000Pages = num('MANAGED_OCR_PRICE_PER_1000_PAGES', MISTRAL.pricePer1000Pages);
+  // 028: founder-authorized unlimited mode, only when set explicitly; unset / empty = the capped mode below.
+  const mode = (env.MANAGED_OCR_BUDGET_MODE ?? '').trim().toLowerCase() || 'capped';
+  if (mode !== 'capped' && mode !== 'unlimited') throw new Error('MANAGED_OCR_BUDGET_MODE must be capped or unlimited');
+  if (mode === 'unlimited') {
+    const caps = BUDGET_CAP_VARS.filter((n) => env[n] !== undefined && env[n] !== '');
+    if (caps.length) throw new Error(`MANAGED_OCR_BUDGET_MODE=unlimited conflicts with ${caps.join(', ')} (remove them or use capped)`);
+    return { mode, limits: null, pricePer1000Pages };
+  }
   return {
+    mode,
     limits: {
       day: { requests: num('MANAGED_OCR_DAILY_MAX_REQUESTS', 400), pages: num('MANAGED_OCR_DAILY_MAX_PAGES', 400), usd: num('MANAGED_OCR_DAILY_MAX_USD', 2) },
       month: { requests: num('MANAGED_OCR_MONTHLY_MAX_REQUESTS', 2000), pages: num('MANAGED_OCR_MONTHLY_MAX_PAGES', 2000), usd: num('MANAGED_OCR_MONTHLY_MAX_USD', 10) },
     },
-    pricePer1000Pages: num('MANAGED_OCR_PRICE_PER_1000_PAGES', MISTRAL.pricePer1000Pages),
+    pricePer1000Pages,
   };
 }
+const BUDGET_CAP_VARS = ['DAILY', 'MONTHLY'].flatMap((p) => ['REQUESTS', 'PAGES', 'USD'].map((k) => `MANAGED_OCR_${p}_MAX_${k}`));
 
 /**
  * MC-LIVE-CORRECTIONS-021: RECEIPT_EXTRACTION_MODE. 'mistral' (the default whenever MANAGED_OCR=mistral): Mistral is the only engine

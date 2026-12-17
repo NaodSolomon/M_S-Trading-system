@@ -109,7 +109,11 @@ export function openState({ dir, environment, now = Date.now }) {
      * scope (MC-LIVE-CORRECTIONS-021): a separately counted ledger in the same file, e.g. 'sms' for merchant SMS text extraction
      * (one unit per request); document OCR keeps the unscoped ledger and its pages.
      */
-    budget({ limits, pricePer1000Pages, scope = null }) {
+    budget({ limits, pricePer1000Pages, scope = null, mode = 'capped' }) {
+      // 028: 'unlimited' skips the limit checks only; every request is still reserved, settled and counted below.
+      if (mode !== 'capped' && mode !== 'unlimited') throw new Error(`unknown budget mode ${mode}`);
+      if (mode === 'capped' && !limits) throw new Error('capped budget needs limits');
+      const unlimited = mode === 'unlimited';
       const ledger = scope ? `${environment}:${scope}` : environment;
       const microPerPage = Math.round((pricePer1000Pages / 1000) * MICRO);
       const check = (t, lim, scope, pages) =>
@@ -118,7 +122,7 @@ export function openState({ dir, environment, now = Date.now }) {
         reserve(pages) {
           const p = periodOf(now());
           return tx(() => {
-            const refused = check(totals('day', p.day, ledger), limits.day, 'daily', pages) ?? check(totals('month', p.month, ledger), limits.month, 'monthly', pages);
+            const refused = unlimited ? null : check(totals('day', p.day, ledger), limits.day, 'daily', pages) ?? check(totals('month', p.month, ledger), limits.month, 'monthly', pages);
             if (refused) return { refused };
             const r = db.prepare('INSERT INTO usage (env, at, day, month, reserved_pages, micro_usd, status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(ledger, now(), p.day, p.month, pages, pages * microPerPage, 'reserved');
             return { id: Number(r.lastInsertRowid) };
@@ -137,7 +141,7 @@ export function openState({ dir, environment, now = Date.now }) {
           const p = periodOf(now());
           const fmt = (t, lim) => ({ requests: t.requests, pages: t.pages, estimatedUsd: t.micro / MICRO, limits: lim });
           const open = db.prepare(`SELECT count(*) AS n FROM usage WHERE env = ? AND status = 'reserved' AND at < ?`).get(ledger, now() - 10 * 60_000).n;
-          return { ...(scope ? { scope } : {}), day: { period: p.day, ...fmt(totals('day', p.day, ledger), limits.day) }, month: { period: p.month, ...fmt(totals('month', p.month, ledger), limits.month) }, staleReservations: open, pricePer1000Pages };
+          return { ...(scope ? { scope } : {}), mode, day: { period: p.day, ...fmt(totals('day', p.day, ledger), limits?.day ?? null) }, month: { period: p.month, ...fmt(totals('month', p.month, ledger), limits?.month ?? null) }, staleReservations: open, pricePer1000Pages };
         },
       };
     },
