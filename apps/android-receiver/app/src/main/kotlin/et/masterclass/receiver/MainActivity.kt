@@ -95,6 +95,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(text("M_S Trading", 20f, WHITE, bold = true))
             addView(text("Payment receiver", 14f, HEADER_MUTED))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) // takes the leftover width, so a long title wraps instead of pushing the version off screen
+        })
+        // The installed versionName from the build; the synthetic suffix is dropped here because the banner below already says it.
+        brand.addView(text("v${BuildConfig.VERSION_NAME.substringBefore('-')}", 13f, HEADER_MUTED, bold = true).apply {
+            maxLines = 1; contentDescription = "Version ${BuildConfig.VERSION_NAME.substringBefore('-')}"
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) }
         })
         header.addView(brand)
         if (BuildConfig.SYNTHETIC) header.addView(text("SYNTHETIC TEST BUILD · not for real payments", 12f, WARN, bold = true).apply {
