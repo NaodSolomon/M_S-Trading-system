@@ -79,6 +79,7 @@ describe('serialized result contract', () => {
     // in apps/worker/src/receipts (pinned identical above), so the processor contract is untouched.
     // MC-TELEBIRR-RECEIVER-001 added optional device-heartbeat fields (stage counters, captureReady, lastAckAt, clockOffsetS)
     // to the same file: device -> Worker only, no receipt or processor type. The file list above is unchanged by it.
+    // MC-ANDROID-RECEIVER-FINAL-RELIABILITY-024 added deviceEvent / deviceEventsEnvelope and optional heartbeat fields: device only.
     expect(execFileSync('git', ['rev-parse', 'HEAD:packages/domain/src/receipt.ts'], { encoding: 'utf8' }).trim()).toBe(CHECKED_DOMAIN_BLOB);
     expect(execFileSync('git', ['diff', '--stat', 'HEAD', '--', 'packages'], { encoding: 'utf8' }).trim()).toBe(''); // nor uncommitted
   });

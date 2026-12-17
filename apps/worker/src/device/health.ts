@@ -6,7 +6,9 @@ import type { EventAck } from '@mc/contracts';
 import { clock, nowIso, type Env } from '../core.ts';
 
 /** The phone's stage counters a heartbeat may carry (packages/contracts deviceHeartbeat.stages); anything else is dropped. */
-const PHONE_STAGES = ['received', 'ignored', 'unparsed', 'parsed', 'notifications', 'captured', 'ambiguous', 'ignSender', 'ignNotPayment', 'ignCaptureOff', 'queued', 'sent', 'accepted', 'duplicate', 'rejected'] as const;
+const PHONE_STAGES = ['received', 'ignored', 'unparsed', 'parsed', 'notifications', 'captured', 'ambiguous', 'ignSender', 'ignNotPayment', 'ignCaptureOff', 'queued', 'sent', 'accepted', 'duplicate', 'rejected',
+  'authRefused', 'unacked', 'unreadable', 'expired', 'withdrawn', 'protocolError'] as const;
+const REFUSALS = new Set(['stale', 'unknown_or_revoked', 'bad_signature', 'replay', 'malformed', 'other']);
 type PhoneStage = (typeof PHONE_STAGES)[number];
 /** Same 30 minutes as /devices "no recent contact" and the phone's own STALE state. */
 const STALE_MS = 30 * 60_000;
@@ -22,6 +24,11 @@ export interface DeviceHealth {
   smsPermission: boolean | null;
   /** null = an app older than 0.5.0 (it does not report it). */
   captureReady: boolean | null;
+  /** 024: null = an app older than 0.5.0 (024 source). */
+  consent: boolean | null;
+  lastRefusal: string | null;
+  phoneLastSyncAt: string | null;
+  oldestQueuedS: number | null;
   queueDepth: number | null;
   clockOffsetS: number | null;
   phone: Partial<Record<PhoneStage, number>>;
@@ -95,6 +102,10 @@ export async function deviceHealth(env: Env): Promise<DeviceHealth[]> {
       appVersion: typeof s.appVersion === 'string' ? s.appVersion.slice(0, 20) : null,
       smsPermission: typeof s.smsPermission === 'boolean' ? s.smsPermission : null,
       captureReady: typeof s.captureReady === 'boolean' ? s.captureReady : null,
+      consent: typeof s.consent === 'boolean' ? s.consent : null,
+      lastRefusal: typeof s.lastRefusal === 'string' && REFUSALS.has(s.lastRefusal) ? s.lastRefusal : null,
+      phoneLastSyncAt: iso(s.lastSyncAt),
+      oldestQueuedS: int(s.oldestQueuedS),
       queueDepth: int(s.queueDepth),
       clockOffsetS: typeof s.clockOffsetS === 'number' && Number.isSafeInteger(s.clockOffsetS) ? s.clockOffsetS : null,
       phone,
@@ -110,11 +121,22 @@ export async function deviceHealth(env: Env): Promise<DeviceHealth[]> {
 export function healthLines(h: DeviceHealth, when: (iso: string | null) => string): string[] {
   const p = h.phone;
   const rejected = Object.entries(h.server.rejected).map(([k, v]) => `${k} ${v}`).join(', ');
+  const capture =
+    h.captureReady === null ? 'unknown (app older than 0.5.0)' : h.captureReady ? 'ready' : h.consent === false ? 'OFF (merchant has not consented or withdrew consent)' : 'NOT READY (sender list or consent missing on the phone)';
+  const trouble = [
+    p.authRefused ? `server refused ${p.authRefused} signed request(s), last reason ${h.lastRefusal ?? 'unknown'}` : '',
+    p.protocolError ? `${p.protocolError} upload(s) refused as a protocol error (400): update the app or Worker` : '',
+    p.unacked ? `${p.unacked} batch(es) left partly unacknowledged` : '',
+    p.unreadable ? `${p.unreadable} queued event(s) could not be decrypted and were discarded: check the merchant statement` : '',
+    p.expired ? `${p.expired} undelivered event(s) passed 30 days and were discarded: check the merchant statement` : '',
+    p.withdrawn ? `${p.withdrawn} unsent capture(s) discarded when consent was withdrawn` : '',
+  ].filter(Boolean);
   return [
-    `  capture ${h.captureReady === null ? 'unknown (app older than 0.5.0)' : h.captureReady ? 'ready' : 'NOT READY (sender list or consent missing on the phone)'}; telebirr account link ${h.telebirrLinked ? 'active' : 'none'}${h.clockOffsetS ? `; phone clock corrected by ${h.clockOffsetS} s` : ''}`,
+    `  capture ${capture}; telebirr account link ${h.telebirrLinked ? 'active' : 'none'}${h.clockOffsetS ? `; phone clock corrected by ${h.clockOffsetS} s` : ''}`,
     ...(p.ignSender !== undefined
-      ? [`  phone: not forwarded: other sender ${p.ignSender}, not a payment ${p.ignNotPayment ?? 0}, payment while capture off ${p.ignCaptureOff ?? 0}; captured ${p.captured ?? 0}, unclear ${p.ambiguous ?? 0}; queued ${p.queued ?? 0}, sent ${p.sent ?? 0}, acknowledged ${p.accepted ?? 0} (+${p.duplicate ?? 0} duplicate, ${p.rejected ?? 0} refused), last ack ${when(h.phoneLastAckAt)}`]
+      ? [`  phone: not forwarded: other sender ${p.ignSender}, not a payment ${p.ignNotPayment ?? 0}, payment while capture off ${p.ignCaptureOff ?? 0}; captured ${p.captured ?? 0}, unclear ${p.ambiguous ?? 0}; queued ${p.queued ?? 0}, upload attempts ${p.sent ?? 0} (re-sends count again; not deliveries), acknowledged ${p.accepted ?? 0} (+${p.duplicate ?? 0} duplicate, ${p.rejected ?? 0} refused), last ack ${when(h.phoneLastAckAt)}${h.oldestQueuedS ? `, oldest waiting ${Math.round(h.oldestQueuedS / 60)} min` : ''}`]
       : []),
+    ...(trouble.length ? [`  phone problems: ${trouble.join('; ')}`] : []),
     `  server: accepted ${h.server.accepted}, duplicate ${h.server.duplicate}, refused ${rejected || '0'}; last ack ${when(h.server.lastAckAt)}`,
   ];
 }

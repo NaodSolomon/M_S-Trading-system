@@ -66,7 +66,7 @@ describe('WO-141: receiving-event backend, direct checks (no QA adapter in betwe
     for (const bad of [{ amountMinor: 0 }, { amountMinor: -300000 }, { amountMinor: 3000.5 }, { amountMinor: 100_000_001 }, { provider: 'otherbank' }, { currency: 'USD' }]) {
       const r = await signed(d, { events: [creditEvent({ reference: 'FT26REC0003D', ...bad })] });
       if ('currency' in bad) expect(r.json.acks?.[0]).toMatchObject({ status: 'rejected', reason: 'unsupported_currency' });
-      else expect(r.status).toBe(400);
+      else expect(r).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } }); // 024: refused by id, not the whole batch
     }
     expect(n('incoming_credits')).toBe(0);
   });
@@ -77,7 +77,7 @@ describe('WO-141: receiving-event backend, direct checks (no QA adapter in betwe
   });
 
   it('11: a credit without a reference needs the receipt-link hash, is stored under a placeholder and is never claimable', async () => {
-    expect((await signed(d, { events: [creditEvent({ reference: null })] })).status).toBe(400); // no reference and no receiptKey
+    expect(await signed(d, { events: [creditEvent({ reference: null })] })).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } }); // no reference and no receiptKey
     const ev = creditEvent({ reference: null, receiptKey: receiptKey('v2-synthetic-token') });
     expect((await signed(d, { events: [ev] })).json.acks?.[0]?.status).toBe('accepted');
     expect(q<{ reference_norm: string }>(`SELECT reference_norm FROM incoming_credits`).reference_norm).toMatch(/^RCPTX/);

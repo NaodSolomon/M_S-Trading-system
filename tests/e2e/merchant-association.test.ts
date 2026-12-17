@@ -121,7 +121,7 @@ describe('retention', () => {
   it('the scheduled purge still deletes the evidence SMS when it expires; the association and its audit stay', async () => {
     const cand = await smsCandidate();
     const id = associate(cand);
-    clock.now = () => Date.parse('2026-12-23T17:00:00.000Z');
+    clock.now = () => Date.parse('2027-01-15T17:00:00.000Z'); // 024: past the fixed 30-day raw SMS retention
     await runScheduled(env, '*/5 * * * *');
     expect(n(`sms_candidates WHERE id = '${cand}'`)).toBe(0);
     expect(q(`SELECT status, evidence_candidate_id FROM merchant_account_associations WHERE id = ?`, id)).toEqual({ status: 'active', evidence_candidate_id: cand });

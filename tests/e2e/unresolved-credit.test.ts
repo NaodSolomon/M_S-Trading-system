@@ -39,9 +39,10 @@ describe('credit without a provider reference', () => {
   });
 
   it('contract: exactly one of reference / receiptKey; a placeholder cannot be sent as a reference', async () => {
-    expect((await sendEvents(env, d, [creditEvent({ reference: null })])).status).toBe(400);
-    expect((await sendEvents(env, d, [creditEvent({ receiptKey: KEY })])).status).toBe(400);
-    expect((await sendEvents(env, d, [unresolved({ receiptKey: 'not-hex' })])).status).toBe(400);
+    // 024: each malformed event is refused by id (per-event ack), nothing is recorded.
+    expect(await sendEvents(env, d, [creditEvent({ reference: null })])).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } });
+    expect(await sendEvents(env, d, [creditEvent({ receiptKey: KEY })])).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } });
+    expect(await sendEvents(env, d, [unresolved({ receiptKey: 'not-hex' })])).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } });
     const spoof = await sendEvents(env, d, [creditEvent({ reference: 'RCPTX' + 'A'.repeat(27) })]);
     expect(spoof.json.acks?.[0]).toMatchObject({ status: 'rejected', reason: 'invalid_reference' });
   });

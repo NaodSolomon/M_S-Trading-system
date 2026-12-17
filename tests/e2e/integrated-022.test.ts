@@ -153,15 +153,19 @@ describe('023: manual CBE evidence lifecycle (MC-RELEASE-022-FINAL-CORRECTIONS-0
       await runScheduled(env, '*/1 * * * *');
       expect(claimOf(u)).toMatchObject({ status: 'pending', route: 'manual', queued_at: c.queued_at });
     }
-    const purge = q<{ purge_after: string }>(`SELECT purge_after FROM sms_candidates WHERE id = ?`, sms).purge_after;
-    at(Date.parse(purge) - T0 + 8 * DAY);
+    // 024: the reviewer reserves the SMS for this case inside its 30 days; the text still ends on day 30, the facts stay.
+    const early = await session(REV);
+    await dash(early, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    expect((await dash(early, 'POST', `/cbe/sms/${sms}/reserve`, { claimId: c.id, action: 'reserve' })).status).toBe(200);
+    expect(((await dash(early, 'GET', `/cbe/sms/${sms}`)).json as { body: unknown }).body).toEqual(expect.stringContaining('ETB 3,000.00'));
+    at(31 * DAY);
     await runScheduled(env, '*/1 * * * *');
     expect(claimOf(u)).toMatchObject({ status: 'pending', queued_at: c.queued_at }); // never rejected because storage purged
     expect(texts(u).some((m) => /timed out|could not be verified/i.test(m))).toBe(false);
     const rev = await session(REV);
     const st = (await dash(rev, 'GET', '/cbe/state')).json as { queue: { id: string; state: string; priority: string }[]; sms: { id: string; has_text: number; selection: string }[] };
     expect(st.queue[0]).toMatchObject({ id: c.id, priority: 'critical' });
-    expect(st.sms.find((s) => s.id === sms)).toMatchObject({ has_text: 0, selection: 'available' });
+    expect(st.sms.find((s) => s.id === sms)).toMatchObject({ has_text: 0 });
     expect(((await dash(rev, 'GET', `/cbe/sms/${sms}`)).json as { body: unknown; officialReceiptUrl: unknown })).toMatchObject({ body: null, officialReceiptUrl: null });
     await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
     expect((await dash(rev, 'POST', `/cbe/sms/${sms}/reserve`, { claimId: c.id, action: 'reserve' })).status).toBe(200);
@@ -400,10 +404,12 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     expect((await app.request('/dashboard/api/cbe/state', { headers: { cookie: rev, 'if-none-match': tag } }, env)).status).toBe(200);
   });
 
-  it('only the lease holder releases or escalates; SMS text for an open case is kept at most 7 days past its purge date, its facts within bounds', async () => {
+  it('only the lease holder releases or escalates; raw text ends 30 days after arrival whatever the case; only a reserved SMS keeps its facts', async () => {
     await manualOn();
     await register('7922000081');
     await typeReference('7922000081', 'CBE', FT);
+    await cbeMerchantSms();
+    const unreserved = smsId();
     await cbeMerchantSms();
     const [rev, rev2] = [await session(REV), await session(REV2)];
     const id = claimOf('7922000081').id;
@@ -414,30 +420,28 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     expect(q(`SELECT reserved_by FROM sms_candidates WHERE id = ?`, smsId())).toEqual({ reserved_by: `tg:${REV}` });
     expect(q(`SELECT assigned_to FROM payment_claims WHERE id = ?`, id)).toEqual({ assigned_to: `tg:${REV}` });
     expect((await dash(rev, 'POST', `/cbe/claims/${id}/escalate`, { note: 'amount unclear' })).status).toBe(200);
-    // Retention: past purge_after the matching SMS stays while the case is open; its raw text never more than 7 days longer.
-    const purge = q<{ purge_after: string }>(`SELECT purge_after FROM sms_candidates WHERE id = ?`, smsId()).purge_after;
-    at(Date.parse(purge) - T0 + 86_400_000);
+    // 024 retention: 30 x 24 h from first arrival (T0 - 5 s here), never extended by the case, the escalation or a reservation.
+    const sms = smsId();
+    at(29 * 86_400_000);
     await runScheduled(env, '*/1 * * * *');
-    expect(q(`SELECT count(*) n, sum(body IS NOT NULL) txt FROM sms_candidates`)).toEqual({ n: 1, txt: 1 });
-    at(Date.parse(purge) - T0 + 8 * 86_400_000);
-    await runScheduled(env, '*/1 * * * *');
-    // 023: the text is gone, the captured provenance stays while the case is open, and the case itself is untouched.
-    expect(q(`SELECT body, amount_minor, account_ref IS NOT NULL acc, device_id IS NOT NULL dev FROM sms_candidates`)).toEqual({ body: null, amount_minor: 300000, acc: 1, dev: 1 });
-    expect(claimOf('7922000081')).toMatchObject({ status: 'pending', route: 'manual' });
-    // An unreserved SMS is kept for an open case at most 30 days past its purge date; a reserved one stays while the case is open.
+    expect(q(`SELECT count(*) n, sum(body IS NOT NULL) txt FROM sms_candidates`)).toEqual({ n: 2, txt: 2 });
     const keeper = await session(OWNER); // escalation released the reservation: the owner takes the case and reserves the SMS again
     await dash(keeper, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });
-    expect((await dash(keeper, 'POST', `/cbe/sms/${smsId()}/reserve`, { claimId: id, action: 'reserve' })).status).toBe(200);
-    at(Date.parse(purge) - T0 + 31 * 86_400_000);
+    expect((await dash(keeper, 'POST', `/cbe/sms/${sms}/reserve`, { claimId: id, action: 'reserve' })).status).toBe(200);
+    // Past day 30 the text is never shown, even before the purge has run.
+    at(30 * 86_400_000 + 1_000);
+    const late = await session(OWNER);
+    expect(((await dash(late, 'GET', `/cbe/sms/${sms}`)).json as { body: unknown; officialReceiptUrl: unknown })).toMatchObject({ body: null, officialReceiptUrl: null });
+    expect(q<{ txt: number }>(`SELECT sum(body IS NOT NULL) txt FROM sms_candidates`).txt).toBe(2); // not purged yet: the read guard hid it
     await runScheduled(env, '*/1 * * * *');
-    expect(n('sms_candidates')).toBe(1); // reserved for this open case
-    db.raw.prepare(`UPDATE sms_candidates SET reserved_for = NULL`).run();
-    await runScheduled(env, '*/1 * * * *');
-    expect(n('sms_candidates')).toBe(0);
-    db.raw.prepare(`INSERT INTO sms_candidates (id, device_id, event_id, sender, occurred_at, received_at, provider, amount_minor, parse_status, purge_after) VALUES ('sc_late0000001', ?, 'late-evt-0001', 'CBE', ?, ?, 'cbe', 300000, 'review', ?)`)
-      .run(q<{ id: string }>(`SELECT id FROM devices LIMIT 1`).id, new Date(T0 + 100 * 3_600_000).toISOString(), new Date(T0).toISOString(), new Date(clock.now() - 1_000).toISOString());
-    await runScheduled(env, '*/1 * * * *');
-    expect(n('sms_candidates')).toBe(0); // outside the payment window: never kept for the case
+    // The reserved SMS keeps only its captured facts; the unreserved one is gone; the case is untouched.
+    expect(q(`SELECT id, body, amount_minor, account_ref IS NOT NULL acc, device_id IS NOT NULL dev FROM sms_candidates`)).toEqual({ id: sms, body: null, amount_minor: 300000, acc: 1, dev: 1 });
+    expect(n(`sms_candidates WHERE id = '${unreserved}'`)).toBe(0);
+    expect(claimOf('7922000081')).toMatchObject({ status: 'pending', route: 'manual' });
+    // A repeated upload of the same SMS (same event id) never restarts the clock.
+    const ev = q<{ event_id: string; device_id: string }>(`SELECT event_id, device_id FROM sms_candidates WHERE id = ?`, sms);
+    await sendEvents(env, phone, [{ eventId: ev.event_id, type: 'sms_raw', sender: 'CBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: cbeSms({ amount: '3,000.00' }) }]);
+    expect(q(`SELECT count(*) n, sum(body IS NOT NULL) txt FROM sms_candidates WHERE event_id = ?`, ev.event_id)).toEqual({ n: 1, txt: 0 });
     // Once the case closes, the normal purge removes the row.
     const owner = await session(OWNER);
     await dash(owner, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });

@@ -92,13 +92,17 @@ describe('backend screening and extraction', () => {
     expect(q(`SELECT count(*) n FROM sms_candidates`)).toEqual({ n: 1 });
   });
 
-  it('unverified candidates are deleted after the retention period; rejecting deletes the text at once', async () => {
-    env.SMS_CANDIDATE_RETENTION_DAYS = '1';
+  it('unverified candidates are deleted after the fixed 30-day retention (the old variable cannot shorten or extend it); rejecting deletes the text at once', async () => {
+    env.SMS_CANDIDATE_RETENTION_DAYS = '1'; // 024: ignored
     await sendEvents(env, d, [raw(GOOD), raw(GOOD + ' two', { eventId: 'rawsms-second-0001' })]);
     const id = q<{ id: string }>(`SELECT id FROM sms_candidates ORDER BY id LIMIT 1`).id;
     await command(env, ADMIN, `/sms_reject ${id} not ours`);
     expect(q(`SELECT body FROM sms_candidates WHERE id = ?`, id)).toEqual({ body: null });
-    { const t = clock.now() + 2 * 86400_000; clock.now = () => t; }
+    const t0 = clock.now();
+    clock.now = () => t0 + 2 * 86400_000;
+    await runScheduled(env, '*/5 * * * *');
+    expect(q(`SELECT count(*) n FROM sms_candidates`)).toEqual({ n: 2 });
+    clock.now = () => t0 + 31 * 86400_000;
     await runScheduled(env, '*/5 * * * *');
     expect(q(`SELECT count(*) n FROM sms_candidates`)).toEqual({ n: 0 });
   });

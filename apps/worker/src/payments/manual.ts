@@ -4,7 +4,7 @@
 // (allocate: allocation guard trigger, unique credit/claim/enrollment, entitlement, invite outbox, commission) and is written
 // in the same batch as the reviewer's evidence record and the merchant SMS consumption, so nothing is half-approved.
 import { cbeReceiptUrl, normalizeReference } from '@mc/domain';
-import { alertAdmins, auditStmt, clock, config, nowIso, randomId, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clock, config, nowIso, randomId, rawSmsCutoff, SMS_ARRIVAL, type Env } from '../core.ts';
 import { allocate, loadClaim, MERCHANT_DISPUTED, UNKNOWN_RECIPIENT, WRONG_RECIPIENT } from './index.ts';
 import { queueRejectionNotice, manualDecisionView } from '../telegram/customer.ts';
 
@@ -51,11 +51,11 @@ export async function manualQueue(env: Env) {
 export async function merchantSmsList(env: Env, limit = 100) {
   const rows = await env.DB.prepare(
     `SELECT s.id, s.device_id, s.sender, s.occurred_at, s.received_at, s.amount_minor, s.currency, s.account_ref, s.reference_norm, s.parse_status, s.verification_status, s.credit_id,
-            s.reserved_by, s.reserved_for, s.reserved_until, (s.body IS NOT NULL) AS has_text, m.enrichment_status, m.payer_name IS NOT NULL AS has_payer
+            s.reserved_by, s.reserved_for, s.reserved_until, (s.body IS NOT NULL AND ${SMS_ARRIVAL('s.')} >= ?) AS has_text, m.enrichment_status, m.payer_name IS NOT NULL AS has_payer
      FROM sms_candidates s LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
      WHERE s.provider = 'cbe' ORDER BY s.occurred_at DESC LIMIT ?`,
   )
-    .bind(limit)
+    .bind(rawSmsCutoff(), limit)
     .all<{ verification_status: string; credit_id: string | null; reserved_until: string | null; parse_status: string; [k: string]: unknown }>();
   const now = clock.now();
   return rows.results.map((s) => ({
@@ -67,8 +67,9 @@ export async function merchantSmsList(env: Env, limit = 100) {
 
 /** Full text of one merchant SMS for an authorized reviewer, with the official receipt link taken from that text only. */
 export async function merchantSmsDetail(env: Env, actor: string, id: string) {
-  const s = await env.DB.prepare(`SELECT id, sender, body, occurred_at, received_at, amount_minor, account_ref, reference_norm, verification_status, credit_id FROM sms_candidates WHERE id = ? AND provider = 'cbe'`)
-    .bind(id)
+  // 024: past day 30 the text (and its receipt link) is never shown, even before the minute purge has run.
+  const s = await env.DB.prepare(`SELECT id, sender, CASE WHEN ${SMS_ARRIVAL()} >= ? THEN body END AS body, occurred_at, received_at, amount_minor, account_ref, reference_norm, verification_status, credit_id FROM sms_candidates WHERE id = ? AND provider = 'cbe'`)
+    .bind(rawSmsCutoff(), id)
     .first<{ body: string | null; [k: string]: unknown }>();
   if (!s) return null;
   await auditStmt(env.DB, actor, 'merchant_sms_viewed', id).run();
@@ -188,11 +189,11 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   if (v.smsCandidateId) {
     sms = await db
       .prepare(
-        `SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, (s.body IS NOT NULL) AS has_text FROM sms_candidates s JOIN devices d ON d.id = s.device_id
+        `SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, (s.body IS NOT NULL AND ${SMS_ARRIVAL('s.')} >= ?) AS has_text FROM sms_candidates s JOIN devices d ON d.id = s.device_id
          WHERE s.id = ? AND s.provider = 'cbe' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND d.status = 'active'
            AND (s.reserved_until IS NULL OR s.reserved_until < ? OR s.reserved_by = ?)`,
       )
-      .bind(v.smsCandidateId, now, actor)
+      .bind(rawSmsCutoff(), v.smsCandidateId, now, actor)
       .first();
     if (!sms) return { error: 'sms_not_available' };
     if (sms.amount_minor !== null && sms.amount_minor !== v.amountMinor) return { error: 'sms_amount_mismatch' };

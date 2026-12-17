@@ -1220,7 +1220,7 @@ describe('MC-LIVE-CORRECTIONS-019B: CBE receipt service interruptions', () => {
   it('the SMS retention ends the retries: after the purge the link is gone (sms_unavailable), nothing is credited', async () => {
     await cbeMerchantSms();
     await run(async () => ({ ok: false, error: 'network' }));
-    clock.now = () => T0 + 8 * 86400_000;
+    clock.now = () => T0 + 31 * 86400_000; // 024: fixed 30-day raw SMS retention
     await runScheduled(env, '*/5 * * * *');
     expect(await run(async () => ({ ok: true, data: transactionDetail() }))).toBe('idle');
     expect(mt()).toMatchObject({ enrichment_status: 'failed', last_error: 'sms_unavailable' });

@@ -1,6 +1,13 @@
 // Shared environment, config and small helpers. Every flag fails closed.
 import { CATEGORIES, DEFAULT_DISCOUNT_CATEGORIES, type Category } from '@mc/domain';
 
+/** 024 founder decision: raw merchant SMS text (and the receipt link in it) lives 30 x 24 h from its first arrival on the phone. */
+export const RAW_SMS_RETENTION_DAYS = 30;
+/** SQL: the raw-text anchor of an sms_candidates row (alias s.): the earlier of phone arrival and server receipt, never later. */
+export const SMS_ARRIVAL = (a = '') => `strftime('%Y-%m-%dT%H:%M:%fZ', min(${a}occurred_at, ${a}received_at))`;
+/** Cutoff ISO time: rows whose SMS_ARRIVAL is before it have expired raw text. */
+export const rawSmsCutoff = (now = clock.now()) => new Date(now - RAW_SMS_RETENTION_DAYS * 86400_000).toISOString();
+
 export interface Env {
   DB: D1Database;
   ENVIRONMENT?: string;
@@ -17,7 +24,7 @@ export interface Env {
   RECEIVING_ACCOUNTS?: string;
   ALLOWED_TEMPLATES?: string;
   MERCHANT_SMS_SENDERS?: string; // verified CBE/telebirr sender ids the receiver may capture from (empty = capture off)
-  SMS_CANDIDATE_RETENTION_DAYS?: string; // unverified SMS candidates are deleted after this many days (default 7)
+  SMS_CANDIDATE_RETENTION_DAYS?: string; // 024: ignored. Raw merchant SMS retention is fixed at 30 days from first arrival (founder decision)
   // MC-LIVE-CORRECTIONS-021 (D-126): 'mistral' = merchant SMS fields come from Mistral text extraction in the receipt processor (needs
   // migration 0015 and MANAGED_SMS=mistral there), every value checked against the original SMS here. Anything else (default):
   // the deterministic extraction at capture. Off until the founder confirms merchant authorization and privacy approval.
@@ -104,7 +111,7 @@ export function config(env: Env) {
     // "ID" or "ID:cbe" / "ID:telebirr" (the provider the owner verified for that sender). Empty by default: capture off.
     merchantSenders: Object.fromEntries(list(env.MERCHANT_SMS_SENDERS).map((e) => e.split(':').map((x) => x.trim())).filter(([id]) => /^[A-Za-z0-9+._ -]{2,20}$/.test(id ?? '')).map(([id, pv]) => [id!.toUpperCase(), pv === 'cbe' || pv === 'telebirr' ? pv : null])) as Record<string, 'cbe' | 'telebirr' | null>,
     smsExtraction: env.MERCHANT_SMS_EXTRACTION === 'mistral' ? ('mistral' as const) : ('deterministic' as const),
-    smsRetentionDays: Math.min(Math.max(Number(env.SMS_CANDIDATE_RETENTION_DAYS) || 7, 1), 30),
+    smsRetentionDays: RAW_SMS_RETENTION_DAYS, // 024: fixed; never extended by a claim, reservation, view, retry or duplicate
     windowHours: Math.min(Math.max(Number(env.PAYMENT_WINDOW_HOURS) || 72, 1), 24 * 14),
     chatId: env.MASTERCLASS_CHAT_ID ?? '',
     viewers: list(env.DASHBOARD_VIEWER_IDS).filter((id) => /^[1-9][0-9]*$/.test(id)),

@@ -2,7 +2,7 @@
 // METHOD\nPATH\nTIMESTAMP\nNONCE\nSHA256(body). Request freshness (±5 min) is separate from event age:
 // an event that sat in the offline queue for hours is still accepted with its original occurredAt.
 import type { Context, Hono } from 'hono';
-import { deviceEventsRequest, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
+import { deviceEvent, deviceEventsEnvelope, deviceHeartbeat, devicePairRequest, type DeviceEvent, type EventAck } from '@mc/contracts';
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, unresolvedReference } from '@mc/domain';
 import { alertAdmins, auditStmt, clientOf, clock, config, nowIso, overLimit, randomId, rateEventStmt, sha256Hex, type Env } from '../core.ts';
 import { onCreditRecorded, reverseCredit } from '../payments/index.ts';
@@ -49,7 +49,12 @@ export async function importDeviceKey(spkiB64: string) {
 async function authenticate(c: C, body: string): Promise<{ id: string } | Response> {
   const h = (n: string) => c.req.header(n) ?? '';
   const [id, ts, nonce, sig] = [h('x-device-id'), h('x-timestamp'), h('x-nonce'), h('x-signature')];
-  const deny = (reason: string) => c.json({ error: 'unauthorized', reason }, 401);
+  // 024: an unauthenticated refusal is never attributed to a device (the id header is spoofable) and writes nothing to D1;
+  // a reason code goes to the Worker log only. The phone counts its own refusals and reports them on its next signed heartbeat.
+  const deny = (reason: string) => {
+    console.warn(JSON.stringify({ event: 'device_auth_refused', reason }));
+    return c.json({ error: 'unauthorized', reason }, 401);
+  };
   if (!/^d_[a-z0-9]{12}$/.test(id) || !/^\d{13}$/.test(ts) || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) || !/^[A-Za-z0-9+/=]{16,200}$/.test(sig)) return deny('malformed');
   if (Math.abs(clock.now() - Number(ts)) > FRESHNESS_MS) return deny('stale');
   const db = c.env.DB;
@@ -167,6 +172,9 @@ async function ingest(env: Env, deviceId: string, ev: DeviceEvent): Promise<Even
  * becomes an incoming credit by itself: /sms_accept (an admin) is the only way, and the credit then needs the usual
  * receiving-account, price and reference checks. Unknown or ambiguous text is parse_status 'review'.
  */
+/** 024: retention counts from the SMS's first arrival on the phone (validated occurredAt), never from upload, retry or processing. */
+const rawPurgeAfter = (occurredAt: string, days: number) => new Date(Math.min(Date.parse(occurredAt), clock.now()) + days * 86400_000).toISOString();
+
 async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent, { type: 'sms_raw' }>): Promise<EventAck> {
   const db = env.DB;
   const cfg = config(env);
@@ -180,7 +188,7 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
     // the owner has not verified is kept for review only: nothing is extracted from it.
     const provider = cfg.merchantSenders[senderKey] ?? null;
     const id = randomId('sc_');
-    const purgeAfter = new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString();
+    const purgeAfter = rawPurgeAfter(ev.occurredAt, cfg.smsRetentionDays);
     const insert = provider
       ? pendingCandidateStmt(db, { id, deviceId, eventId: ev.eventId, sender: ev.sender.trim(), body: ev.body, occurredAt: ev.occurredAt, provider, purgeAfter })
       : db
@@ -192,7 +200,7 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
   const x = extractSms(ev.body, cfg.merchantSenders[senderKey] ?? null);
   const id = randomId('sc_');
   const now = nowIso();
-  const purgeAfter = new Date(clock.now() + cfg.smsRetentionDays * 86400_000).toISOString();
+  const purgeAfter = rawPurgeAfter(ev.occurredAt, cfg.smsRetentionDays);
   // MC-CBE-ENRICHMENT-008: a CBE SMS with one official receipt link queues its receipt for retrieval (the SMS row is unchanged).
   const enrich = await enrichmentStmt(db, { candidateId: id, deviceId, sender: ev.sender.trim(), receivedAt: ev.occurredAt, body: ev.body, provider: x.provider, purgeAfter });
   // MC-PRODUCTION-FINALIZATION-014: a CBE SMS prints no FT reference; it is verified only through its official receipt. Without a
@@ -252,10 +260,19 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
   app.post('/device/events', async (c) => {
     const req = await signedJson(c);
     if (req instanceof Response) return req;
-    const parsed = deviceEventsRequest.safeParse(req.json);
+    // 024: the envelope is checked as a whole (400 = a protocol problem, never proof that an event is bad); each event is then
+    // checked on its own, so one malformed event is refused by id and the valid ones in the same batch still go through.
+    const parsed = deviceEventsEnvelope.safeParse(req.json);
     if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
     const acks: EventAck[] = [];
-    for (const ev of parsed.data.events) acks.push(await ingest(c.env, req.deviceId, ev));
+    for (const raw of parsed.data.events) {
+      const ev = deviceEvent.safeParse(raw);
+      if (ev.success) acks.push(await ingest(c.env, req.deviceId, ev.data));
+      else {
+        const id = (raw as { eventId?: unknown } | null)?.eventId;
+        if (typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id)) acks.push({ eventId: id, status: 'rejected', reason: 'invalid_event' });
+      }
+    }
     await recordAcks(c.env, req.deviceId, acks); // MC-TELEBIRR-RECEIVER-001: server-side receipt counters (never throws)
     try {
       c.executionCtx.waitUntil(processOutbox(c.env));

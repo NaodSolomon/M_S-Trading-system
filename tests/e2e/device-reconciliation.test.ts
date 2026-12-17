@@ -130,7 +130,7 @@ describe('device authentication', () => {
     expect((await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN002B', accountRef: '9999' })] })).json.acks?.[0]).toMatchObject({ reason: 'reference_already_recorded' });
     expect(q(`SELECT channel, account_ref FROM incoming_credits WHERE reference_norm = 'FT26CHAN002B'`)).toEqual({ channel: 'notification', account_ref: '1234' });
     expect(count(`outbox WHERE dedupe_key LIKE 'alert:dupref:cbe:FT26CHAN002B:%'`)).toBe(1);
-    expect((await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN003C', channel: 'push' })] })).status).toBe(400); // unknown channel
+    expect(await signed(d, '/device/events', { events: [credit({ reference: 'FT26CHAN003C', channel: 'push' })] })).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } }); // unknown channel: refused by id (024)
   });
 
   it.each([
@@ -152,9 +152,12 @@ describe('device authentication', () => {
   });
 
   it('validates payload, size, event age and synthetic policy', async () => {
-    expect((await signed(d, '/device/events', { events: [{ ...credit(), raw: 'sms body' }] })).status).toBe(400);
-    expect((await signed(d, '/device/events', { events: [credit({ type: 'debit' })] })).status).toBe(400);
+    // 024: a malformed event is refused by id (status 200, per-event ack); a malformed envelope is still a 400.
+    expect(await signed(d, '/device/events', { events: [{ ...credit(), raw: 'sms body' }] })).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } });
+    expect(await signed(d, '/device/events', { events: [credit({ type: 'debit' })] })).toMatchObject({ status: 200, json: { acks: [{ status: 'rejected', reason: 'invalid_event' }] } });
     expect((await signed(d, '/device/events', { events: Array.from({ length: 51 }, () => credit()) })).status).toBe(400);
+    expect((await signed(d, '/device/events', { events: [] })).status).toBe(400);
+    expect((await signed(d, '/device/events', { events: [credit()], extra: 1 })).status).toBe(400);
     const big = await app.request('/device/events', { method: 'POST', headers: { 'content-length': String(70_000) }, body: 'x'.repeat(70_000) }, env);
     expect(big.status).toBe(413);
     const r = await signed(d, '/device/events', {

@@ -61,9 +61,10 @@ export const deviceSmsRawEvent = z.strictObject({
   occurredAt: isoUtc,
 });
 
-export const deviceEventsRequest = z.strictObject({
-  events: z.array(z.discriminatedUnion('type', [deviceCreditEvent, deviceReversalEvent, deviceUnparsedEvent, deviceSmsRawEvent])).min(1).max(50),
-});
+export const deviceEvent = z.discriminatedUnion('type', [deviceCreditEvent, deviceReversalEvent, deviceUnparsedEvent, deviceSmsRawEvent]);
+export const deviceEventsRequest = z.strictObject({ events: z.array(deviceEvent).min(1).max(50) });
+/** 024: what /device/events checks as a whole; each event is then checked alone (a bad one is refused by id, not the batch). */
+export const deviceEventsEnvelope = z.strictObject({ events: z.array(z.unknown()).min(1).max(50) });
 export type DeviceEvent = z.infer<typeof deviceEventsRequest>['events'][number];
 
 const count = z.number().int().min(0).max(1_000_000_000);
@@ -80,11 +81,20 @@ export const deviceHeartbeat = z.strictObject({
       received: count, ignored: count, unparsed: count, parsed: count, notifications: count.optional(),
       captured: count.optional(), ambiguous: count.optional(), ignSender: count.optional(), ignNotPayment: count.optional(), ignCaptureOff: count.optional(),
       queued: count.optional(), sent: count.optional(), accepted: count.optional(), duplicate: count.optional(), rejected: count.optional(),
+      // 024 (optional): whole-request refusals (401), batches left partly unacknowledged, queue files that can never be decrypted,
+      // undelivered events dropped at the 30-day limit, raw captures dropped when consent was withdrawn, upload protocol errors (400).
+      authRefused: count.optional(), unacked: count.optional(), unreadable: count.optional(), expired: count.optional(), withdrawn: count.optional(), protocolError: count.optional(),
     })
     .optional(),
   captureReady: z.boolean().optional(), // the owner's sender list has reached the phone AND the merchant consented
   lastAckAt: isoUtc.nullable().optional(), // the phone's last server acknowledgement of uploaded events
   clockOffsetS: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional(), // server minus phone clock the phone corrects for (0 = within a minute)
+  // 024 (optional): consent given (separate from captureReady, which also needs the sender list), the last refusal reason code,
+  // the phone's last successful contact and the age of its oldest queued event.
+  consent: z.boolean().optional(),
+  lastRefusal: z.enum(['stale', 'unknown_or_revoked', 'bad_signature', 'replay', 'malformed', 'other']).nullable().optional(),
+  lastSyncAt: isoUtc.nullable().optional(),
+  oldestQueuedS: z.number().int().min(0).max(100_000_000).nullable().optional(),
 });
 
 export type EventAck = { eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string };

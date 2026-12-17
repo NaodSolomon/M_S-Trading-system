@@ -186,7 +186,7 @@ describe('enrichment outcomes', () => {
     expect(await enrichOnce(r)).toBe('idle');
     expect(r).not.toHaveBeenCalled();
     expect(tx(candidateId)).toMatchObject({ enrichment_status: 'failed', last_error: 'sms_unavailable' });
-    clock.now = () => T0 + 8 * 86400_000;
+    clock.now = () => T0 + 31 * 86400_000; // 024: fixed 30-day raw SMS retention from first arrival
     await runScheduled(env, '*/5 * * * *');
     expect(n('sms_candidates')).toBe(0);
     expect(tx(candidateId)).toMatchObject({ verification_status: 'rejected' });
@@ -248,7 +248,7 @@ describe('ledger: duplicates, collisions, lookup and allocation protection', () 
   it('retention: payer and recipient names are cleared at the SMS deadline unless allocated; reference and amount stay', async () => {
     const { candidateId } = await capture();
     await enrichOnce();
-    clock.now = () => T0 + 8 * 86400_000;
+    clock.now = () => T0 + 31 * 86400_000; // 024: fixed 30-day raw SMS retention from first arrival
     await runScheduled(env, '*/5 * * * *');
     expect(tx(candidateId)).toMatchObject({ payer_name: null, recipient_name: null, reference_norm: FT, amount_minor: 315000 });
     expect(await lookupMerchantTransaction(env, 'cbe', FT)).toMatchObject({ eligible: true }); // still found for duplicate protection and matching
