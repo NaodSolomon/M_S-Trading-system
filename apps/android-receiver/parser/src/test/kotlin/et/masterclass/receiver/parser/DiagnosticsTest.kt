@@ -93,6 +93,13 @@ class DiagnosticsTest {
             assertTrue(o.suggestion.isNotBlank())
         }
         assertEquals(0, DiagSummary.of(emptyList(), since, t).broadcasts) // nothing reached the app: says so, does not guess why
+
+        // The 0.5.0-0.5.2 failure seen on the emulator: assembled, then the app crashed before routing; reported as a crash, not "incomplete".
+        val crashed = listOf(e(DiagStage.BROADCAST, "ok", trace = "z", ev = null), e(DiagStage.ASSEMBLE, "ok", trace = "z", ev = null),
+            e("crash", "fail", "uncaught", trace = null, ev = null).copy(src = "app", exc = "ExceptionInInitializerError@Receiver.kt:92 <- PatternSyntaxException"))
+        DiagSummary.of(crashed, since, t).outcomes.single().let { assertEquals("crash", it.firstFailure); assertTrue(it.reason!!.contains("PatternSyntaxException")) }
+        val finished = crashed.take(2) + e(DiagStage.DONE, "ok", trace = "z", ev = null) + crashed.last().copy(ts = t + 50)
+        assertTrue(DiagSummary.of(finished, since, t + 60).outcomes.single().firstFailure != "crash") // a later crash is not blamed on a finished message
     }
 
     @Test fun `screening features explain the exact production wordings without carrying text`() {

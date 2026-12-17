@@ -80,12 +80,12 @@ class DiagnosticActivity : Activity() {
         val summary = if (since > 0) DiagSummary.of(events, since, System.currentTimeMillis()) else null
         val net = events.filter { it.stage == "http" && it.result == "fail" }.takeLast(5)
         val life = events.filter { it.stage.startsWith("process.") || it.stage.startsWith("app.") || it.stage == "crash" || it.stage == "device.rebooted" || it.stage == "work.stopped" }.takeLast(8)
-        val sms = events.filter { it.src == "live" && it.stage == "route" || it.stage == "sender.check" && it.result == "skip" }.takeLast(8)
+        val sms = events.filter { it.src == "live" && it.stage == "route" || it.stage == "sender.check" && it.result == "skip" || it.stage == "crash" }.takeLast(8)
         ui.post {
             body.removeAllViews()
             if (summary != null) section("Active diagnostic test · ${sp.getString("testLabel", "")} · since ${Instant.ofEpochMilli(since)}") { summaryViews(summary) }
             checks.groupBy { it.section }.toSortedMap().forEach { (s, rows) -> section(s) { rows.forEach { row(it.label, it.value, it.status) } } }
-            section("D. Payment message processing (latest)") { if (sms.isEmpty()) row("Live SMS", "none recorded yet", "INFO") else sms.forEach { row("${Instant.ofEpochMilli(it.ts)}", "${it.stage}: ${it.result} · ${it.reason} ${it.info ?: ""}", if (it.result == "ok") "OK" else "INFO") } }
+            section("D. Payment message processing (latest)") { if (sms.isEmpty()) row("Live SMS", "none recorded yet", "INFO") else sms.forEach { row("${Instant.ofEpochMilli(it.ts)}", "${it.stage}: ${it.result} · ${it.reason} ${it.info ?: ""} ${it.exc ?: ""}", when (it.result) { "ok" -> "OK"; "fail" -> "WARN"; else -> "INFO" }) } }
             section("G2. Recent network failures") { if (net.isEmpty()) row("Failures", "none recorded", "OK") else net.forEach { row("${Instant.ofEpochMilli(it.ts)}", "${it.reason} · ${it.info ?: ""}", "WARN") } }
             section("H. Lifecycle and exits") { if (life.isEmpty()) row("Events", "none yet", "INFO") else life.forEach { row("${Instant.ofEpochMilli(it.ts)}", "${it.stage} ${it.reason ?: ""} ${it.info ?: ""}", if (it.result == "fail") "WARN" else "INFO") } }
             inbox?.let { r -> section("I. Inbox check (read-only)") { inboxViews(r) } }

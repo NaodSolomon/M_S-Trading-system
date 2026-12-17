@@ -191,8 +191,11 @@ object DiagSummary {
         val workerAfter = written?.let { w -> all.firstOrNull { it.stage == DiagStage.WORK_START && it.ts >= w.ts } }
         val workerEnd = workerAfter?.let { s -> all.firstOrNull { it.stage == DiagStage.WORK_END && it.trace == s.trace } }
         val ack = seq.lastOrNull { it.stage == DiagStage.ACK }
+        // An app crash recorded after this message's last step, with no completion record for it (fact: ordering in the journal).
+        val crash = if (DiagStage.DONE in reached || seq.isEmpty()) null else all.firstOrNull { it.stage == "crash" && it.ts >= seq.last().ts }
         val (first, reason, suggestion) = when {
             fail != null -> Triple(fail.stage, fail.reason ?: fail.exc, SUGGEST[fail.stage] ?: "Export the report and send it to the founder.")
+            crash != null -> Triple("crash", crash.exc ?: crash.reason, "The app crashed after this message's last recorded step (${seq.last().stage}) and before it finished, so it was not queued. Export the package and send it to the founder.")
             skip != null -> Triple(skip.stage, skip.reason, SUGGEST[skip.reason] ?: SUGGEST[skip.stage] ?: "Not forwarded by design for this message.")
             ack?.result == "ok" -> Triple(null, ack.reason, "Delivered: the backend acknowledged this message (${ack.reason}). Check the dashboard for the candidate or credit.")
             written != null && workerAfter == null && nowMs - written.ts > graceMs ->
