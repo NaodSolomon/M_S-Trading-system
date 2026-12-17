@@ -216,7 +216,8 @@ export function mountReceipts(app: Hono<{ Bindings: Env }>) {
       .bind(new Date(clock.now() + leaseMs).toISOString(), lease, job.id, now)
       .run();
     if (r.meta.changes !== 1) return c.body(null, 204); // another poller won
-    return c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes });
+    // 027: ageMs = time already spent waiting since the screenshot arrived (the processor reports queue wait and created-to-result time).
+    return c.json({ id: job.id, lease, kind: job.kind, provider: job.provider, leaseMs, maxBytes: job.kind === 'pdf' ? RECEIPT_LIMITS.pdfBytes : RECEIPT_LIMITS.imageBytes, ageMs: Math.max(0, clock.now() - Date.parse(job.created_at)) });
   });
 
   /** The leased job's file, fetched from Telegram now and passed through; nothing is written to storage. */

@@ -94,6 +94,9 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
     leaseLost: 0, // cancelled, superseded, expired or lease ended before the result was stored
   };
   const durations = []; // lease -> result posted, ms, last LATENCY_WINDOW jobs
+  const waits = []; // 027: screenshot arrival -> lease (Worker ageMs), ms
+  const totals = []; // 027: screenshot arrival -> result posted, ms (only jobs that reached a post)
+  const keep = (a, v) => (a.push(v), a.length > LATENCY_WINDOW && a.shift());
   const stopping = () => ac.signal.aborted;
   const wait = async (ms) => {
     s.nextRetryAt = ms === Infinity ? null : new Date(now() + ms).toISOString();
@@ -110,10 +113,14 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
 
   /** Liveness vs readiness: a processor riding out a Worker outage is alive but not ready. No secrets or receipt data. */
   function health() {
-    const sorted = [...durations].sort((a, b) => a - b);
-    const pct = (p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : null);
-    const latencyMs = { jobs: sorted.length, avg: sorted.length ? Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length) : null, p50: pct(50), p95: pct(95), max: sorted.at(-1) ?? null };
-    return { ok: true, alive: true, ready: s.status === 'operational' || s.status === 'busy', ...s, slotsFree: concurrency - s.active, latencyMs };
+    const stats = (xs) => {
+      const sorted = [...xs].sort((a, b) => a - b);
+      const pct = (p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : null);
+      return { jobs: sorted.length, avg: sorted.length ? Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length) : null, p50: pct(50), p95: pct(95), max: sorted.at(-1) ?? null };
+    };
+    // latencyMs: lease -> result (processing only). queueWaitMs / endToEndMs need a 027 Worker (ageMs); jobs that timed out before any
+    // lease never reach this process: count them in D1 (runbook), not here.
+    return { ok: true, alive: true, ready: s.status === 'operational' || s.status === 'busy', ...s, slotsFree: concurrency - s.active, latencyMs: stats(durations), queueWaitMs: stats(waits), endToEndMs: stats(totals) };
   }
 
   function configError(why) {
@@ -202,6 +209,8 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
     s.busy = true;
     if (s.status !== 'configuration_error') s.status = 'busy';
     const started = now();
+    const age = Number.isFinite(job.ageMs) && job.ageMs >= 0 ? job.ageMs : null;
+    if (age !== null) keep(waits, age);
     const leaseEnd = now() + (Number(job.leaseMs) || 120_000) - LEASE_MARGIN_MS;
     const leaseOk = (ms) => now() + ms < leaseEnd;
     try {
@@ -217,13 +226,15 @@ export function createPoller({ api, reader, now = Date.now, sleep = defaultSleep
       if (result.ok) s.processed++;
       else s.failed++;
       if (status === 409 || status === 0) s.leaseLost++; // the Worker did not take it as current (expired, superseded) or never got it
-      durations.push(now() - started);
-      if (durations.length > LATENCY_WINDOW) durations.shift();
+      keep(durations, now() - started);
+      if (age !== null) keep(totals, age + now() - started);
       // Never the fields themselves: only the outcome and timings.
       log(`job ${short(job.id)} ${job.kind} -> ${result.ok ? `fields:${Object.keys(workerResult(result).fields).length}${result.fields.conflict ? ' conflict' : ''}` : result.error}${result.diagnostics ? ` [${result.diagnostics.route}, worker ${result.diagnostics.workerAction}]` : ''} (${result.timingsMs?.total ?? '-'} ms, post ${status})`);
     } catch (e) {
       s.failed++;
-      log(`job ${short(job.id)} failed unexpectedly (${e?.name ?? 'error'}); the lease will expire and the Worker re-offers it once`);
+      // 027 (verified): a lease ends at the job's 120 s deadline, so an abandoned job is not re-offered in practice; it times out and
+      // the customer gets the existing typed-reference message.
+      log(`job ${short(job.id)} failed unexpectedly (${e?.name ?? 'error'}); left to its lease (the Worker times it out at the deadline)`);
     } finally {
       s.active--;
       s.busy = s.active > 0;

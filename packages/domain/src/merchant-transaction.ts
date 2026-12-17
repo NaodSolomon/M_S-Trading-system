@@ -202,7 +202,15 @@ function addisInstant(ymd: string, printed: string): string | null {
  * receiving account or status is incomplete. Only 'corroborated' evidence may later be found by reference lookup.
  * The receipt's own direction is not compared: it is written for the payer (an outgoing transfer).
  */
-export function crossValidate(sms: MerchantSms, smsReceivedAtIso: string, r: CbeReceiptFacts, merchantSuffix: string | null): CrossValidation {
+/**
+ * MC-CBE-PROACTIVE-ENRICHMENT-027 (founder field policy) for the official transaction-detail JSON (`json: true`): id (FT reference),
+ * amountCredited, creditCurrency (ETB), status (a success word) and dateTimes (one unambiguous instant within the window) are all
+ * REQUIRED; a missing one leaves the transaction incomplete (no credit). creditAccountNo / creditAccountHolder are supporting only:
+ * when neither the SMS nor the JSON prints the receiving account, the credit is recorded WITHOUT an account and allocation then
+ * requires the owner-verified association of the merchant phone (payments/index.ts), as for Telebirr. An account that IS printed
+ * and differs stays a conflict (review), never an approval or a silent rejection. Other sources keep the pre-027 rules.
+ */
+export function crossValidate(sms: MerchantSms, smsReceivedAtIso: string, r: CbeReceiptFacts, merchantSuffix: string | null, { json = false }: { json?: boolean } = {}): CrossValidation {
   const conflict: string[] = [];
   const ineligible: string[] = [];
   const incomplete: string[] = [];
@@ -232,13 +240,17 @@ export function crossValidate(sms: MerchantSms, smsReceivedAtIso: string, r: Cbe
   if (r.amountMinor == null) incomplete.push('receipt_amount_missing');
   else if (sms.amountMinor == null) incomplete.push('sms_amount_missing');
   if (r.currency && r.currency !== 'ETB') ineligible.push('currency_not_etb');
+  else if (json && !r.currency) incomplete.push('receipt_currency_missing');
   if (amountMinor) provenance.currency = r.currency ? 'sms+receipt' : 'sms'; // the SMS prints "ETB"
 
   const payerName = both('payerName', sms.payerName, r.payerName, namesMatch);
   const payerSuffix = both('payerSuffix', sms.payerSuffix, r.payerSuffix);
   const receiverSuffix = both('receiverSuffix', sms.receiverSuffix, r.receiverSuffix);
   if (!conflict.includes('receiverSuffix_differs')) {
-    if (!receiverSuffix) incomplete.push('receiving_account_missing');
+    if (!receiverSuffix) {
+      if (json && merchantSuffix) notes.push('receiving_account_not_printed');
+      else incomplete.push('receiving_account_missing');
+    }
     else if (!merchantSuffix) incomplete.push('merchant_account_not_configured');
     else if (receiverSuffix !== merchantSuffix) ineligible.push('not_merchant_account');
   }
@@ -256,20 +268,21 @@ export function crossValidate(sms: MerchantSms, smsReceivedAtIso: string, r: Cbe
   // the credit is established by the bank's own "received" SMS on the merchant phone; the receipt must still agree with it
   // on the amount and the receiving account and carry one FT reference (every check above and below), or nothing is
   // recorded. A status that IS printed and is not a success word remains a conflict.
-  if (!r.status) notes.push('receipt_status_not_printed');
+  if (!r.status) (json ? incomplete : notes).push(json ? 'receipt_status_missing' : 'receipt_status_not_printed');
   else if (!OK_STATUS.test(r.status)) conflict.push(`receipt_status_${r.status}`);
 
   // Timing: the transaction happened on the SMS reception day or the day before (late delivery across midnight).
   let transactionAt: string | null = null;
   const printed = parsePrintedDate(r.occurredAt);
   const reception = addisDateOf(smsReceivedAtIso);
-  if (!r.occurredAt) notes.push('transaction_time_unresolved');
-  else if (!printed || !reception) notes.push('transaction_time_unparsed');
+  const timeIssue = json ? incomplete : notes; // 027: the JSON's dateTimes is a required field
+  if (!r.occurredAt) timeIssue.push('transaction_time_unresolved');
+  else if (!printed || !reception) timeIssue.push('transaction_time_unparsed');
   else {
     const near = printed.dates.filter((d) => d === reception || d === ymdShift(reception, -1));
     if (!near.length) conflict.push('transaction_date_differs');
     else if (near.length === 1) transactionAt = addisInstant(near[0]!, r.occurredAt);
-    else notes.push('transaction_date_ambiguous');
+    else timeIssue.push('transaction_date_ambiguous');
   }
   if (!r.receiptId) notes.push('receipt_id_unresolved');
 

@@ -49,6 +49,13 @@ const MIME = { pdf: 'application/pdf', png: 'image/png', jpeg: 'image/jpeg', web
 /** Dated or numbered model ids only: "latest" aliases move under you (WO-007D-09 asks for an explicit pin). */
 export const PINNED_MODEL = /^mistral-ocr-(?!latest)[0-9][0-9a-z-]*$/;
 const ALLOWED_HOSTS = new Set(['api.mistral.ai', 'api.eu.mistral.ai', 'api.us.mistral.ai']);
+/** Retry-After (seconds or HTTP date) -> ms the provider asked for; absent or unreadable -> 1 s (the previous default). */
+export function retryAfterAskedMs(value, nowMs) {
+  const v = String(value ?? '').trim();
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  const at = v ? Date.parse(v) : NaN;
+  return Number.isFinite(at) ? Math.max(0, at - nowMs) : 1000;
+}
 /** Provider unavailable (counted by the circuit breaker), as opposed to configuration problems that disable the client. */
 const TRANSIENT = new Set(['timeout', 'network', 'server_error', 'rate_limited']);
 
@@ -212,7 +219,14 @@ export function createMistralOcr({
         clamped = ms < timeoutMs;
         r = await attempt(body, pages, ms);
         if (r.json || !r.retry || attempts > maxRetries) break;
-        const wait = r.category === 'rate_limited' ? Math.min(maxRetryAfterMs, Math.max(1000, (Number(r.retryAfter) || 1) * 1000)) : 1000 * 2 ** (attempts - 1);
+        // 027: Retry-After is honoured, never shortened. A wait the provider asks for that is longer than the configured cap (or than
+        // the job has left) ends the attempt instead: the customer is asked for the reference (the existing fallback).
+        const asked = r.category === 'rate_limited' ? retryAfterAskedMs(r.retryAfter, now()) : null;
+        if (asked !== null && asked > maxRetryAfterMs) {
+          log(`managed OCR attempt ${attempts} failed (rate_limited); the provider asks to wait ${Math.ceil(asked / 1000)} s, longer than the ${maxRetryAfterMs / 1000} s limit: not retried`);
+          break;
+        }
+        const wait = asked !== null ? Math.max(1000, asked) : 1000 * 2 ** (attempts - 1);
         if (left() - wait < MIN_ATTEMPT_MS) {
           log(`managed OCR attempt ${attempts} failed (${r.category ?? r.error}); no time left for a retry before the deadline`);
           break;

@@ -432,3 +432,191 @@ describe('026 parallel receipt slots against the real Worker (synthetic receipts
     expect(money()).toMatchObject({ alloc: 5, ent: 5, comm: 5 });
   });
 });
+
+describe('027 proactive CBE enrichment, five required JSON fields, sanitized refusal status (synthetic, mocked CBE)', () => {
+  /** A CBE SMS arrives on the merchant phone and its link is verified: the transaction is queued at once, before any claim. */
+  async function cbeArrives(token: string) {
+    smsAnswer = () => cbeSmsAnn(token);
+    await sms('CBE', cbeSms({ amount: '3,000.00', token }));
+    await extractSms();
+  }
+  const mtRow = () => q<{ enrichment_status: string; verification_status: string | null; review_reason: string | null; last_error: string | null; attempts: number }>(`SELECT enrichment_status, verification_status, review_reason, last_error, attempts FROM merchant_transactions ORDER BY rowid DESC LIMIT 1`);
+
+  it('merchant first: enriched once on SMS arrival; the later typed reference and screenshot use the stored credit with no bank call', async () => {
+    const detail = vi.fn(async () => ({ ok: true, data: transactionDetail({ id: 'FT26SYN0271A' }) }));
+    await cbeArrives('v2-SYNTHETIC027A');
+    expect(mtRow().enrichment_status).toBe('pending'); // queued on arrival, no claim exists yet
+    expect(await readOfficialJson(detail)).toBe('done');
+    expect(await readOfficialJson(detail)).toBe('idle'); // nothing left: no second request for enriched evidence
+    expect(detail).toHaveBeenCalledTimes(1);
+    await register('7992700001');
+    await typeReference('7992700001', 'CBE', 'FT26SYN0271A');
+    expect(claim('FT26SYN0271A')).toMatchObject({ status: 'approved', decided_by: 'system' });
+    await sms('CBE', cbeSms({ amount: '3,000.00', token: 'v2-SYNTHETIC027A' }), phone, `sms-021-${seq}`); // the same event replayed
+    expect(await readOfficialJson(detail)).toBe('idle');
+    expect(detail).toHaveBeenCalledTimes(1);
+    expect(money()).toMatchObject({ credits: 1, alloc: 1, ent: 1, comm: 1 });
+  });
+
+  it('claim first: the customer waits; the credit recorded later matches the exact FT once', async () => {
+    await register('7992700002');
+    await cbeArrives('v2-SYNTHETIC027B');
+    await typeReference('7992700002', 'CBE', 'FT26SYN0272B'); // before the official receipt is read
+    expect(claim('FT26SYN0272B').status).not.toBe('approved');
+    await readOfficialJson(async () => ({ ok: true, data: transactionDetail({ id: 'FT26SYN0272B' }) }));
+    expect(claim('FT26SYN0272B')).toMatchObject({ status: 'approved', decided_by: 'system' });
+    expect(money()).toMatchObject({ alloc: 1, ent: 1, comm: 1 });
+  });
+
+  it('five required fields: a missing status, currency or time records no credit; the account fields are supporting only', async () => {
+    const cases: [string, Record<string, unknown>, boolean][] = [
+      ['v2-SYNTHETIC027C', { id: 'FT26SYN0273C', status: undefined }, false],
+      ['v2-SYNTHETIC027D', { id: 'FT26SYN0274D', creditCurrency: undefined }, false],
+      ['v2-SYNTHETIC027E', { id: 'FT26SYN0275E', dateTimes: [] }, false],
+      ['v2-SYNTHETIC027F', { id: 'FT26SYN0276F', creditAccountNo: undefined, creditAccountHolder: undefined }, true], // the SMS prints the account
+      ['v2-SYNTHETIC027G', { id: 'FT26SYN0277G', creditAccountHolder: 'S. MERCHANT TRDG' }, true], // a different display name is not a mismatch
+    ];
+    for (const [token, over, credited] of cases) {
+      await cbeArrives(token);
+      await readOfficialJson(async () => ({ ok: true, data: transactionDetail(over) }));
+      expect([token, n(`incoming_credits WHERE reference_norm = ?`, String(over.id))]).toEqual([token, credited ? 1 : 0]);
+    }
+    expect(q(`SELECT account_ref FROM incoming_credits WHERE reference_norm = 'FT26SYN0276F'`)).toEqual({ account_ref: '2065' });
+    expect(n(`merchant_transactions WHERE verification_status = 'incomplete'`)).toBe(3);
+  });
+
+  it('an explicitly different receiving account is a conflict for review: no credit, no allocation', async () => {
+    await register('7992700003');
+    await cbeArrives('v2-SYNTHETIC027H');
+    await readOfficialJson(async () => ({ ok: true, data: transactionDetail({ id: 'FT26SYN0278H', creditAccountNo: '1********9999' }) }));
+    expect(mtRow()).toMatchObject({ verification_status: 'conflict' });
+    expect(mtRow().review_reason).toContain('receiverSuffix_differs');
+    await typeReference('7992700003', 'CBE', 'FT26SYN0278H');
+    expect(claim('FT26SYN0278H').status).not.toBe('approved');
+    expect(money()).toMatchObject({ credits: 0, alloc: 0 });
+  });
+
+  it('CBE refuses (403): final at once, never retried or routed around; the audit and alert name the status code only', async () => {
+    await cbeArrives('v2-SYNTHETIC027I');
+    const detail = vi.fn(async () => ({ ok: false, error: 'http_error', status: 403 }));
+    expect(await readOfficialJson(detail)).toBe('done');
+    expect(mtRow()).toMatchObject({ enrichment_status: 'failed', last_error: 'http_error', attempts: 1 });
+    const audit = q<{ detail: string }>(`SELECT detail FROM audit_log WHERE action = 'merchant_receipt_failed'`);
+    expect(JSON.parse(audit.detail)).toEqual({ error: 'http_error', attempts: 1, httpStatus: 403 });
+    expect(audit.detail).not.toMatch(/SYNTHETIC027I|mbreciept/);
+    clock.now = () => T0 + 7 * 86_400_000;
+    expect(await readOfficialJson(detail)).toBe('idle');
+    expect(detail).toHaveBeenCalledTimes(1);
+    expect(pageRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('a pre-027 Worker refuses the status field (400): the processor posts the result again without it', async () => {
+    await cbeArrives('v2-SYNTHETIC027J');
+    const bodies: string[] = [];
+    const strictApi = async (path: string, init: RequestInit = {}) => {
+      if (path.endsWith('/result')) {
+        bodies.push(String(init.body));
+        if (String(init.body).includes('httpStatus')) return new Response('{"error":"invalid_result"}', { status: 400 });
+      }
+      return api(path, init);
+    };
+    const w = createEnrichmentWorker({ api: strictApi, reader: noReader, retrieve: pageRetrieve as never, detail: (async () => ({ ok: false, error: 'unavailable', status: 503 })) as never, pageFallback: false });
+    expect(await w.runOnce()).toBe('done');
+    expect(bodies.map((b) => JSON.parse(b))).toEqual([{ ok: false, error: 'unavailable', httpStatus: 503 }, { ok: false, error: 'unavailable' }]);
+    expect(mtRow()).toMatchObject({ enrichment_status: 'pending', last_error: 'unavailable' }); // retryable: rescheduled by the Worker's policy
+  });
+});
+
+describe('027 independent verification pipeline under mixed load (real Worker code, in-memory SQLite, mocked Mistral/CBE/Telegram)', () => {
+  /** Runs fns with at most `limit` in flight (the Worker contract is request/response; no unbounded fan-out). */
+  async function pool<T>(items: T[], limit: number, fn: (x: T, i: number) => Promise<void>) {
+    let next = 0;
+    await Promise.all(Array.from({ length: limit }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        await fn(items[i]!, i);
+      }
+    }));
+  }
+  const ms = (t0: number) => Math.round(performance.now() - t0);
+  const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)] ?? 0;
+
+  it('100 independent claims (Telebirr and CBE, typed, merchant-first and claim-first, 4 in flight): one allocation each, nothing extra; a stuck OCR job blocks none', async () => {
+    await linkPhone();
+    const N = 100;
+    const users = Array.from({ length: N }, (_, i) => `79927${String(10000 + i)}`);
+    const tb = (i: number) => `QA027L${String(i).padStart(4, '0')}`;
+    const ft = (i: number) => `FT27LOAD${String(i).padStart(4, '0')}`; // FT + 10 letters/digits
+    const isCbe = (i: number) => i % 2 === 1;
+    const claimFirst = (i: number) => i % 4 === 3; // a quarter of the CBE customers send the reference before the merchant SMS
+    const timing: Record<string, number[]> = { register: [], merchant: [], claim: [], enrich: [] };
+    // A screenshot job that is leased and never finishes (a slow or stuck OCR read) is in the queue throughout.
+    await register('7992799999');
+    await sendReceipt('7992799999', 'telebirr');
+    expect((await poll()).status).toBe(200);
+
+    let t = performance.now();
+    await pool(users, 4, async (u) => { const s = performance.now(); await register(u); timing.register!.push(ms(s)); });
+    const tRegister = ms(t);
+    for (const [i] of users.entries()) {
+      if (claimFirst(i)) continue;
+      const s = performance.now();
+      if (isCbe(i)) {
+        smsAnswer = () => cbeSmsAnn(`v2-LOAD027TOKEN${String(i).padStart(4, '0')}`);
+        await sms('CBE', cbeSms({ amount: '3,000.00', token: `v2-LOAD027TOKEN${String(i).padStart(4, '0')}` }));
+        await extractSms();
+      } else await telebirrPaid(tb(i));
+      timing.merchant!.push(ms(s));
+    }
+    const detail = vi.fn(async (url: string) => ({ ok: true, data: transactionDetail({ id: ft(Number(url.slice(-4))) }) }));
+    t = performance.now();
+    while ((await readOfficialJson(detail as never)) === 'done') timing.enrich!.push(0);
+    const tEnrich = ms(t);
+    t = performance.now();
+    await pool(users, 4, async (u, i) => { const s = performance.now(); await typeReference(u, isCbe(i) ? 'CBE' : 'telebirr', isCbe(i) ? ft(i) : tb(i)); timing.claim!.push(ms(s)); });
+    const tClaim = ms(t);
+    // Claim first: the merchant SMS arrives after the reference; enrichment then matches the waiting claim once.
+    for (const [i] of users.entries()) {
+      if (!claimFirst(i)) continue;
+      smsAnswer = () => cbeSmsAnn(`v2-LOAD027TOKEN${String(i).padStart(4, '0')}`);
+      await sms('CBE', cbeSms({ amount: '3,000.00', token: `v2-LOAD027TOKEN${String(i).padStart(4, '0')}` }));
+      await extractSms();
+    }
+    while ((await readOfficialJson(detail as never)) === 'done');
+    t = performance.now();
+    // The outbox sends at most 25 items per run, one after another (cron each minute, plus one run after each request that queued
+    // work, via waitUntil). Here: two runs at once, then runs until nothing is left (what the cron and request runs would do).
+    let runs = 2;
+    let sent = (await Promise.all([processOutbox(env), processOutbox(env)])).reduce((a, r) => a + r.sent, 0);
+    for (let r = (await processOutbox(env)).sent; r > 0 && runs < 60; r = (await processOutbox(env)).sent) {
+      runs++;
+      sent += r;
+    }
+    const tOutbox = ms(t);
+    expect(n(`outbox WHERE status = 'pending'`)).toBe(0);
+
+    expect(money()).toMatchObject({ alloc: N, ent: N, comm: N, paid: N });
+    expect(detail).toHaveBeenCalledTimes(N / 2); // one official request per unique CBE SMS, none per claim
+    expect(q(`SELECT max(c) m FROM (SELECT count(*) c FROM allocations GROUP BY credit_id)`)).toEqual({ m: 1 });
+    expect(new Set(users.map(inviteLinkFor)).size).toBe(N);
+    expect(n(`receipt_jobs WHERE status = 'processing'`)).toBe(1); // the stuck OCR job is still there, unrelated payments went through
+    // Two customers typing one already used reference at the same moment: no second allocation.
+    await register('7992788881');
+    await register('7992788882');
+    await Promise.all([typeReference('7992788881', 'telebirr', tb(0)), typeReference('7992788882', 'telebirr', tb(0))]);
+    expect(money()).toMatchObject({ alloc: N, ent: N, comm: N });
+    // No amount-only or cross-provider match: a Telebirr reference typed as CBE, and an unpaid FT with a paid amount.
+    await register('7992788883');
+    await typeReference('7992788883', 'CBE', tb(2));
+    await register('7992788884');
+    await typeReference('7992788884', 'CBE', 'FT27LOAD9999');
+    expect(money().alloc).toBe(N);
+    console.table({
+      registrations: { n: N, totalMs: tRegister, p50: pct(timing.register!, 50), p95: pct(timing.register!, 95), max: Math.max(...timing.register!) },
+      merchantSmsIngest: { n: timing.merchant!.length, totalMs: null, p50: pct(timing.merchant!, 50), p95: pct(timing.merchant!, 95), max: Math.max(...timing.merchant!) },
+      cbeEnrichment: { n: timing.enrich!.length, totalMs: tEnrich, p50: null, p95: null, max: null },
+      typedClaimToDecision: { n: N, totalMs: tClaim, p50: pct(timing.claim!, 50), p95: pct(timing.claim!, 95), max: Math.max(...timing.claim!) },
+      outbox: { n: sent, totalMs: tOutbox, p50: null, p95: null, max: runs },
+    });
+  }, 120_000);
+});

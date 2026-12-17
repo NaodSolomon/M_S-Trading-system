@@ -236,10 +236,15 @@ describe('resilience and cost controls', () => {
     }
   });
 
-  it('429 waits for Retry-After (capped at 5 s) and retries once; 5xx and refused connections retry with backoff; the count is bounded', async () => {
-    const rl = client([json({}, 429, { 'retry-after': '30' }), json(reply())]);
+  it('429 waits for Retry-After and retries once; 5xx and refused connections retry with backoff; the count is bounded', async () => {
+    // 027 (work order: honour a genuine longer Retry-After): a wait within the 5 s limit is honoured exactly; a longer one is NOT
+    // shortened to 5 s and retried early: the read ends as rate_limited (the customer types the reference). Pre-027 slept 5 s here.
+    const rl = client([json({}, 429, { 'retry-after': '3' }), json(reply())]);
     expect((await rl.c.read(PNG, 'png')).ok).toBe(true);
-    expect(rl.sleeps).toEqual([5000]);
+    expect(rl.sleeps).toEqual([3000]);
+    const long = client([json({}, 429, { 'retry-after': '30' }), json(reply())]);
+    expect(await long.c.read(PNG, 'png')).toMatchObject({ ok: false, error: 'rate_limited', attempts: 1 });
+    expect(long.sleeps).toEqual([]);
     const five = client([json({}, 503), json({}, 500)]);
     expect(await five.c.read(PNG, 'png')).toMatchObject({ ok: false, error: 'server_error', attempts: 2 });
     expect(five.sleeps).toEqual([1000]);

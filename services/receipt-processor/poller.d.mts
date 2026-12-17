@@ -26,6 +26,8 @@ export interface ProcessorHealth {
   leaseLost: number;
   slotsFree: number;
   latencyMs: { jobs: number; avg: number | null; p50: number | null; p95: number | null; max: number | null };
+  queueWaitMs: { jobs: number; avg: number | null; p50: number | null; p95: number | null; max: number | null };
+  endToEndMs: { jobs: number; avg: number | null; p50: number | null; p95: number | null; max: number | null };
 }
 export function createPoller(o: {
   api: (path: string, init?: RequestInit) => Promise<Response>;
@@ -37,4 +39,4 @@ export function createPoller(o: {
   onEnrichmentDue?: () => void;
   onSmsDue?: () => void;
   concurrency?: number;
-}): { run(): Promise<number>; stop(): void; health(): ProcessorHealth; state: Omit<ProcessorHealth, 'ok' | 'alive' | 'ready' | 'slotsFree' | 'latencyMs'> };
+}): { run(): Promise<number>; stop(): void; health(): ProcessorHealth; state: Omit<ProcessorHealth, 'ok' | 'alive' | 'ready' | 'slotsFree' | 'latencyMs' | 'queueWaitMs' | 'endToEndMs'> };

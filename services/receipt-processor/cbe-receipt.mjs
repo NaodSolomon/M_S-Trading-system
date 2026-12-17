@@ -454,8 +454,14 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
     const trace = [];
     const result = await enrichReceipt(job.url, { reader, retrieve, detail, trace, pageFallback });
     job.url = null;
+    // 027: a failure carries CBE's own status code (number only) so the Worker's audit and alert can name it; a pre-027 Worker
+    // refuses the extra field (400), so the result is sent once more without it.
+    const status = trace.findLast?.((s) => Number.isInteger(s.status))?.status;
+    const withStatus = !result.ok && Number.isInteger(status) && status >= 100 && status <= 599 ? { ...result, httpStatus: status } : null;
+    const post = (body) => api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(body) });
     try {
-      const res = await api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(result) });
+      let res = await post(withStatus ?? result);
+      if (withStatus && res.status === 400) res = await post(result);
       log(describeEnrichment(job.id, trace, result, res.status));
       return res.ok ? 'done' : 'error';
     } catch (e) {

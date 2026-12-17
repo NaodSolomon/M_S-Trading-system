@@ -96,7 +96,8 @@ export const enrichmentResult = z.discriminatedUnion('ok', [
       })
       .strict(),
   }),
-  z.object({ ok: z.literal(false), error: z.enum(ERRORS) }),
+  // 027: CBE's own HTTP status code (a number only; never a body, header or link), for the audit and the admin alert.
+  z.object({ ok: z.literal(false), error: z.enum(ERRORS), httpStatus: z.number().int().min(100).max(599).optional() }),
 ]);
 export type EnrichmentResult = z.infer<typeof enrichmentResult>;
 
@@ -124,14 +125,14 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
     if (u.meta.changes !== 1) return false;
     if (!retry)
       await db.batch([
-        auditStmt(db, 'system', 'merchant_receipt_failed', row.id, { error: r.error, attempts: row.attempts }),
-        ...alertAdmins(db, env, `mtfail:${row.id}`, `The official CBE receipt for SMS candidate ${row.sms_candidate_id} could not be read (${r.error}). Nothing was recorded from it; verify the payment in the merchant statement.`),
+        auditStmt(db, 'system', 'merchant_receipt_failed', row.id, { error: r.error, attempts: row.attempts, httpStatus: r.httpStatus ?? null }),
+        ...alertAdmins(db, env, `mtfail:${row.id}`, `The official CBE receipt for SMS candidate ${row.sms_candidate_id} could not be read (${r.error}${r.httpStatus ? `, CBE HTTP ${r.httpStatus}` : ''}). Nothing was recorded from it; verify the payment in the merchant statement.${r.httpStatus === 401 || r.httpStatus === 403 ? ' CBE refused automated access: it is not retried or worked around; keep manual CBE support on.' : ''}`),
       ]);
     return true;
   }
 
   const sms = parseMerchantSms(row.body ?? '', 'cbe');
-  const cv = crossValidate(sms, row.sms_received_at, r.fields, merchantSuffix(env, row.provider));
+  const cv = crossValidate(sms, row.sms_received_at, r.fields, merchantSuffix(env, row.provider), { json: r.source === 'json' });
   const reasons = [...(row.body ? [] : ['sms_unavailable']), ...cv.reasons];
   const verification: Verification | 'rejected' = row.sms_status === 'rejected' ? 'rejected' : !row.body && cv.verification === 'corroborated' ? 'incomplete' : cv.verification;
   const f = cv.fields;
@@ -172,7 +173,9 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
   }
 
   const stmts = [auditStmt(db, 'system', 'merchant_transaction_enriched', row.id, { enrichment, verification, source: r.source, route: r.route ?? null, reasons: cv.reasons.filter((x) => !x.includes(':')) })];
-  const credited = verification === 'corroborated' && enrichment === 'enriched' && f.reference && f.amountMinor && f.receiverSuffix;
+  // 027: a JSON credit may carry no receiving account (neither the SMS nor the JSON printed it); allocation then needs the phone's
+  // owner-verified association. Every other source still needs the printed account.
+  const credited = verification === 'corroborated' && enrichment === 'enriched' && f.reference && f.amountMinor && (f.receiverSuffix || r.source === 'json');
   const creditId = randomId('k_');
   if (credited) stmts.push(...creditStmts(db, row, creditId, f));
   await db.batch(stmts);
