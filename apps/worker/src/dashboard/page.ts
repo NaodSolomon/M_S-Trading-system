@@ -592,7 +592,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 async function smsView(id, where) {
   try {
     const d = await get('/dashboard/api/cbe/sms/' + encodeURIComponent(id));
-    const box = el('div', {}, el('div', { class: 'smstext' }, d.body || '(text no longer retained)'));
+    const box = el('div', {}, el('div', { class: 'smstext' }, d.body || 'Text expired under the retention policy. Captured facts remain: use "Merchant SMS + merchant statement" with a fresh statement, or escalate to the owner.'));
     if (d.officialReceiptUrl) box.append(el('a', { class: 'btn ghost', href: d.officialReceiptUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open official receipt'));
     else box.append(el('p', { class: 'note' }, 'No official receipt link in this SMS: check the merchant statement. Never guess a reference.'));
     where.replaceChildren(box);
@@ -626,13 +626,13 @@ function wsRender() {
   const f = el('form', { autocomplete: 'off' });
   f.addEventListener('submit', (e) => e.preventDefault());
   const field = (lab, input) => { f.append(el('label', { for: input.id }, lab), input); return input; };
-  field('Merchant SMS used (empty = statement only)', el('input', { id: 'ws-sms', placeholder: 'reserve one above' }));
+  field('Merchant SMS used (required unless the device credit already exists)', el('input', { id: 'ws-sms', placeholder: 'reserve one above' }));
   field('Official FT reference (from the official receipt or statement)', el('input', { id: 'ws-ref' }));
   field('Amount credited, ETB (principal, not the customer total with fees)', el('input', { id: 'ws-amt', inputmode: 'decimal' }));
   field('Receiving account (last 4 digits)', el('select', { id: 'ws-acc' }, el('option', { value: '' }, 'Select'), ...d.receivingSuffixes.map((x) => el('option', { value: x }, '…' + x))));
   field('Transaction status (as printed)', el('input', { id: 'ws-st', placeholder: 'e.g. Completed' }));
   field('Transaction time (Addis Ababa)', el('input', { id: 'ws-at', type: 'datetime-local' }));
-  field('Evidence', el('select', { id: 'ws-src' }, el('option', { value: 'sms_and_official_receipt' }, 'Merchant SMS + official receipt'), el('option', { value: 'sms_and_statement' }, 'Merchant SMS + merchant statement'), el('option', { value: 'statement' }, 'Merchant statement only')));
+  field('Evidence', el('select', { id: 'ws-src' }, el('option', { value: 'sms_and_official_receipt' }, 'Merchant SMS + official receipt'), el('option', { value: 'sms_and_statement' }, 'Merchant SMS + merchant statement'), el('option', { value: 'statement' }, 'Statement only (device credit already recorded)')));
   field('Note (optional)', el('textarea', { id: 'ws-note', maxlength: '500', rows: '2' }));
   const confirmBox = el('input', { id: 'ws-ok', type: 'checkbox' });
   f.append(el('label', {}, confirmBox, ' I confirmed these facts in independent merchant evidence, not the customer\'s screenshot.'));

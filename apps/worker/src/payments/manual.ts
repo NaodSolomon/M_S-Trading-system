@@ -140,7 +140,8 @@ export interface VerifyInput {
 type VerifyError =
   | 'not_open' | 'not_manual' | 'already_paid' | 'lease_required' | 'reference_invalid' | 'reference_mismatch' | 'insufficient_amount' | 'overpayment'
   | 'currency' | 'wrong_receiving_account' | 'failed_payment' | 'outside_payment_window' | 'competing_claim' | 'transaction_already_used'
-  | 'sms_required' | 'sms_not_available' | 'sms_amount_mismatch' | 'sms_account_mismatch' | 'credit_mismatch' | 'evidence_disputed' | 'allocation_refused';
+  | 'sms_required' | 'sms_not_available' | 'sms_amount_mismatch' | 'sms_account_mismatch' | 'sms_time_mismatch' | 'evidence_text_expired' | 'credit_mismatch'
+  | 'evidence_disputed' | 'allocation_refused';
 
 /**
  * Verify payment. Every fact is the reviewer's reading of INDEPENDENT merchant evidence (the merchant SMS and the official receipt
@@ -183,11 +184,11 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   if (existing && existing.status === 'reversed') return { error: 'failed_payment' };
   if (existing && (existing.amount_minor !== v.amountMinor || (existing.account_ref && existing.account_ref !== v.receiverSuffix))) return { error: 'credit_mismatch' };
 
-  let sms: { id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string } | null = null;
+  let sms: { id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; has_text: number } | null = null;
   if (v.smsCandidateId) {
     sms = await db
       .prepare(
-        `SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at FROM sms_candidates s JOIN devices d ON d.id = s.device_id
+        `SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, (s.body IS NOT NULL) AS has_text FROM sms_candidates s JOIN devices d ON d.id = s.device_id
          WHERE s.id = ? AND s.provider = 'cbe' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND d.status = 'active'
            AND (s.reserved_until IS NULL OR s.reserved_until < ? OR s.reserved_by = ?)`,
       )
@@ -196,7 +197,14 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
     if (!sms) return { error: 'sms_not_available' };
     if (sms.amount_minor !== null && sms.amount_minor !== v.amountMinor) return { error: 'sms_amount_mismatch' };
     if (sms.account_ref && !sms.account_ref.endsWith(v.receiverSuffix)) return { error: 'sms_account_mismatch' };
-  } else if (v.evidenceSource !== 'statement' && !existing) return { error: 'sms_required' };
+    // 023: the merchant SMS must describe this transaction's time too, not only its amount (bank time vs phone time: same 1 h tolerance).
+    if (Math.abs(Date.parse(sms.occurred_at) - at) > CLOCK_SKEW_MS) return { error: 'sms_time_mismatch' };
+    // 023: after the raw-text retention the row keeps only its captured provenance (device, time, amount, account). It still counts,
+    // but only with its structured amount and account intact, and only beside a fresh merchant statement (the receipt link is gone).
+    if (!sms.has_text && (sms.amount_minor === null || !sms.account_ref || v.evidenceSource !== 'sms_and_statement')) return { error: 'evidence_text_expired' };
+    // 023: never from a statement checkbox or a reviewer's word alone: a captured merchant SMS or an existing device credit is required.
+    // Without either the case stays open and is escalated to the owner (no override exists).
+  } else if (!existing) return { error: 'sms_required' };
 
   const creditId = existing?.id ?? randomId('k_');
   const before: D1PreparedStatement[] = [];

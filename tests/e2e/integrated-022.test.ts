@@ -128,6 +128,106 @@ const FT = 'FT26SYN0001A';
 const verifyBody = (o: Record<string, unknown> = {}) => ({ smsCandidateId: null, reference: FT, amount: '3,000.00', currency: 'ETB', receiverSuffix: '2065', statusWord: 'Completed', transactionAt: new Date(T0).toISOString(), evidenceSource: 'sms_and_official_receipt', confirmIndependent: true, ...o });
 const smsId = () => q<{ id: string }>(`SELECT id FROM sms_candidates WHERE provider = 'cbe' ORDER BY rowid DESC LIMIT 1`).id;
 
+describe('023: manual CBE evidence lifecycle (MC-RELEASE-022-FINAL-CORRECTIONS-023 §2)', () => {
+  const DAY = 86_400_000;
+  const open = async (u: string) => {
+    await register(u);
+    await typeReference(u, 'CBE', FT);
+    return claimOf(u);
+  };
+  const noMoney = () => {
+    expect(money()).toEqual({ credits: 0, alloc: 0, ent: 0, comm: 0, paid: 0 });
+    expect(n(`outbox WHERE kind = 'issue_invite'`)).toBe(0);
+  };
+
+  it('a case waits past 120 s, 24 h and the raw-text retention; after it, the retained provenance verifies only beside a fresh statement', async () => {
+    await manualOn();
+    const u = '7923000001';
+    const c = await open(u);
+    await cbeMerchantSms();
+    const sms = smsId();
+    expect(q(`SELECT reference_norm FROM sms_candidates WHERE id = ?`, sms)).toEqual({ reference_norm: null }); // a CBE SMS prints no FT: still a candidate
+    for (const t of [121_000, DAY + 1_000]) {
+      at(t);
+      await runScheduled(env, '*/1 * * * *');
+      expect(claimOf(u)).toMatchObject({ status: 'pending', route: 'manual', queued_at: c.queued_at });
+    }
+    const purge = q<{ purge_after: string }>(`SELECT purge_after FROM sms_candidates WHERE id = ?`, sms).purge_after;
+    at(Date.parse(purge) - T0 + 8 * DAY);
+    await runScheduled(env, '*/1 * * * *');
+    expect(claimOf(u)).toMatchObject({ status: 'pending', queued_at: c.queued_at }); // never rejected because storage purged
+    expect(texts(u).some((m) => /timed out|could not be verified/i.test(m))).toBe(false);
+    const rev = await session(REV);
+    const st = (await dash(rev, 'GET', '/cbe/state')).json as { queue: { id: string; state: string; priority: string }[]; sms: { id: string; has_text: number; selection: string }[] };
+    expect(st.queue[0]).toMatchObject({ id: c.id, priority: 'critical' });
+    expect(st.sms.find((s) => s.id === sms)).toMatchObject({ has_text: 0, selection: 'available' });
+    expect(((await dash(rev, 'GET', `/cbe/sms/${sms}`)).json as { body: unknown; officialReceiptUrl: unknown })).toMatchObject({ body: null, officialReceiptUrl: null });
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    expect((await dash(rev, 'POST', `/cbe/sms/${sms}/reserve`, { claimId: c.id, action: 'reserve' })).status).toBe(200);
+    // The receipt link went with the text: SMS + official receipt is refused; the time check uses the payment time, not today.
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: sms }))).json).toEqual({ error: 'evidence_text_expired' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: sms, evidenceSource: 'sms_and_statement', transactionAt: new Date(T0 + 3 * 3_600_000).toISOString() }))).json).toEqual({ error: 'sms_time_mismatch' });
+    noMoney();
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: sms, evidenceSource: 'sms_and_statement' }))).json).toMatchObject({ ok: true });
+    expect(money()).toEqual({ credits: 1, alloc: 1, ent: 1, comm: 1, paid: 1 });
+    expect(q(`SELECT evidence_source, sms_candidate_id FROM manual_verifications`)).toEqual({ evidence_source: 'sms_and_statement', sms_candidate_id: sms });
+    await processOutbox(env);
+    expect(n(`outbox WHERE kind = 'issue_invite'`)).toBe(1);
+  });
+
+  it('no merchant SMS and no device credit: a statement checkbox or the reviewer alone never approves; the case stays open and escalates', async () => {
+    await manualOn();
+    const u = '7923000002';
+    const c = await open(u);
+    const rev = await session(REV);
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    for (const evidenceSource of ['statement', 'sms_and_statement', 'sms_and_official_receipt'])
+      expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ evidenceSource }))).json).toEqual({ error: 'sms_required' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: 'sc_missing00000', evidenceSource: 'sms_and_statement' }))).json).toEqual({ error: 'sms_not_available' });
+    noMoney();
+    expect(n(`audit_log WHERE action = 'manual_verify_refused'`)).toBe(4);
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/escalate`, { note: 'no merchant SMS: owner to obtain a fresh statement' })).status).toBe(200);
+    expect(q(`SELECT status, manual_state FROM payment_claims WHERE id = ?`, c.id)).toEqual({ status: 'pending', manual_state: 'escalated' });
+  });
+
+  it('expired text without a captured amount, wrong SMS amount/account, late payment: refused with nothing written', async () => {
+    await manualOn();
+    const u = '7923000003';
+    const c = await open(u);
+    await cbeMerchantSms({ amount: '2,500.00' });
+    const low = smsId();
+    await cbeMerchantSms({ receiver: '7777' });
+    const other = smsId();
+    await cbeMerchantSms();
+    const good = smsId();
+    const rev = await session(REV);
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: low }))).json).toEqual({ error: 'sms_amount_mismatch' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: other }))).json).toEqual({ error: 'sms_account_mismatch' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: good, transactionAt: new Date(T0 - 3 * 3_600_000).toISOString() }))).json).toEqual({ error: 'outside_payment_window' });
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: good, transactionAt: new Date(T0 + 80 * 3_600_000).toISOString() }))).json).toEqual({ error: 'outside_payment_window' });
+    // Text expired and no structured amount captured (incomplete parse): nothing left to confirm independently.
+    db.raw.prepare(`UPDATE sms_candidates SET body = NULL, amount_minor = NULL WHERE id = ?`).run(good);
+    expect((await dash(rev, 'POST', `/cbe/claims/${c.id}/verify`, verifyBody({ smsCandidateId: good, evidenceSource: 'sms_and_statement' }))).json).toEqual({ error: 'evidence_text_expired' });
+    noMoney();
+    expect(claimOf(u)).toMatchObject({ status: 'pending' });
+  });
+
+  it('the phone side: OTP, unauthorized sender and content-free "unparsed"/ambiguous notices never become candidates or credits', async () => {
+    const before = n('sms_candidates');
+    const r = await sendEvents(env, phone, [
+      { eventId: 'otp-0000001', type: 'sms_raw', sender: 'CBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: 'Your OTP code is 123456 for ETB 3,000.00. Do not share it.' },
+      { eventId: 'other-000001', type: 'sms_raw', sender: 'NOTCBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: cbeSms({ amount: '3,000.00' }) },
+      { eventId: 'unparsed-0001', type: 'unparsed', provider: 'cbe', occurredAt: new Date(clock.now() - 5_000).toISOString() },
+    ]);
+    expect(JSON.stringify(r)).toMatch(/not_payment_message/);
+    expect(JSON.stringify(r)).toMatch(/sender_not_authorized/);
+    expect(n('sms_candidates')).toBe(before);
+    expect(n('incoming_credits')).toBe(0);
+    expect(n(`audit_log WHERE action = 'unparsed_sms'`)).toBe(1); // diagnostics only: time and provider, no content
+  });
+});
+
 describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
   it('off by default: a CBE claim takes the automatic path, exactly as before', async () => {
     await register('7922000001');
@@ -313,12 +413,20 @@ describe('A: manual CBE verification (MC-CBE-MANUAL-BACKUP-001)', () => {
     expect(q(`SELECT reserved_by FROM sms_candidates WHERE id = ?`, smsId())).toEqual({ reserved_by: `tg:${REV}` });
     expect(q(`SELECT assigned_to FROM payment_claims WHERE id = ?`, id)).toEqual({ assigned_to: `tg:${REV}` });
     expect((await dash(rev, 'POST', `/cbe/claims/${id}/escalate`, { note: 'amount unclear' })).status).toBe(200);
-    // Retention: past purge_after the matching SMS stays while the case is open, but never more than 7 days longer.
+    // Retention: past purge_after the matching SMS stays while the case is open; its raw text never more than 7 days longer.
     const purge = q<{ purge_after: string }>(`SELECT purge_after FROM sms_candidates WHERE id = ?`, smsId()).purge_after;
     at(Date.parse(purge) - T0 + 86_400_000);
     await runScheduled(env, '*/1 * * * *');
-    expect(n('sms_candidates')).toBe(1);
+    expect(q(`SELECT count(*) n, sum(body IS NOT NULL) txt FROM sms_candidates`)).toEqual({ n: 1, txt: 1 });
     at(Date.parse(purge) - T0 + 8 * 86_400_000);
+    await runScheduled(env, '*/1 * * * *');
+    // 023: the text is gone, the captured provenance stays while the case is open, and the case itself is untouched.
+    expect(q(`SELECT body, amount_minor, account_ref IS NOT NULL acc, device_id IS NOT NULL dev FROM sms_candidates`)).toEqual({ body: null, amount_minor: 300000, acc: 1, dev: 1 });
+    expect(claimOf('7922000081')).toMatchObject({ status: 'pending', route: 'manual' });
+    // Once the case closes, the normal purge removes the row.
+    const owner = await session(OWNER);
+    await dash(owner, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' });
+    expect((await dash(owner, 'POST', `/cbe/claims/${id}/decision`, { code: 'payment_not_found', sourceHealthy: true })).status).toBe(200);
     await runScheduled(env, '*/1 * * * *');
     expect(n('sms_candidates')).toBe(0);
   });
