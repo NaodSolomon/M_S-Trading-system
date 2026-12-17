@@ -124,12 +124,13 @@ tr.sel td{background:rgba(15,123,90,.08)}tr.prio-high td:first-child{box-shadow:
 @media (min-width:1200px){.ws3{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr) minmax(0,1fr)}.ws3 .act{grid-column:auto;position:sticky;top:5.5rem;align-self:start;max-height:calc(100vh - 6.5rem);overflow:auto}}
 .ws-search{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.35rem .5rem;margin:.5rem 0}.ws-search label.f{display:flex;flex-direction:column;font-size:.78rem;color:var(--muted);gap:.15rem}
 .ws-search input,.ws-search select{min-height:2.2rem;padding:0 .45rem;border:1px solid #c9ced6;border-radius:8px;background:var(--card);color:var(--ink);font-size:.86rem;width:100%}
+.table-wrap[data-t=queue] td,.table-wrap[data-t=queue] th{white-space:normal;padding-left:.55rem;padding-right:.55rem}.table-wrap[data-t=queue] td .pill{white-space:nowrap}.table-wrap[data-t=queue] td[data-label=Notes]{min-width:8rem}
 .ws-results{max-height:26rem;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:0 .7rem;margin-top:.5rem}.ws-results .status-row{align-items:flex-start}.ws-results .status-row.chosen{background:rgba(15,123,90,.08);margin:0 -.7rem;padding:.8rem .7rem}
 .ws-results .sms-main{min-width:0}.ws-results .d{display:block}.ws-results .row{flex-wrap:nowrap}
 .fb{margin:.6rem 0 0;font-size:.9rem;font-weight:600}.fb.ok{color:var(--accent)}.fb.error{color:#a5281b}.why{font-size:.84rem;color:var(--ink2);margin:.4rem 0 0}.why:empty{display:none}
 .btn:disabled,.btn:disabled:hover{background:var(--bg);color:var(--muted);border:1px dashed var(--muted);cursor:not-allowed;filter:none;opacity:.85}
 .btn[aria-busy=true]{cursor:progress;opacity:.7}.panel.done{border-color:var(--accent);margin-top:.6rem}
-@media (max-width:640px){.table-wrap[data-t=queue]{overflow:visible;border:0;background:none}.table-wrap[data-t=queue] thead{display:none}.table-wrap[data-t=queue] caption{text-align:left;padding:0 0 .5rem}
+@media (max-width:900px){.table-wrap[data-t=queue]{overflow:visible;border:0;background:none}.table-wrap[data-t=queue] thead{display:none}.table-wrap[data-t=queue] caption{display:block;text-align:left;padding:0 0 .5rem}
 .table-wrap[data-t=queue] table,.table-wrap[data-t=queue] tbody,.table-wrap[data-t=queue] tr,.table-wrap[data-t=queue] td{display:block;width:auto}
 .table-wrap[data-t=queue] tr{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin:0 0 .6rem;padding:.35rem 0}.table-wrap[data-t=queue] td{border:0;padding:.2rem .8rem;white-space:normal}
 .table-wrap[data-t=queue] td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:.72rem;color:var(--muted)}.ws-results .row{flex-wrap:wrap}}
@@ -768,8 +769,14 @@ async function smsView(id, where, keep) {
   } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
 async function wsOpen(id) {
+  // Switching case: the previous case's form goes at once, so nothing can be typed into it while the next one loads.
+  if (desk.open !== id && $('desk-ws')) { desk.detail = null; $('desk-ws').replaceChildren(el('p', { class: 'note', role: 'status' }, 'Loading case…')); }
   desk.open = id; desk.done = null; desk.find.page = 0;
-  try { desk.detail = await deskGet('/dashboard/api/cbe/claims/' + encodeURIComponent(id)); wsRender(); deskRender(); wsFind(); } catch (e) { if (!desk.signedOut) deskErr(e); }
+  try {
+    const d = await deskGet('/dashboard/api/cbe/claims/' + encodeURIComponent(id));
+    if (desk.open !== id) return; // another case was opened meanwhile: this answer is stale
+    desk.detail = d; wsRender(); deskRender(); wsFind();
+  } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
 /** 032E: the result of an action, next to the buttons that caused it (also announced to screen readers). */
 const wsFb = (text, kind) => { const n = $('ws-fb'); if (n) n.replaceChildren(el('div', { class: 'fb ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, text)); };

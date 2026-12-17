@@ -1,0 +1,7 @@
+[
+  "New SMS arrived during review: rows 100, existing row nodes kept: 99, open SMS still open: true, window scroll 482 (set 420)",
+  "Typed note after two refreshes: “Checking the statement for this customer”; evidence list scroll 300 (set 300)",
+  "Reviewer 2 took the case: Another reviewer holds this case (tg:9310003). Actions are disabled until it is released.",
+  "Reviewer 2 released it: Not taken yet: take the case before verifying. Live: updates every 3 seconds.",
+  "Reviewer 2 completed it: This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled.; note still typed: true"
+]

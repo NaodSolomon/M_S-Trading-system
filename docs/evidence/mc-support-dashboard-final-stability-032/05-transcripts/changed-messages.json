@@ -1,0 +1,15 @@
+{
+  "manual_wrong_account": {
+    "ids": "P-032-01",
+    "approved": false,
+    "en": "⚠️ We could not verify that this payment was received through our designated receiving account. Please check your receipt or contact customer support.",
+    "am": "⚠️ ይህ ክፍያ በተመደበው የመቀበያ ሂሳባችን በኩል መድረሱን ማረጋገጥ አልቻልንም። እባክዎ ደረሰኝዎን ያረጋግጡ ወይም የደንበኞች ድጋፍን ያነጋግሩ።"
+  },
+  "manual_failed": {
+    "ids": "P-032-02",
+    "approved": false,
+    "en": "⚠️ We could not confirm that this transaction was successfully completed. Please check its status with your payment provider or contact customer support.",
+    "am": "⚠️ ይህ ግብይት በተሳካ ሁኔታ መጠናቀቁን ማረጋገጥ አልቻልንም። እባክዎ የግብይቱን ሁኔታ ከክፍያ አገልግሎት ሰጪዎ ጋር ያረጋግጡ ወይም የደንበኞች ድጋፍን ያነጋግሩ።"
+  },
+  "note": "Amharic: template review only; not checked by a fluent speaker."
+}

@@ -1,0 +1,86 @@
+{
+  "facts": {
+    "enrollments": 70,
+    "cbeSms": 199,
+    "sameAmount3000Sms": 170,
+    "openManualCases": 35,
+    "allocations": 28,
+    "prices": [
+      {
+        "pricing_basis": "influencer1_link",
+        "price_minor": 300000,
+        "n": 23
+      },
+      {
+        "pricing_basis": "influencer2",
+        "price_minor": 300000,
+        "n": 22
+      },
+      {
+        "pricing_basis": "client_ads",
+        "price_minor": 315000,
+        "n": 25
+      }
+    ],
+    "inviteOutbox": [
+      {
+        "status": "ambiguous",
+        "n": 1
+      },
+      {
+        "status": "failed",
+        "n": 1
+      },
+      {
+        "status": "pending",
+        "n": 1
+      },
+      {
+        "status": "sent",
+        "n": 25
+      }
+    ],
+    "seedFailures": [],
+    "delivery_failed": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "failed",
+          "attempts": 5
+        }
+      ]
+    },
+    "delivery_unknown": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "ambiguous",
+          "attempts": 1
+        }
+      ]
+    },
+    "delivery_queued": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "sent",
+          "attempts": 1
+        }
+      ]
+    },
+    "duplicateVerifyByApi": {
+      "status": 409,
+      "error": "competing_claim"
+    }
+  },
+  "notes": []
+}

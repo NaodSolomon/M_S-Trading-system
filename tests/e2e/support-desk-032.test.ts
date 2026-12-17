@@ -2,7 +2,7 @@
 // as 030/030B: app.request behind page.route, Playwright's clock drives the 3-second timer, every poll forced to a full 200 answer).
 // FICTIONAL evidence only, in-memory database, mock Telegram. Plus server-level tests that need no browser.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import { app } from '../../apps/worker/src/index.ts';
 import { clock, type Env } from '../../apps/worker/src/core.ts';
 import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
@@ -65,7 +65,7 @@ beforeEach(async () => {
   ({ env, db } = makeEnv(ENV));
   clock.now = () => T0;
   phone = await pairDevice(env);
-  Object.assign(net, { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null });
+  Object.assign(net, { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null });
   expect((await dash(await session(OWNER), 'POST', '/cbe/mode', { manual: true })).status).toBe(200);
 });
 
@@ -102,6 +102,14 @@ describe('032: server-side search, concurrency and customer notices', { timeout:
     const r1 = (await s('')).json as unknown as { results: { id: string; reservedForCase: boolean; reservedByMe: boolean }[] };
     expect(r1.results[0]).toMatchObject({ id: oldest.id, reservedForCase: true, reservedByMe: true });
     expect(((await s('state=reserved')).json as unknown as typeof r0).results.map((x) => x.id)).toEqual([oldest.id]);
+    // An SMS another case holds ranks below the usable ones, even when it is the closest in time.
+    const id2 = await caseFor('7932000003', 'FT26SYN0002B');
+    expect((await dash(rev, 'POST', `/cbe/claims/${id2}/lease`, { action: 'take' })).status).toBe(200);
+    const rr = await dash(rev, 'POST', `/cbe/sms/${newest}/reserve`, { claimId: id2, action: 'reserve' });
+    expect(rr.status).toBe(200);
+    const r2 = ((await s('')).json as unknown as typeof r0).results.map((x) => x.id);
+    expect(r2[0]).toBe(oldest.id); // still this case's own reservation first
+    expect(r2.slice(0, 25)).not.toContain(newest); // held for case 2: pushed below the 103 usable 3,000 ETB SMS
     // Search is reviewer-only.
     expect((await call(env, 'GET', `/dashboard/api/cbe/sms`)).status).toBe(401);
   });
@@ -167,7 +175,11 @@ describe('032: server-side search, concurrency and customer notices', { timeout:
 });
 
 // ---- the browser --------------------------------------------------------------------------------------------------------
-const available = await chromium.launch().then(
+// Chromium by default; PW_BROWSER=firefox or webkit runs the same browser tests in that engine (when installed);
+// PW_EXECUTABLE points at a specific installed build of it.
+const launchOpts = process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : {};
+const engine = { chromium, firefox, webkit }[process.env.PW_BROWSER ?? 'chromium'] ?? chromium;
+const available = await engine.launch(launchOpts).then(
   (b) => (b.close(), true),
   () => false,
 );
@@ -175,9 +187,9 @@ if (!available) console.warn('support-desk-032 browser tests SKIPPED: no Chromiu
 const t = available ? it : it.skip;
 let browser: Browser;
 let page: Page;
-const net: { state: number; customers: number; search: number; verify: number; failState: number; holdSearch: Promise<void> | null } = { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null };
+const net: { state: number; customers: number; search: number; verify: number; failState: number; holdSearch: Promise<void> | null; holdDetail: Promise<void> | null } = { state: 0, customers: 0, search: 0, verify: 0, failState: 0, holdSearch: null, holdDetail: null };
 beforeAll(async () => {
-  if (available) browser = await chromium.launch();
+  if (available) browser = await engine.launch(launchOpts);
 });
 afterAll(async () => {
   await browser?.close();
@@ -185,7 +197,8 @@ afterAll(async () => {
 
 async function open(tgId: string, viewport = { width: 1440, height: 900 }) {
   const ctx = await browser.newContext({ viewport });
-  const [name, value] = (await session(tgId)).split('=') as [string, string];
+  const cookie = await session(tgId);
+  const [name, value] = cookie.split('=') as [string, string];
   await ctx.addCookies([{ name, value, url: ORIGIN }]);
   page = await ctx.newPage();
   page.on('dialog', (d) => void d.accept());
@@ -193,6 +206,8 @@ async function open(tgId: string, viewport = { width: 1440, height: 900 }) {
     const req = route.request();
     const url = new URL(req.url());
     const headers = await req.allHeaders();
+    // The installed WebKit build leaves cookies out of intercepted request headers; the browser still holds this one.
+    if (!headers.cookie && ctx.cookies && (await ctx.cookies(ORIGIN)).some((c) => c.name === name)) headers.cookie = cookie;
     const isState = url.pathname === '/dashboard/api/cbe/state';
     if (isState) delete headers['if-none-match'];
     if (isState && net.failState > 0) {
@@ -201,6 +216,7 @@ async function open(tgId: string, viewport = { width: 1440, height: 900 }) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'temporarily unavailable' }) });
     }
     if (url.pathname === '/dashboard/api/cbe/sms' && net.holdSearch) await net.holdSearch; // an answer that arrives late
+    if (/^\/dashboard\/api\/cbe\/claims\/[^/]+$/.test(url.pathname) && net.holdDetail) await net.holdDetail;
     if (/\/verify$/.test(url.pathname)) net.verify++;
     const r = await app.request(url.pathname + url.search, { method: req.method(), headers, body: req.postData() ?? undefined }, env);
     const body = Buffer.from(await r.arrayBuffer());
@@ -425,13 +441,36 @@ describe('032: the Support desk reconciles in place, searches all evidence and t
     await page.context().close();
   });
 
-  t('032D: phones (360/390/430) and a tablet show the queue as cards without side-scroll; the workspace actions stay reachable', async () => {
+  t('032A: opening another case removes the previous case form at once; a late answer for a case no longer open is ignored', async () => {
+    const a = await caseFor('7932000601', 'FT26SYN0001A');
+    const b = await caseFor('7932000602', 'FT26SYN0002B');
+    const c = await caseFor('7932000603', 'FT26SYN0003C');
+    await open(REV);
+    await page.locator(`[data-key="rev:${a}"]`).click();
+    await ws('#ws-note').fill('note for case A');
+    let release!: () => void;
+    net.holdDetail = new Promise((r) => (release = r));
+    await page.locator(`[data-key="rev:${b}"]`).click();
+    expect(await page.locator('#desk-ws #ws-note').count()).toBe(0); // case A's form is gone while B loads
+    expect(await page.locator('#desk-ws').textContent()).toContain('Loading case');
+    net.holdDetail = null;
+    await page.locator(`[data-key="rev:${c}"]`).click(); // C opened before B's answer arrives
+    await ws('#ws-note').waitFor();
+    release();
+    await sleep(300);
+    expect(await page.locator('#desk-ws').textContent()).toContain('7932000603'); // B's late answer did not replace C
+    expect(await page.locator('#desk-ws').textContent()).not.toContain('7932000602');
+    await page.context().close();
+  });
+
+  t('032D: phones and tablet (360/390/430/820) show the queue as cards; desktop (1280/1440) fits the table without side-scroll; the workspace actions stay reachable', async () => {
     await smsBatch(3);
     const id = await caseFor('7932000501', 'FT26SYN0001A');
-    for (const width of [360, 390, 430, 820]) {
+    for (const width of [360, 390, 430, 820, 1280, 1440]) {
       await open(REV, { width, height: 844 });
       expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), `${width} page`).toBe(true);
-      if (width < 640) expect(await page.locator('#desk-body .table-wrap[data-t="queue"] thead').isVisible()).toBe(false);
+      if (width <= 900) expect(await page.locator('#desk-body .table-wrap[data-t="queue"] thead').isVisible()).toBe(false); // cards
+      else expect(await page.locator('#desk-body .table-wrap[data-t="queue"]').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${width} queue fits`).toBe(true);
       await page.locator(`[data-key="rev:${id}"]`).click();
       await ws('#ws-results [data-sms]').first().waitFor();
       expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), `${width} workspace`).toBe(true);

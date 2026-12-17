@@ -1,0 +1,208 @@
+{
+  "note": "LOCAL measurements: Node + in-memory SQLite + headless Chromium on the development PC, fictional data. Not Cloudflare, D1 or real-phone numbers.",
+  "dataset": {
+    "enrollments": 70,
+    "cbeSms": 199,
+    "sameAmount3000Sms": 170,
+    "openManualCases": 35,
+    "allocations": 28,
+    "prices": [
+      {
+        "pricing_basis": "influencer1_link",
+        "price_minor": 300000,
+        "n": 23
+      },
+      {
+        "pricing_basis": "influencer2",
+        "price_minor": 300000,
+        "n": 22
+      },
+      {
+        "pricing_basis": "client_ads",
+        "price_minor": 315000,
+        "n": 25
+      }
+    ],
+    "inviteOutbox": [
+      {
+        "status": "ambiguous",
+        "n": 1
+      },
+      {
+        "status": "failed",
+        "n": 1
+      },
+      {
+        "status": "pending",
+        "n": 1
+      },
+      {
+        "status": "sent",
+        "n": 25
+      }
+    ],
+    "seedFailures": [],
+    "delivery_failed": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "failed",
+          "attempts": 5
+        }
+      ]
+    },
+    "delivery_unknown": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "ambiguous",
+          "attempts": 1
+        }
+      ]
+    },
+    "delivery_queued": {
+      "claimStatus": "approved",
+      "reason": null,
+      "telegramPaused": false,
+      "messages": [
+        {
+          "what": "invitation",
+          "status": "sent",
+          "attempts": 1
+        }
+      ]
+    },
+    "duplicateVerifyByApi": {
+      "status": 409,
+      "error": "competing_claim"
+    }
+  },
+  "page": [
+    {
+      "page": "030B (a54db59)",
+      "view": "Merchant SMS tab, 100 newest SMS, unchanged data, 30 s (≈10 refreshes)",
+      "rowsShown": 100,
+      "domNodesAddedPerRefresh": 24,
+      "domNodesRemovedPerRefresh": 24,
+      "scriptMsPerRefresh": 1.83,
+      "layoutMsPerRefresh": 0.98,
+      "styleRecalcMsPerRefresh": 0.43,
+      "layoutCountPerRefresh": 4
+    },
+    {
+      "page": "032",
+      "view": "Merchant SMS tab, 100 newest SMS, unchanged data, 30 s (≈10 refreshes)",
+      "rowsShown": 100,
+      "domNodesAddedPerRefresh": 1,
+      "domNodesRemovedPerRefresh": 1,
+      "scriptMsPerRefresh": 1.17,
+      "layoutMsPerRefresh": 0.21,
+      "styleRecalcMsPerRefresh": 0.03,
+      "layoutCountPerRefresh": 1
+    }
+  ],
+  "server": [
+    {
+      "what": "refresh, full answer",
+      "path": "/dashboard/api/cbe/state",
+      "status": 200,
+      "bytes": 59151,
+      "p50ms": 2.8,
+      "p95ms": 3.52
+    },
+    {
+      "what": "refresh, unchanged (304)",
+      "path": "/dashboard/api/cbe/state",
+      "status": 304,
+      "bytes": 0,
+      "p50ms": 2.36,
+      "p95ms": 2.75
+    },
+    {
+      "what": "workspace search, default ranking",
+      "path": "/dashboard/api/cbe/sms?claim=…",
+      "status": 200,
+      "bytes": 9873,
+      "p50ms": 0.88,
+      "p95ms": 1.13
+    },
+    {
+      "what": "search by amount",
+      "path": "/dashboard/api/cbe/sms?claim=…&amount=3000",
+      "status": 200,
+      "bytes": 9873,
+      "p50ms": 0.84,
+      "p95ms": 1.02
+    },
+    {
+      "what": "search page 5",
+      "path": "/dashboard/api/cbe/sms?claim=…&page=5",
+      "status": 200,
+      "bytes": 9878,
+      "p50ms": 0.87,
+      "p95ms": 1.1
+    },
+    {
+      "what": "claim detail",
+      "path": "/dashboard/api/cbe/claims/c_uz2bpwwcaa84",
+      "status": 200,
+      "bytes": 10776,
+      "p50ms": 1.05,
+      "p95ms": 1.42
+    },
+    {
+      "what": "take case",
+      "path": "",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 0.62,
+      "p95ms": null
+    },
+    {
+      "what": "reserve SMS",
+      "path": "",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 0.6,
+      "p95ms": null
+    },
+    {
+      "what": "release SMS",
+      "path": "",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 0.41,
+      "p95ms": null
+    },
+    {
+      "what": "release case",
+      "path": "",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 0.39,
+      "p95ms": null
+    },
+    {
+      "what": "verify (allocation, entitlement, invitation queued)",
+      "path": "",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 1.47,
+      "p95ms": null
+    },
+    {
+      "what": "3 reviewer sessions polling at once (all three answered)",
+      "path": "/dashboard/api/cbe/state",
+      "status": 200,
+      "bytes": 0,
+      "p50ms": 7.22,
+      "p95ms": null
+    }
+  ]
+}

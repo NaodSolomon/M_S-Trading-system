@@ -82,7 +82,7 @@ const selectionOf = (s: { credit_id: unknown; verification_status: string; reser
 /**
  * 032C: every CBE merchant SMS a reviewer may inspect, searched and paged on the server (25 a page, never the text). With a case,
  * the order is a SUGGESTION only: the SMS reserved for this case, then an SMS that itself carries the customer's reference, then the
- * exact fee closest in time to the customer's submission, then the rest. Amount and time never prove identity; verifyManual decides.
+ * exact fee closest in time to the customer's submission, then the rest; SMS another case holds come after the usable ones. Amount and time never prove identity; verifyManual decides.
  */
 export async function searchMerchantSms(env: Env, actor: string, o: SmsSearch) {
   const db = env.DB;
@@ -108,9 +108,9 @@ export async function searchMerchantSms(env: Env, actor: string, o: SmsSearch) {
   if (st) { where.push(st[0]); args.push(...st.slice(1)); }
   for (const [sql, v] of filters) if (v) { where.push(sql); args.push(v); }
   const order = claim
-    ? `(s.reserved_for = ?) DESC, (s.reference_norm IS NOT NULL AND s.reference_norm = ?) DESC, (s.amount_minor = ?) DESC, abs(julianday(s.occurred_at) - julianday(?)), s.id`
+    ? `(s.reserved_for IS ?) DESC, (coalesce(s.reserved_until, '') > ?) ASC, (s.reference_norm IS NOT NULL AND s.reference_norm IS ?) DESC, (s.amount_minor = ?) DESC, abs(julianday(s.occurred_at) - julianday(?)), s.id`
     : 's.occurred_at DESC, s.id';
-  const orderArgs = claim ? [claim.id, claim.reference_norm, claim.price_minor, claim.created_at] : [];
+  const orderArgs = claim ? [claim.id, now, claim.reference_norm, claim.price_minor, claim.created_at] : []; // held for another case: below the usable ones
   const rows = await db
     .prepare(
       `SELECT s.id, s.device_id, s.occurred_at, s.amount_minor, s.account_ref, s.reference_norm, s.verification_status, s.credit_id, s.reserved_by, s.reserved_for, s.reserved_until,

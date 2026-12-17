@@ -1,0 +1,258 @@
+[
+  {
+    "file": "02-dashboard-desktop/A01-queue-populated.png",
+    "id": "A01-queue-populated",
+    "title": "Populated verification queue",
+    "action": "Reviewer opens Support › CBE manual queue.",
+    "expected": "Longest waiting first; Normal/High/Critical pills; notes column readable; on a phone each case is a card (no side-scroll).",
+    "actual": "35 cases listed; page wider than screen: false"
+  },
+  {
+    "file": "02-dashboard-desktop/A04-workspace-compact.png",
+    "id": "A04-workspace-compact",
+    "title": "Complete compact verification workspace (three areas)",
+    "action": "Press Review on a case.",
+    "expected": "Customer evidence (untrusted), merchant evidence search with a bounded list, verification and decisions with sticky actions.",
+    "actual": "Showing 1–25 (more on the next page)"
+  },
+  {
+    "file": "02-dashboard-desktop/A04-workspace-compact-fullpage.png",
+    "id": "A04-workspace-compact",
+    "title": "Compact workspace, whole page",
+    "action": "Scroll the page.",
+    "expected": "The page no longer runs through 20 full SMS before the decision buttons.",
+    "actual": ""
+  },
+  {
+    "file": "02-dashboard-desktop/A03-many-same-amount.png",
+    "id": "A03-many-same-amount",
+    "title": "Many same-amount SMS suggestions (bounded, ranked, paginated)",
+    "action": "Read the merchant evidence list.",
+    "expected": "25 per page, closest in time to the customer’s submission first; “No FT reference in this SMS” shown honestly.",
+    "actual": "Showing 1–25 (more on the next page)"
+  },
+  {
+    "file": "02-dashboard-desktop/A02-searchable-selection.png",
+    "id": "A02-searchable-selection",
+    "title": "Searchable SMS selection (amount and time filter)",
+    "action": "Type the fee and a “from” time; press Enter.",
+    "expected": "Only matching SMS; filters stay typed through refreshes.",
+    "actual": "Showing 1–9"
+  },
+  {
+    "file": "03-dashboard-mobile/A01-queue-populated-mobile.png",
+    "id": "A01-queue-populated",
+    "title": "Populated verification queue",
+    "action": "Reviewer opens Support › CBE manual queue.",
+    "expected": "Longest waiting first; Normal/High/Critical pills; notes column readable; on a phone each case is a card (no side-scroll).",
+    "actual": "35 cases listed; page wider than screen: false"
+  },
+  {
+    "file": "03-dashboard-mobile/A04-workspace-compact-mobile.png",
+    "id": "A04-workspace-compact",
+    "title": "Complete compact verification workspace (three areas)",
+    "action": "Press Review on a case.",
+    "expected": "Customer evidence (untrusted), merchant evidence search with a bounded list, verification and decisions with sticky actions.",
+    "actual": "Showing 1–25 (more on the next page)"
+  },
+  {
+    "file": "03-dashboard-mobile/A04-workspace-compact-mobile-fullpage.png",
+    "id": "A04-workspace-compact",
+    "title": "Compact workspace, whole page",
+    "action": "Scroll the page.",
+    "expected": "The page no longer runs through 20 full SMS before the decision buttons.",
+    "actual": ""
+  },
+  {
+    "file": "03-dashboard-mobile/A03-many-same-amount-mobile.png",
+    "id": "A03-many-same-amount",
+    "title": "Many same-amount SMS suggestions (bounded, ranked, paginated)",
+    "action": "Read the merchant evidence list.",
+    "expected": "25 per page, closest in time to the customer’s submission first; “No FT reference in this SMS” shown honestly.",
+    "actual": "Showing 1–25 (more on the next page)"
+  },
+  {
+    "file": "03-dashboard-mobile/A02-searchable-selection-mobile.png",
+    "id": "A02-searchable-selection",
+    "title": "Searchable SMS selection (amount and time filter)",
+    "action": "Type the fee and a “from” time; press Enter.",
+    "expected": "Only matching SMS; filters stay typed through refreshes.",
+    "actual": "Showing 1–9"
+  },
+  {
+    "file": "02-dashboard-desktop/A10-disabled-explained.png",
+    "id": "A10-disabled-explained",
+    "title": "Disabled actions with an explanation",
+    "action": "Open a case without taking it.",
+    "expected": "Verify is visibly disabled (dashed, muted) and says “Take this case before verifying.”",
+    "actual": "Verify is unavailable: Take this case before verifying."
+  },
+  {
+    "file": "02-dashboard-desktop/A05-sms-expanded.png",
+    "id": "A05-sms-expanded",
+    "title": "Expanded merchant SMS inside the workspace",
+    "action": "Press “View text” on a result.",
+    "expected": "Full SMS and “Open official receipt” (new tab); stays open through refreshes.",
+    "actual": ""
+  },
+  {
+    "file": "02-dashboard-desktop/A06-sms-reserved.png",
+    "id": "A06-sms-reserved",
+    "title": "Selected and reserved SMS",
+    "action": "Take the case, then “Reserve for this case”.",
+    "expected": "Row marked reserved for this case; its ID fills the form; others cannot use it.",
+    "actual": "form SMS = sc_fvdiktys8w8f"
+  },
+  {
+    "file": "02-dashboard-desktop/A07-incorrect-amount-inline.png",
+    "id": "A07-incorrect-amount-inline",
+    "title": "Incorrect amount refused, explained beside the buttons",
+    "action": "Enter a lower credited amount and press Verify.",
+    "expected": "Readable sentence next to the buttons; no allocation.",
+    "actual": "The credited amount is less than the required enrollment fee."
+  },
+  {
+    "file": "02-dashboard-desktop/A08-approval-queued.png",
+    "id": "A08-approval-queued",
+    "title": "Successful approval: decision recorded, invitation queued",
+    "action": "Correct the amount and press Verify.",
+    "expected": "“Payment verified and allocated”; Invitation: queued (not “customer told”); buttons locked.",
+    "actual": "Payment verified and allocated. Claim status: approved.Invitation: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A08-approval-accepted.png",
+    "id": "A08-approval-accepted",
+    "title": "Successful approval: Telegram accepted the invitation",
+    "action": "Wait for the outbox to send (mock Telegram).",
+    "expected": "“accepted by Telegram (this does not prove the customer has read it)”.",
+    "actual": "Payment verified and allocated. Claim status: approved.Invitation: accepted by Telegram (this does not prove the customer has read it)"
+  },
+  {
+    "file": "02-dashboard-desktop/A09-duplicate-prevented.png",
+    "id": "A09-duplicate-prevented",
+    "title": "Duplicate payment prevention",
+    "action": "Another customer typed a reference that is already paid; the reviewer enters that payment’s (already allocated) SMS.",
+    "expected": "“used (read-only)”; Verify disabled with “This transaction has already been used”; the server refuses regardless.",
+    "actual": "You hold this case. Live: updates every 3 seconds. | Verify is unavailable: This transaction has already been used."
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-insufficient_amount.png",
+    "id": "A11-reject-insufficient_amount",
+    "title": "Decision: Reject: insufficient amount",
+    "action": "Take the case and press “Reject: insufficient amount”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Reject: insufficient amount: decision recorded. Customer notification queued. | Reject: insufficient amount: decision recorded. Claim status: rejected (insufficient_amount).Customer notification: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-transaction_already_used.png",
+    "id": "A11-reject-transaction_already_used",
+    "title": "Decision: Reject: transaction already used",
+    "action": "Take the case and press “Reject: transaction already used”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Reject: transaction already used: decision recorded. Customer notification queued. | Reject: transaction already used: decision recorded. Claim status: rejected (transaction_already_used).Customer notification: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-payment_not_found.png",
+    "id": "A11-reject-payment_not_found",
+    "title": "Decision: Reject: payment not found",
+    "action": "Take the case and press “Reject: payment not found”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Reject: payment not found: decision recorded. Customer notification queued. | Reject: payment not found: decision recorded. Claim status: rejected (payment_not_found).Customer notification: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-wrong_receiving_account.png",
+    "id": "A11-reject-wrong_receiving_account",
+    "title": "Decision: Reject: wrong receiving account",
+    "action": "Take the case and press “Reject: wrong receiving account”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Reject: wrong receiving account: decision recorded. Customer notification queued. | Reject: wrong receiving account: decision recorded. Claim status: rejected (wrong_receiving_account).Customer notification: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-failed_payment.png",
+    "id": "A11-reject-failed_payment",
+    "title": "Decision: Reject: failed, reversed or invalid",
+    "action": "Take the case and press “Reject: failed, reversed or invalid”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Reject: failed, reversed or invalid: decision recorded. Customer notification queued. | Reject: failed, reversed or invalid: decision recorded. Claim status: rejected (failed_payment).Customer notification: queued"
+  },
+  {
+    "file": "02-dashboard-desktop/A11-reject-resubmission_requested.png",
+    "id": "A11-reject-resubmission_requested",
+    "title": "Decision: Request clearer receipt or reference",
+    "action": "Take the case and press “Request clearer receipt or reference”.",
+    "expected": "Result beside the buttons; case leaves the queue; customer message queued.",
+    "actual": "Request clearer receipt or reference: decision recorded. Customer notification queued. | Request clearer receipt or reference: decision recorded. Claim status: rejected (resubmission_requested).Customer notification: queued"
+  },
+  {
+    "file": "03-dashboard-mobile/A12-approval-mobile.png",
+    "id": "A12-approval",
+    "title": "Phone: successful approval",
+    "action": "On a 390 px phone: take, reserve, fill, Verify.",
+    "expected": "Result and delivery status visible where the reviewer tapped.",
+    "actual": "Payment verified and allocated. Claim status: approved.Invitation: queued"
+  },
+  {
+    "file": "03-dashboard-mobile/A13-rejection-mobile.png",
+    "id": "A13-rejection",
+    "title": "Phone: rejection",
+    "action": "On a phone: take, “Reject: wrong receiving account”.",
+    "expected": "Result beside the buttons.",
+    "actual": "Reject: wrong receiving account: decision recorded. Customer notification queued."
+  },
+  {
+    "file": "02-dashboard-desktop/A14-other-reviewer-takes.png",
+    "id": "A14-other-reviewer-takes",
+    "title": "Another reviewer takes the case",
+    "action": "Reviewer 2 takes the case this reviewer has open.",
+    "expected": "“Another reviewer holds this case”; Verify and decisions disabled (Take stays pressable: the server refuses it and the page says so).",
+    "actual": "Another reviewer holds this case (tg:9310003). Actions are disabled until it is released. | Verify is unavailable: Another reviewer currently holds this case."
+  },
+  {
+    "file": "02-dashboard-desktop/A15-other-reviewer-releases.png",
+    "id": "A15-other-reviewer-releases",
+    "title": "Another reviewer releases the case",
+    "action": "Reviewer 2 releases it.",
+    "expected": "Only “Take case” comes back; Verify still says to take the case first.",
+    "actual": "Not taken yet: take the case before verifying. Live: updates every 3 seconds. | Verify is unavailable: Take this case before verifying."
+  },
+  {
+    "file": "02-dashboard-desktop/A16-other-reviewer-completes.png",
+    "id": "A16-other-reviewer-completes",
+    "title": "Another reviewer completes the case while it is open here",
+    "action": "Reviewer 2 verifies the case this reviewer is looking at.",
+    "expected": "“no longer open”; every action disabled; no second allocation possible.",
+    "actual": "This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled."
+  },
+  {
+    "file": "02-dashboard-desktop/A17-expired-sms-text.png",
+    "id": "A17-expired-sms-text",
+    "title": "Expired SMS text is not shown",
+    "action": "Search SMS older than 30 days (state: all) and open one.",
+    "expected": "No raw text in the page: “Text expired under the retention policy”.",
+    "actual": "2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_32gzrzqbhjcgNo FT reference in this SMS: open the official receipt (View text) to read it.Text expired under the retention policy. Captured facts remain: use \"Merchant SMS + merchant statement\" with a fresh statement, or escalate to the owner.No official receipt link in this SMS: check the merchant statement. Never guess a reference.HideView textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_a3gq3mvphvqqNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_g569hyru7pezNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_gi3if2hjssc5No FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_i78aawq9evrgNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_m98c3qza89ryNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_qcvbxes4mzhdNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_qubyqhv8ugv8No FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_wt3uajs834f3No FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 3,000.00 ETB · exact feeaccount …2065 · Available · sc_xkhm84ft5xgjNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 2,850.00 ETBaccount …2065 · Available · sc_bn769hp77e9kNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 2,850.00 ETBaccount …2065 · Available · sc_d7svg6tgnv3qNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 2,850.00 ETBaccount …2065 · Available · sc_eve56s6ym4f8No FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 2,850.00 ETBaccount …2065 · Available · sc_t8hj3xyej7x9No FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case2026-11-12 11:59 EAT · 2,850.00 ETBaccount …2065 · Available · sc_xasru26m6a8mNo FT reference in this SMS: open the official receipt (View text) to read it.View textReserve for this case"
+  },
+  {
+    "file": "02-dashboard-desktop/A19-theme-classic.png",
+    "id": "A19-theme-classic",
+    "title": "Classic theme",
+    "action": "Workspace in the Classic theme.",
+    "expected": "Same layout; disabled buttons distinct.",
+    "actual": "classic"
+  },
+  {
+    "file": "02-dashboard-desktop/A20-theme-midnight.png",
+    "id": "A20-theme-midnight",
+    "title": "Midnight theme",
+    "action": "Workspace in the Midnight theme.",
+    "expected": "Same layout; disabled buttons distinct.",
+    "actual": "midnight"
+  },
+  {
+    "file": "02-dashboard-desktop/A18-session-expired.png",
+    "id": "A18-session-expired",
+    "title": "Session expired during verification",
+    "action": "The 8-hour session ends (or sign-out elsewhere) while a case is open.",
+    "expected": "Merchant SMS and customer evidence removed from the page; a sign-in link; nothing submitted.",
+    "actual": "Your dashboard session has ended. Merchant SMS and receipts were removed from this page and nothing was submitted. Open a new dashboard link from the bot (/dashboard) to sign in again.Sign in | evidence rows left: 0"
+  }
+]
