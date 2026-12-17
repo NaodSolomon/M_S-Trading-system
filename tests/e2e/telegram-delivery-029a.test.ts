@@ -150,6 +150,13 @@ describe('029A Task 2: the shared pause covers direct webhook replies', () => {
     expect(sends(u)).toHaveLength(3); // the refused attempt (the mock logs it) + the two kept replies, each delivered once
   });
 
+  it('secrets and admin output are never stored: /dashboard login links and /paircode codes refused by a pause are dropped', async () => {
+    db.raw.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)`).run(TELEGRAM_PAUSE_KEY, String(t + 60_000));
+    for (const text of ['/dashboard', '/paircode', '/stats']) expect((await webhook(env, msg(ADMIN, text))).status).toBe(200);
+    expect(n(`outbox WHERE kind = 'reply'`)).toBe(0);
+    expect(n(`outbox WHERE payload LIKE '%/dashboard/login%' OR payload LIKE '%pairing code%'`)).toBe(0);
+  });
+
   it('a timeout on an inline reply is not re-sent (it may have arrived)', async () => {
     const u = '8200000202';
     mockTelegram.fail = (m) => (m === 'sendMessage' ? new TelegramUncertainError('sendMessage', 'timeout') : undefined);

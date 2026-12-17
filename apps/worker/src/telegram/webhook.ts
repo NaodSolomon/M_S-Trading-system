@@ -29,7 +29,8 @@ export interface Update {
   chat_join_request?: JoinRequest;
 }
 
-async function reply(env: Env, chatId: string, r: BotReply) {
+/** `keep`: a refused (429) reply may be stored in the outbox for later. Never for secrets or admin output (login links, pairing codes). */
+async function reply(env: Env, chatId: string, r: BotReply, keep = true) {
   if (r === '') return void (await releaseChat(env.DB, chatId)); // a handler that already sent its own message (the video), or the invitation answers
   try {
     await sendReply(env, chatId, r);
@@ -37,7 +38,7 @@ async function reply(env: Env, chatId: string, r: BotReply) {
     // Replies are best-effort; state changes were already committed and audited. 029A: a reply Telegram refused with 429 (or held
     // by the shared pause) was not delivered, so it is kept in the outbox and sent once the pause ends. The webhook still answers
     // at once. A timeout or lost answer may have been delivered: not re-sent.
-    if (e instanceof TelegramApiError && e.code === 429) {
+    if (keep && e instanceof TelegramApiError && e.code === 429) {
       await outboxStmt(env.DB, 'reply', `reply:${randomId('', 16)}`, { chatId, reply: r, fromPart: (e as { sentParts?: number }).sentParts ?? 0 }).run();
     }
   } finally {
@@ -68,14 +69,14 @@ async function update(env: Env, u: Update) {
   const admin = isAdmin(env, from);
 
   // Admin messages stay English (M24-M29 and the admin command set).
-  if (cmd === 'help' && admin) return reply(env, from, `${(await commands.help!(env, `admin:${from}`, [])) as string}\n\nCustomer commands:\n${CUSTOMER_HELP}`);
-  if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from));
+  if (cmd === 'help' && admin) return reply(env, from, `${(await commands.help!(env, `admin:${from}`, [])) as string}\n\nCustomer commands:\n${CUSTOMER_HELP}`, false);
+  if (cmd === 'dashboard') return reply(env, from, await dashboardLoginCommand(env, from), false); // a one-time login link: never stored
   if (cmd === 'videoid') {
     if (!admin) {
       await audit(env.DB, `tg:${from}`, 'admin_denied', cmd);
       return reply(env, from, await unknownCommand(env, who));
     }
-    return reply(env, from, videoIdentifier(m.reply_to_message));
+    return reply(env, from, videoIdentifier(m.reply_to_message), false);
   }
   const customer = Object.hasOwn(customerCommands, cmd) ? customerCommands[cmd] : undefined;
   if (customer) return reply(env, from, await customer(env, who, args));
@@ -85,7 +86,7 @@ async function update(env: Env, u: Update) {
     if (handler) await audit(env.DB, `tg:${from}`, 'admin_denied', cmd);
     return reply(env, from, await unknownCommand(env, who));
   }
-  await reply(env, from, await handler(env, `admin:${from}`, args));
+  await reply(env, from, await handler(env, `admin:${from}`, args), false); // admin output (e.g. /paircode codes) is never stored
 }
 
 /**
