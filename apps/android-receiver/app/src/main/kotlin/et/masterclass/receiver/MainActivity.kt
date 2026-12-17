@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import et.masterclass.receiver.parser.InboxRecovery
 import et.masterclass.receiver.parser.Json
 import et.masterclass.receiver.parser.ReceiverState
 import et.masterclass.receiver.parser.ReceiverStatus
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var settings: LinearLayout
     private lateinit var settingsToggle: TextView
     private lateinit var permissionButton: Button
+    private lateinit var recoverButton: Button
     private lateinit var captureText: TextView
     private lateinit var captureButton: Button
     private lateinit var scroll: ScrollView
@@ -133,6 +135,8 @@ class MainActivity : Activity() {
         capture.addView(captureText)
         captureButton = button("", false) { toggleCapture() }
         capture.addView(captureButton)
+        recoverButton = button("Recover missed payment messages", false) { confirmRecovery() }
+        capture.addView(recoverButton)
         capture.addView(button("Payment history", false) { startActivity(android.content.Intent(this, HistoryActivity::class.java)) })
         root.addView(capture)
 
@@ -151,7 +155,7 @@ class MainActivity : Activity() {
         settings.addView(text("Pairing code", 13f, MUTED, bold = true).apply { setPadding(0, dp(12), 0, 0); labelFor = View.generateViewId().also { code.id = it } })
         settings.addView(code)
         settings.addView(button("Pair this phone", false) { confirmPair(server.text.toString().trim(), code.text.toString().trim().uppercase()) })
-        settings.addView(text("Pairing creates a new device key. If this phone was already paired, the old pairing stops working.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        settings.addView(text("Pairing creates a new device key. If this phone was already paired, the old pairing stops working once the new code is accepted.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
         permissionButton = button("Grant SMS permission", false) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) }
         settings.addView(permissionButton)
         // QA build only: second channel for messages that arrive as chat (RCS) notifications instead of SMS (WO-161).
@@ -210,12 +214,16 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); ui.post(ticker) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(ticker) }
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = refresh()
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == RECOVER && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) recover()
+        else if (requestCode == RECOVER) toast("Recovery needs permission to read SMS. Nothing was read.")
+        refresh()
+    }
 
     private fun confirmPair(url: String, code: String) {
         if (prefs.deviceId == null) return pair(url, code)
         AlertDialog.Builder(this).setTitle("Pair this phone again?")
-            .setMessage("A new key replaces the current one. The current pairing stops working and any messages still waiting stay on this phone.\n\n" +
+            .setMessage("If the server accepts the code, a new key replaces the current one: the current pairing stops working and messages still waiting upload under the new pairing. If the code is refused, nothing changes.\n\n" +
                 "This phone becomes a NEW device for the server: its link to the merchant account must be set up again by the admin before payments are recognized automatically. Pair again only if the admin asked you to.")
             .setPositiveButton("Pair again") { _, _ -> pair(url, code) }.setNegativeButton("Cancel", null).show()
     }
@@ -223,17 +231,28 @@ class MainActivity : Activity() {
     private fun pair(url: String, code: String) {
         if (!BuildConfig.SYNTHETIC && !url.startsWith("https://")) return toast("Server address must start with https://")
         thread {
+            // 034: the new key goes under the OTHER Keystore alias and the server address/device id change only after the server
+            // accepts the code. A wrong, used or expired code (or no network) leaves the current pairing working as it was.
+            val oldUrl = prefs.serverUrl
+            val oldAlias = prefs.keyAlias
+            val newAlias = DeviceKey.nextAlias(oldAlias)
             val msg = try {
                 prefs.serverUrl = url
-                val spki = DeviceKey.regenerate()
+                val spki = DeviceKey.generate(newAlias)
                 val label = "${Build.MANUFACTURER} ${Build.MODEL}".take(60)
                 val res = ServerApi.post(prefs, "/device/pair", Json.obj(mapOf("code" to code, "publicKeySpki" to spki, "label" to label)), signed = false)
-                prefs.deviceId = Regex("\"deviceId\":\"(d_[a-z0-9]+)\"").find(res)?.groupValues?.get(1) ?: error("bad response")
+                val id = Regex("\"deviceId\":\"(d_[a-z0-9]+)\"").find(res)?.groupValues?.get(1) ?: error("bad response")
+                val previous = prefs.deviceId
+                prefs.startPairing(id, newAlias, System.currentTimeMillis())
+                if (previous != null) DeviceKey.delete(oldAlias)
                 SyncWorker.schedulePeriodic(this)
                 SyncWorker.enqueue(this, heartbeat = true)
-                "Paired."
+                if (previous == null) "Paired." else "Paired as new device …${id.takeLast(6)}. Ask the admin to link it to the merchant account and revoke …${previous.takeLast(6)}."
             } catch (e: Exception) {
-                "Pairing failed: ${if (e is HttpStatusException && e.code == 401) "code invalid, used or expired" else "check the address and network"}"
+                prefs.serverUrl = oldUrl
+                DeviceKey.delete(newAlias)
+                "Pairing failed: ${if (e is HttpStatusException && e.code == 401) "code invalid, used or expired" else "check the address and network"}." +
+                    (if (prefs.deviceId != null) " The current pairing still works." else "")
             }
             runOnUiThread { toast(msg); refresh() }
         }
@@ -272,6 +291,44 @@ class MainActivity : Activity() {
             }.setNegativeButton("Keep capture on", null).show()
     }
 
+    /**
+     * 034: explicit, per-use consent for reading the inbox. Same senders and same screen as live capture, a bounded window that
+     * never reaches before the current capture consent, and READ_SMS only when the merchant taps this (never on its own).
+     */
+    private fun confirmRecovery() {
+        if (prefs.deviceId == null) return toast("Pair this phone first.")
+        if (prefs.senders.isEmpty()) return toast("No authorized sender has been configured by the owner yet. Tap Sync now first.")
+        if (prefs.captureConsentAt == 0L) return toast("Allow payment message capture first. Recovery only covers messages received while capture was allowed.")
+        val since = InboxRecovery.since(System.currentTimeMillis(), prefs.captureConsentAt)
+        AlertDialog.Builder(this).setTitle("Recover missed payment messages?")
+            .setMessage("This looks in your Messages inbox ONCE for messages from ${prefs.senders.joinToString(", ")} received since " +
+                "${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(since))} (at most 7 days, never before you allowed capture).\n\n" +
+                "Only messages that look like an incoming payment are uploaded, exactly like live capture; already uploaded ones are skipped. " +
+                "One-time codes, outgoing payments and everyone else's messages are not uploaded. A recovered message is a payment candidate for review, not a verified payment." +
+                (if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) "\n\nAndroid will now ask you to allow this app to read SMS." else ""))
+            .setPositiveButton("Recover") { _, _ ->
+                if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) recover()
+                else requestPermissions(arrayOf(Manifest.permission.READ_SMS), RECOVER)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun recover() {
+        stateText.text = "Looking for missed payment messages…"
+        thread {
+            val msg = try {
+                val r = Recovery.run(this)
+                when {
+                    r.looked == 0 -> "No message from the authorized senders in the recovery window."
+                    else -> "Checked ${r.looked} message${if (r.looked == 1) "" else "s"} from the authorized senders: ${r.queued} payment${if (r.queued == 1) "" else "s"} recovered and uploading, " +
+                        "${r.unclear} unclear (admin notified, text kept on this phone), ${r.skipped} already uploaded or waiting, ${r.notPayment} not incoming payments (not uploaded)."
+                }
+            } catch (e: Exception) {
+                "Recovery failed on this phone; nothing was uploaded. Try again or tell the admin."
+            }
+            runOnUiThread { AlertDialog.Builder(this).setTitle("Recovery result").setMessage(msg).setPositiveButton("OK", null).show(); refresh() }
+        }
+    }
+
     private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
 
     private fun refresh() {
@@ -282,10 +339,14 @@ class MainActivity : Activity() {
         val rel = { ms: Long -> DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS).toString() }
         val abs = { ms: Long -> DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms)) }
         val messages = { n: Int -> "$n payment message${if (n == 1) "" else "s"}" }
+        // 034: the server says this device has no active Telebirr link while Telebirr is a configured sender provider.
+        val tbUnlinked = prefs.linked?.contains("telebirr") == false && prefs.providers.any { it.endsWith("=telebirr") }
         val state = ReceiverStatus.of(paired, granted, queued, prefs.dropped, prefs.lastSyncAt, prefs.syncFailures, prefs.lastError, now, prefs.captureOn)
 
         val (title, color, explain) = when (state) {
-            ReceiverState.OPERATIONAL -> Triple("Operational", OK, "Last successful sync ${rel(prefs.lastSyncAt)}. Payment messages are recognized and uploaded automatically.")
+            ReceiverState.OPERATIONAL -> Triple(if (tbUnlinked) "Connected · link missing" else "Operational", if (tbUnlinked) WARN else OK,
+                "Server reached ${rel(prefs.lastSyncAt)}. " + (if (prefs.lastAckAt == 0L) "No payment message has reached the server from this pairing yet." else "Last payment message received by the server ${rel(prefs.lastAckAt)}.") +
+                    (if (tbUnlinked) " This phone is not linked to the merchant Telebirr account: its payments are kept for review, not verified automatically. Ask the admin to link it." else ""))
             ReceiverState.SYNC_PENDING -> Triple("Sync pending", WARN, "${messages(queued)} waiting to upload. They upload automatically when the server is reachable.")
             ReceiverState.DISCONNECTED -> Triple("Disconnected", WARN, "${prefs.lastError ?: "Last attempt failed"}. Messages stay safely on this phone until the upload succeeds.")
             ReceiverState.ACTION_REQUIRED -> Triple("Action required", BAD, if (prefs.dropped > 0) "${prefs.dropped} events were dropped because the queue was full. Tell the admin." else prefs.lastError ?: "Check the details below.")
@@ -314,10 +375,13 @@ class MainActivity : Activity() {
             })
         }
         row("SMS permission", if (granted) "Granted" else "Missing", if (granted) OK else BAD)
-        row("Device pairing", prefs.deviceId?.let { "Paired · device …${it.takeLast(6)}" } ?: "Not paired", if (paired) INK else BAD)
+        row("Device pairing", prefs.deviceId?.let { "Paired · device …${it.takeLast(6)}" + (if (prefs.pairedAt > 0) " · since ${abs(prefs.pairedAt)}" else "") } ?: "Not paired", if (paired) INK else BAD)
+        // 034: what the server knows about this device's merchant-account link (null = the server is too old to say).
+        prefs.linked?.let { row("Merchant account link", if ("telebirr" in it) "Telebirr linked" + (if ("cbe" in it) " · CBE linked" else "") else "Telebirr NOT linked · payments go to review", if ("telebirr" in it) INK else WARN) }
         row("Last recognized payment message", if (prefs.lastSmsAt == 0L) "None yet" else "${rel(prefs.lastSmsAt)} · ${abs(prefs.lastSmsAt)}")
         // Counts only: "0 SMS seen" means no SMS broadcast reached this app at all (e.g. the message came by chat/RCS).
-        row("Messages checked", "${prefs.stage("received")} SMS seen · ${prefs.stage("parsed")} recognized · ${prefs.stage("unparsed")} bank format not recognized")
+        row("Messages checked" + (if (prefs.pairedAt > 0) " (this pairing)" else ""), "${prefs.stage("received")} SMS seen · ${prefs.stage("parsed")} recognized · ${prefs.stage("unparsed")} bank format not recognized" +
+            (prefs.lastSeenStage?.let { " · newest: ${STAGE_WORDS[it] ?: it}" } ?: ""))
         if (BuildConfig.SYNTHETIC) {
             val listening = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
             row("Notification access (test build)", if (listening) "On · ${prefs.stage("notifications")} recognized" else "Off", if (listening) INK else MUTED)
@@ -328,7 +392,10 @@ class MainActivity : Activity() {
         if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (text kept on this phone; the admin is notified)")
         row("Uploads", "${prefs.stage("queued")} queued · ${prefs.stage("sent")} upload attempts · ${prefs.stage("accepted")} accepted · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused" +
             (if (prefs.lastAckAt == 0L) "" else " · last server receipt ${rel(prefs.lastAckAt)}"))
-        row("Last successful sync", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
+        row("Last server contact (status check)", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
+        row("Last payment message received by server", if (prefs.lastAckAt == 0L) "None from this pairing" else "${rel(prefs.lastAckAt)} · ${abs(prefs.lastAckAt)}", if (prefs.lastAckAt == 0L) WARN else INK)
+        lastVerified()?.let { row("Last verified payment", "${rel(it)} · ${abs(it)}") }
+        if (prefs.stage("recovered") > 0) row("Recovered from inbox", "${prefs.stage("recovered")} message${if (prefs.stage("recovered") == 1) "" else "s"} queued by recovery")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)
         if (prefs.dropped > 0) row("Dropped events", "${prefs.dropped} (queue was full). Tell the admin.", BAD)
@@ -348,9 +415,19 @@ class MainActivity : Activity() {
         captureButton.text = if (prefs.captureConsentAt > 0) "Turn capture off" else "Review and allow capture"
         settingsToggle.text = (if (settings.visibility == View.VISIBLE) "▾  " else "▸  ") + "Settings and pairing"
         permissionButton.visibility = if (granted) View.GONE else View.VISIBLE
+        recoverButton.visibility = if (paired && prefs.captureConsentAt > 0) View.VISIBLE else View.GONE
     }
 
+    /** Newest verifiedAt in the backend-reported history (the server's word, never local parsing). */
+    private fun lastVerified(): Long? = runCatching {
+        val a = org.json.JSONObject(HistoryStore(this).load() ?: return null).getJSONArray("payments")
+        (0 until a.length()).mapNotNull { runCatching { java.time.Instant.parse(a.getJSONObject(it).getString("verifiedAt")).toEpochMilli() }.getOrNull() }.maxOrNull()
+    }.getOrNull()
+
     private companion object {
+        const val RECOVER = 2
+        val STAGE_WORDS = mapOf("captured" to "captured payment", "ambiguous" to "unclear payment (admin notified)", "parsed" to "recognized payment", "unparsed" to "bank format not recognized",
+            "ignSender" to "other sender", "ignNotPayment" to "authorized sender, not an incoming payment", "ignCaptureOff" to "payment while capture was off")
         const val NAVY = 0xFF0F1B2D.toInt()
         const val INK = 0xFF111827.toInt()
         const val INK2 = 0xFF374151.toInt()

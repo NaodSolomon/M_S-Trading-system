@@ -103,13 +103,13 @@ describe('delivery to the backend', () => {
 describe('sender authorization and screening', () => {
   it('missing sender config: the heartbeat hands the phone no sender (capture stays off) and a raw SMS is refused', async () => {
     env.MERCHANT_SMS_SENDERS = '';
-    expect((await signed('/device/heartbeat', base)).json.config).toEqual({ senders: [], providers: {} });
+    expect((await signed('/device/heartbeat', base)).json.config).toEqual({ senders: [], providers: {}, linked: [] });
     expect((await sendEvents(env, d, [raw()])).json.acks?.[0]).toMatchObject({ status: 'rejected', reason: 'sender_not_authorized' });
     expect(n('sms_candidates')).toBe(0);
   });
 
   it('the heartbeat names each verified sender\'s provider, so the phone can report an unclear message without its text', async () => {
-    expect((await signed('/device/heartbeat', base)).json.config).toEqual({ senders: ['127', 'CBE'], providers: { CBE: 'cbe', '127': 'telebirr' } });
+    expect((await signed('/device/heartbeat', base)).json.config).toEqual({ senders: ['127', 'CBE'], providers: { CBE: 'cbe', '127': 'telebirr' }, linked: [] });
     const notice = { eventId: 'sms-r022-notice-1', type: 'unparsed', provider: 'telebirr', occurredAt: new Date(T - 5_000).toISOString() };
     expect((await sendEvents(env, d, [notice])).json.acks?.[0]).toMatchObject({ status: 'accepted' });
     expect([n('sms_candidates'), n('incoming_credits'), n(`audit_log WHERE action = 'unparsed_sms'`)]).toEqual([0, 0, 1]);

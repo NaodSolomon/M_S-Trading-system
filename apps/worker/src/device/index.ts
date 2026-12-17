@@ -181,7 +181,10 @@ async function ingestRawSms(env: Env, deviceId: string, ev: Extract<DeviceEvent,
   const senderKey = ev.sender.trim().toUpperCase();
   if (!Object.hasOwn(cfg.merchantSenders, senderKey)) return { eventId: ev.eventId, status: 'rejected', reason: 'sender_not_authorized' };
   if (NEVER_CAPTURE.test(ev.body)) return { eventId: ev.eventId, status: 'rejected', reason: 'not_payment_message' };
-  if (await db.prepare('SELECT 1 FROM sms_candidates WHERE device_id = ? AND event_id = ?').bind(deviceId, ev.eventId).first()) return { eventId: ev.eventId, status: 'duplicate' };
+  // 034: the event id hashes sender|service-centre time|text, so it names one SMS whichever phone pairing uploads it: a copy from a
+  // re-paired phone (queued under the old pairing, or recovered from the inbox) is a duplicate, never a second candidate.
+  // shortcut: no index on event_id alone (the table holds ~30 days of merchant SMS); add one if it grows past ~100k rows.
+  if (await db.prepare('SELECT 1 FROM sms_candidates WHERE event_id = ?').bind(ev.eventId).first()) return { eventId: ev.eventId, status: 'duplicate' };
   if (cfg.smsExtraction === 'mistral') {
     // MC-LIVE-CORRECTIONS-021 (D-126): no field is read here. The candidate waits for Mistral text extraction in the receipt processor;
     // its answer is checked against this original SMS (merchant/sms-extraction.ts) before anything continues. A sender whose provider
@@ -292,7 +295,10 @@ export function mountDevice(app: Hono<{ Bindings: Env }>) {
     // provider of each verified one (MC-TELEBIRR-RECEIVER-001: so an unclear message can be reported without its text).
     const senders = config(c.env).merchantSenders;
     const providers = Object.fromEntries(Object.entries(senders).filter(([, p]) => p !== null));
-    return c.json({ ok: true, config: { senders: Object.keys(senders), providers } });
+    // 034: providers with an ACTIVE merchant-account link for THIS device, so the phone can say "not linked" instead of looking healthy.
+    // Additive key: 0.5.0 phones ignore it. No account digits are sent.
+    const linked = (await c.env.DB.prepare(`SELECT provider FROM merchant_account_associations WHERE device_id = ? AND status = 'active'`).bind(req.deviceId).all<{ provider: string }>()).results.map((r) => r.provider);
+    return c.json({ ok: true, config: { senders: Object.keys(senders), providers, linked } });
   });
 
   // Verified payments for this device, as the backend knows them: a credit that an admin allocated to an enrollment.

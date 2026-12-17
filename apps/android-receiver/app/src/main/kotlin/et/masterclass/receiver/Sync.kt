@@ -61,7 +61,7 @@ object ServerApi {
                 conn.setRequestProperty("x-device-id", prefs.deviceId ?: error("not paired"))
                 conn.setRequestProperty("x-timestamp", ts)
                 conn.setRequestProperty("x-nonce", nonce)
-                conn.setRequestProperty("x-signature", DeviceKey.sign("POST\n$path\n$ts\n$nonce\n$hash".toByteArray()))
+                conn.setRequestProperty("x-signature", DeviceKey.sign(prefs.keyAlias, "POST\n$path\n$ts\n$nonce\n$hash".toByteArray()))
             }
             conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
@@ -161,6 +161,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             acked.forEach { prefs.count(it.optString("status")) }
             if (acked.isNotEmpty()) prefs.lastAckAt = System.currentTimeMillis()
             acked.forEach { queue.remove(it.optString("eventId")) }
+            prefs.remember(acked.map { it.optString("eventId") }) // 034: recovery never re-sends what the server already has
             if (acked.size < batch.size) {
                 prefs.count("unacked")
                 return Drain(contacted = true, complete = false) // the rest retries later; never loop on the same unacknowledged items
@@ -228,6 +229,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         // The owner-configured authorized senders arrive on the signed heartbeat reply (absent from an older Worker = none).
         prefs.senders = runCatching { config!!.getJSONArray("senders").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrDefault(emptySet())
         prefs.providers = runCatching { config!!.getJSONObject("providers").let { o -> o.keys().asSequence().map { "${it.uppercase()}=${o.getString(it)}" }.toSet() } }.getOrDefault(emptySet())
+        // 034: providers with an ACTIVE merchant-account link for this device; absent from an older Worker (= unknown, not "none").
+        prefs.linked = runCatching { config!!.getJSONArray("linked").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull()
         // Verified history comes only from the backend; an older Worker without the route (404) just leaves it as it was.
         try {
             HistoryStore(applicationContext).save(ServerApi.post(prefs, "/device/payments", "{}"))
