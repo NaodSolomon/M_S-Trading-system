@@ -79,8 +79,8 @@ beforeEach(async () => {
   expect((await dash(await session(OWNER), 'POST', '/cbe/mode', { manual: true })).status).toBe(200);
 });
 
-async function open(tgId: string) {
-  const ctx = await browser.newContext();
+async function open(tgId: string, viewport = { width: 1280, height: 720 }) {
+  const ctx = await browser.newContext({ viewport });
   const [name, value] = (await session(tgId)).split('=') as [string, string];
   await ctx.addCookies([{ name, value, url: ORIGIN }]);
   page = await ctx.newPage();
@@ -240,6 +240,100 @@ describe('030: the Support desk keeps the reviewer’s workspace through 3-secon
     expect(await page.locator('#cust-q').inputValue()).toBe('7930000004');
     expect(await page.evaluate('document.activeElement && document.activeElement.id')).toBe('cust-q');
     expect(await page.locator('#cust-list').textContent()).toContain('7930000004');
+    await page.context().close();
+  });
+});
+
+// ---- 030B: scroll positions ---------------------------------------------------------------------------------------------
+const NARROW = { width: 390, height: 740 };
+const winY = () => page.evaluate('scrollY') as Promise<number>;
+/** The first table row below the sticky header, and its top on screen. */
+const firstVisibleRow = () =>
+  page.evaluate(`(() => { const edge = document.querySelector('.top').getBoundingClientRect().bottom; const r = [...document.querySelectorAll('#desk-body tbody tr')].find((x) => x.getBoundingClientRect().bottom > edge); return r ? [r.dataset.row, Math.round(r.getBoundingClientRect().top)] : null; })()`) as Promise<[string, number] | null>;
+const rowTop = (key: string) => page.evaluate(`Math.round(document.querySelector('[data-row="${key}"]').getBoundingClientRect().top)`) as Promise<number>;
+
+describe('030B: every scroll position survives the 3-second refresh', { timeout: 90_000 }, () => {
+  for (const [name, viewport] of [['desktop', undefined], ['narrow', NARROW]] as const)
+    t(`${name}: the window halfway, table side-scroll and a long open SMS stay put through 10 refreshes, a new SMS above and focus; manual scrolling still works`, async () => {
+      await caseFor('7930000010', 'FT26SYN0001A');
+      for (let i = 0; i < 40; i++) await cbeMerchantSms(`v2-SCROLL030B${String(i).padStart(4, '0')}`);
+      const sid = q<{ id: string }>(`SELECT id FROM sms_candidates WHERE provider = 'cbe' ORDER BY rowid DESC LIMIT 1 OFFSET 30`).id; // far down the list
+      const body = q<{ body: string }>(`SELECT body FROM sms_candidates WHERE id = ?`, sid).body;
+      db.raw.prepare(`UPDATE sms_candidates SET body = ? WHERE id = ?`).run(body + '\n' + Array.from({ length: 60 }, (_, i) => `line ${i + 1} of a long fictional message`).join('\n'), sid);
+      await open(REV, viewport);
+      await page.getByRole('button', { name: 'Merchant SMS' }).click();
+      await page.locator(`[data-key="sms:${sid}"]`).click();
+      const text = page.locator(`[data-sms-text="${sid}"] .smstext`);
+      await text.waitFor();
+      expect(await text.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
+      await text.evaluate((n) => (n.scrollTop = 150));
+      const wrap = page.locator('#desk-body .table-wrap');
+      const sideScroll = await wrap.evaluate((n) => n.scrollWidth > n.clientWidth);
+      if (name === 'narrow') expect(sideScroll).toBe(true);
+      const left = sideScroll ? await wrap.evaluate((n) => ((n.scrollLeft = 90), n.scrollLeft)) : 0; // as far as the table allows
+      await page.evaluate('scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2)');
+      const y = await winY();
+      expect(y).toBeGreaterThan(200);
+
+      await cycles(10); // 30 s
+      expect(await winY()).toBe(y);
+      expect(await text.evaluate((n) => n.scrollTop)).toBe(150);
+      if (sideScroll) expect(await wrap.evaluate((n) => n.scrollLeft)).toBe(left);
+
+      // A new SMS lands at the top of the list: the rows the reviewer is reading stay where they are on screen.
+      const [row, top] = (await firstVisibleRow())!;
+      await cbeMerchantSms('v2-SCROLL030BNEW1');
+      await cycles(1);
+      expect(await page.locator('#desk-body tbody tr').count()).toBe(41);
+      expect(Math.abs((await rowTop(row)) - top)).toBeLessThanOrEqual(1);
+      expect(await text.evaluate((n) => n.scrollTop)).toBe(150);
+      if (sideScroll) expect(await wrap.evaluate((n) => n.scrollLeft)).toBe(left);
+
+      // Focus restoration never scrolls: a focused button far above the view keeps focus, the view stays.
+      const firstKey = await page.locator('#desk-body tbody tr').first().locator('[data-key]').getAttribute('data-key');
+      await page.evaluate(`document.querySelector('[data-key="${firstKey}"]').focus({ preventScroll: true })`);
+      const y2 = await winY();
+      await cycles(2);
+      expect(await winY()).toBe(y2);
+      expect(await page.evaluate('document.activeElement.dataset.key')).toBe(firstKey);
+
+      // Manual scrolling still responds, and a refresh keeps the new position (not an older one).
+      await page.mouse.move(viewport ? 200 : 700, 400);
+      await page.mouse.wheel(0, 300);
+      for (let w = 0; (await winY()) === y2 && w < 100; w++) await sleep(10);
+      const y3 = await winY();
+      expect(y3).toBeGreaterThan(y2);
+      await cycles(2);
+      expect(await winY()).toBe(y3);
+      await page.context().close();
+    });
+
+  t('narrow: the customer list (window and side-scroll) and the verification workspace keep their position through 10 refreshes each', async () => {
+    for (let i = 0; i < 30; i++) await caseFor(`79300011${String(i).padStart(2, '0')}`, `FT26SCR${String(i).padStart(4, '0')}A`);
+    await cbeMerchantSms('v2-SCROLL030BWS01');
+    await open(OWNER, NARROW);
+    await page.getByRole('button', { name: 'All customers' }).click();
+    await page.locator('#cust-list tbody tr').first().waitFor();
+    const wrap = page.locator('#cust-list .table-wrap');
+    expect(await wrap.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+    await wrap.evaluate((n) => (n.scrollLeft = 120));
+    await page.evaluate('scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2)');
+    const y = await winY();
+    expect(y).toBeGreaterThan(200);
+    await cycles(10, 'customers');
+    expect(await winY()).toBe(y);
+    expect(await wrap.evaluate((n) => n.scrollLeft)).toBe(120);
+
+    await page.getByRole('button', { name: 'CBE manual queue' }).click();
+    await page.locator('#desk-body tbody tr').first().waitFor();
+    await page.locator('#desk-body tbody tr').nth(5).locator('[data-key]').click();
+    await ws('#ws-note').scrollIntoViewIfNeeded();
+    await ws('#ws-note').fill('reading the statement');
+    const yw = await winY();
+    expect(yw).toBeGreaterThan(200);
+    await cycles(10);
+    expect(await winY()).toBe(yw);
+    expect(await ws('#ws-note').inputValue()).toBe('reading the statement');
     await page.context().close();
   });
 });

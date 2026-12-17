@@ -509,6 +509,34 @@ const STATE_L = { queued: ['Queued', 'neutral'], waiting_evidence: ['Waiting for
 const PRIO_L = { normal: ['Normal', 'neutral'], high: ['High priority', 'warn'], critical: ['Critical', 'bad'] };
 const SEL_L = { available: ['Available', 'ok'], reserved: ['Reserved', 'warn'], consumed: ['Used (read-only)', 'neutral'], disputed: ['Disputed / invalid', 'bad'] };
 const age = (ms) => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + 'h ' : '') + m + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
+// 030B: a refresh re-renders in one synchronous step, so every scroll position is read just before and written back before the
+// next paint: the window (kept on the first visible row when rows are added above it), table side-scroll and open SMS text.
+// Positions are read at render time, never at request time, so a reviewer who scrolled meanwhile keeps their own position.
+function scrollKey(n, root) {
+  const box = n.closest('[data-sms-text]'), base = box && root.contains(box) ? box : root, path = [];
+  for (let x = n; x !== base; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement.children, x));
+  return (base === root ? '' : 'sms:' + box.dataset.smsText) + '/' + path.join('.');
+}
+function byScrollKey(root, key) {
+  const [head, path] = key.split('/'), base = head ? root.querySelector('[data-sms-text="' + CSS.escape(head.slice(4)) + '"]') : root;
+  let n = base;
+  for (const i of path ? path.split('.') : []) n = n && n.children[Number(i)];
+  return n || null;
+}
+function keepScroll(root, render) {
+  if (!root) return render();
+  const x = scrollX, y = scrollY, inner = [];
+  for (const n of root.querySelectorAll('.table-wrap, .smstext')) if (n.scrollTop || n.scrollLeft) inner.push([scrollKey(n, root), n.scrollTop, n.scrollLeft]);
+  const top = document.querySelector('.top'), edge = top ? top.getBoundingClientRect().bottom : 0;
+  const first = Array.prototype.find.call(root.querySelectorAll('[data-row]'), (r) => r.getBoundingClientRect().bottom > edge);
+  const anchor = first ? [first.dataset.row, first.getBoundingClientRect().top] : null;
+  try { return render(); } finally {
+    for (const [k, t, l] of inner) { const n = byScrollKey(root, k); if (n) { n.scrollTop = t; n.scrollLeft = l; } }
+    if (scrollX !== x || scrollY !== y) scrollTo(x, y);
+    const again = anchor && root.querySelector('[data-row="' + CSS.escape(anchor[0]) + '"]');
+    if (again && y > 0) { const d = again.getBoundingClientRect().top - anchor[1]; if (Math.abs(d) >= 1) scrollBy(0, d); }
+  }
+}
 const deskErr = (e) => $('desk-msg').replaceChildren(el('div', { class: 'banner error', role: 'alert' }, 'Support: ' + e.message));
 function deskShell() {
   if ($('desk-body')) return;
@@ -529,7 +557,7 @@ async function deskPoll() {
     const r = await fetch('/dashboard/api/cbe/state', { credentials: 'same-origin', headers: desk.etag ? { 'if-none-match': desk.etag } : {} });
     if (r.status === 401) { location.reload(); return; }
     if (seq !== desk.seq) return; // an older answer arriving late is dropped
-    if (r.status === 304) { desk.lastOk = Date.now(); deskStrip(); return; }
+    if (r.status === 304) { desk.lastOk = Date.now(); keepScroll($('desk'), deskStrip); return; }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ('HTTP ' + r.status));
     const st = await r.json();
     if (seq !== desk.seq) return;
@@ -563,7 +591,8 @@ function deskStrip() {
   }
   strip.replaceChildren(...kids);
 }
-function deskRender() {
+function deskRender() { keepScroll($('desk'), deskRender1); }
+function deskRender1() {
   deskStrip();
   wsLive();
   const body = $('desk-body'); if (!body) return;
@@ -580,6 +609,7 @@ function deskBody(body, st) {
       { h: 'Received (EAT)', f: (s) => when(s.occurred_at) }, { h: 'Amount', n: 1, f: (s) => s.amount_minor ? etb(s.amount_minor) : 'not parsed' }, { h: 'Account', f: (s) => s.account_ref ? '…' + String(s.account_ref).slice(-4) : '-' },
       { h: 'Reference in SMS', f: (s) => s.reference_norm || 'none: use the official receipt or statement' }, { h: 'State', f: (s) => pill(SEL_L[s.selection][0], SEL_L[s.selection][1]) },
       { h: 'Text', f: (s) => { if (desk.smsOpen.has(s.id)) return desk.smsOpen.get(s.id); const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'sms:' + s.id }, 'View'); b.addEventListener('click', () => smsView(s.id, b.parentNode, true)); return b; } }], st.sms) : el('p', { class: 'empty panel' }, 'No CBE merchant SMS received yet.'));
+    body.querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.row = 'sms:' + st.sms[i].id; });
     return;
   }
   const rows = st.queue;
@@ -590,11 +620,11 @@ function deskBody(body, st) {
     { h: 'Fee', n: 1, f: (q) => etb(q.price_minor) }, { h: 'Reference (customer)', f: (q) => q.reference_norm }, { h: 'Reviewer', f: (q) => q.leased ? q.assigned_to : '-' },
     { h: 'Notes', f: (q) => [q.rivals ? 'Same reference claimed by another customer' : null, q.reopened_from ? 'Reopened case' : null, q.candidates ? q.candidates + ' SMS with this amount' : null].filter(Boolean).join(' · ') || '-' },
     { h: '', f: (q) => { const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'rev:' + q.id }, 'Review'); b.addEventListener('click', () => wsOpen(q.id)); return b; } }], rows, 'Oldest first. Waiting time counts from the first submission, including reopened cases.');
-  t.querySelectorAll('tbody tr').forEach((tr, i) => { tr.className = 'prio-' + rows[i].priority + (rows[i].id === desk.open ? ' sel' : ''); });
+  t.querySelectorAll('tbody tr').forEach((tr, i) => { tr.className = 'prio-' + rows[i].priority + (rows[i].id === desk.open ? ' sel' : ''); tr.dataset.row = 'claim:' + rows[i].id; });
   body.replaceChildren(t);
 }
 // Ages tick every second from server time; a refresh never resets them.
-setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) n.textContent = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (desk.lastOk) deskStrip(); }, 1000);
+setInterval(() => { if ($('desk').hidden) return; for (const n of document.querySelectorAll('[data-age]')) n.textContent = age(Date.now() - desk.offset - Date.parse(n.dataset.age)); if (desk.lastOk) keepScroll($('desk'), deskStrip); }, 1000);
 setInterval(() => { if (!$('desk').hidden && !document.hidden) { if (desk.tab === 'customers') custList(); else deskPoll(); } }, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('desk').hidden) deskPoll(); });
 async function smsView(id, where, keep) {
@@ -714,10 +744,11 @@ async function custList() {
   if (!$('cust-list')) return;
   try {
     const p = desk.cust, r = await get('/dashboard/api/customers?' + new URLSearchParams({ q: p.q, source: p.source, provider: p.provider, pay: p.pay, page: String(p.page) }));
-    $('cust-list').replaceChildren(r.customers.length ? table([
+    keepScroll($('desk'), () => { $('cust-list').replaceChildren(r.customers.length ? table([
       { h: 'Customer', f: (x) => (x.display_name || '(no Telegram name)') + ' · ' + x.telegram_user_id }, { h: 'Enrollment', f: (x) => x.enrollment_id }, { h: 'Source', f: (x) => r.labels[x.pricing_basis] || x.pricing_basis || '-' },
       { h: 'Fee', n: 1, f: (x) => etb(x.price_minor) }, { h: 'Provider', f: (x) => x.provider ? x.provider.toUpperCase() : '-' }, { h: 'Payment', f: (x) => x.enrollment_status.replace('_', ' ') + (x.claim_status ? ' · claim ' + x.claim_status + (x.route === 'manual' ? ' (manual)' : '') : '') },
       { h: 'Invitation delivered', f: (x) => x.invite_delivered_at ? when(x.invite_delivered_at) : '-' }, { h: 'Joined', f: (x) => x.joined_at ? when(x.joined_at) : '-' }], r.customers) : el('p', { class: 'empty panel' }, 'No customer matches.'));
+      $('cust-list').querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.row = 'enr:' + r.customers[i].enrollment_id; }); });
     const pages = $('cust-pages'); pages.replaceChildren();
     if (p.page > 0) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Previous'); b.addEventListener('click', () => { p.page--; custList(); }); pages.append(b); }
     if (r.more) { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Next'); b.addEventListener('click', () => { p.page++; custList(); }); pages.append(b); }
