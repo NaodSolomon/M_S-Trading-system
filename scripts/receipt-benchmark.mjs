@@ -5,7 +5,7 @@
 //   node scripts/receipt-benchmark.mjs --dir <receipts> --init-truth           (writes a truth template)
 //   node scripts/receipt-benchmark.mjs --dir <receipts> --truth <manifest.json> \
 //        [--engines native,tesseract,paddle,hybrid,mistral,routed,mistral-led] [--local-engine tesseract] [--out <private dir>] \
-//        [--allow-paid --max-requests 30 --max-spend 0.50 --max-pages 3] [--estimate-only]
+//        [--allow-paid --max-requests 30 --max-spend 0.50 --max-pages 3] [--timeout-ms 20000 --max-retries 1] [--estimate-only]
 //
 // Detailed results (field values) go to a private, git-ignored folder (default private-qa/benchmark-results/<time>);
 // summary.json / summary.md hold counts and rates only, with documents named D01, D02... (no file names, no values).
@@ -224,8 +224,11 @@ async function main() {
   mkdirSync(outDir, { recursive: true });
   const budget = memoryBudget({ maxRequests, maxSpendUsd: maxSpend, pricePer1000Pages: price });
   const run = () => budget.snapshot().run;
-  const mistral = paid.length ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, budget, log: (m) => console.log(`  ${m}`) }) : null;
-  const led = engines.includes('mistral-led') ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, budget, contract: CONTRACTS.mistral, log: (m) => console.log(`  ${m}`) }) : null;
+  // MC-037O: per-run request timeout and retries; the adapter still refuses (retries + 1) x timeout above MANAGED_MAX_MS.
+  const timeoutMs = Number(arg('--timeout-ms', MISTRAL.timeoutMs));
+  const maxRetries = Number(arg('--max-retries', MISTRAL.maxRetries));
+  const mistral = paid.length ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, timeoutMs, maxRetries, budget, log: (m) => console.log(`  ${m}`) }) : null;
+  const led = engines.includes('mistral-led') ? createMistralOcr({ apiKey: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_OCR_MODEL || MISTRAL.model, endpoint: process.env.MISTRAL_OCR_ENDPOINT || MISTRAL.endpoint, maxPages, timeoutMs, maxRetries, budget, contract: CONTRACTS.mistral, log: (m) => console.log(`  ${m}`) }) : null;
   const { createReader } = await import('../services/receipt-processor/reader.mjs'); // after the paid checks: loading OCR takes a moment
   const local = {};
   const readerFor = async (engine) => (local[engine] ??= await createReader({ engine }));

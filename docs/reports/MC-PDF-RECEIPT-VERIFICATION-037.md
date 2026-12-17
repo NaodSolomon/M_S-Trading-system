@@ -103,6 +103,13 @@ Remove-Item Env:MISTRAL_API_KEY
 
 Pass: `mistral-led` has 0 confidently wrong references, S2's reference is read unflagged with O and I intact, and S1's principal is 100.00. Values stay in the private output folder.
 
+### 7A. Real runs (037N, 037O); redacted, values only in the private folder
+
+- **037N** (4 requests): S3 fully correct. S1 and S4 replies were rejected by the local validator (`$.field_evidence: too many items`): `MAX_ITEMS = 12` applied to every list, while a complete receipt-v2 reply carries one evidence entry per filled field (15 fields). S2 timed out at the 20 s adapter default (`MISTRAL.timeoutMs`), one attempt, not retried.
+- **037O fix**: lists keyed by a contract field enum (`field_evidence`, `uncertain_fields`, `contradictions`) are bounded at two entries per field (30); every other list keeps 12. Nothing sent to Mistral changed (schema, prompt and cache tag identical). Tests: `tests/unit/evidence-limit-037o.test.ts` (3 of its 9 cases fail on the old validator).
+- **037O re-run** (3 requests, no retries): S1 and S4 every scored field correct, principal separate from total, receiver not payer, unflagged. S2 answered in 6.7 s under a 45 s benchmark-only timeout (the longer limit was not needed); amounts, accounts, status and time correct, **but the Invoice No. was read with two capital I's as one "H"** (9 characters instead of 10), identically in the OCR text, the annotation and the evidence, so no check flagged it. It would be submitted unflagged; it cannot be approved automatically (approval matches the merchant credit's reference exactly), but the customer waits for review instead of being asked to type it.
+- **Fallback (local, Mistral outage simulated, no request)**: S1 is recovered completely from the PDF text layer (route `local_native_fallback`, 0.4 s); S2, S3, S4 ask for the reference; nothing wrong.
+
 ## 8. Performance (037I)
 
 | Measure | Environment | n | p50 | p95 | max |
@@ -137,6 +144,7 @@ New: `tests/unit/pdf-receipt-037.test.ts` (17), 6 end-to-end cases in `tests/e2e
 - **D-037-1** Accept Telebirr Invoice No. as the reference (implemented; acceptance test 3 confirms it). If you reject it, revert the `telebirrInvoice` line in `contract.mjs`; Telebirr PDFs then ask for the typed reference.
 - **D-037-2** Turn on `MISTRAL_FAILURE_FALLBACK=local` (off by default, keeping D-126). The work order asks for local fallback, but D-126 removed it from the live mode, so this is your choice. Trade-off: the reader child (up to about 400 MB) starts on the first Mistral failure; fallback reads are serialized; the S2-type Telebirr PDF still needs the typed reference locally.
 - **D-037-3** Reviewer download of the original PDF (not built; security choice).
+- **D-037-4** (037O) Telebirr Invoice No. misread "II" -> "H" on the image PDF (section 7A). Smallest guard, if telebirr transaction numbers are always 10 characters: flag a telebirr reference of any other length (the customer types it). Needs your confirmation of the format; a same-length misread would still pass.
 - Local reader quirk: S3's fee was read as 15.00 (from "VAT (15%)"). It is never used for a decision; not changed.
 - Mistral behavior with page indexes past the end is undocumented. Fix 3 avoids it whenever the page count is readable. A PDF with compressed object streams still asks for pages 0–2, as before.
 - The receipt's *status* is evidence only. A "Completed" PDF of a reversed transfer cannot approve, because no credit exists.
