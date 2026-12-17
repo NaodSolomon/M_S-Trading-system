@@ -94,3 +94,10 @@ export const fictionalPdf = (pages: number, { objStm = false } = {}) =>
       (objStm ? '99 0 obj << /Type /ObjStm /N 3 >> endobj\n' : '') +
       '%%EOF\n',
   );
+
+/** MC-037P: a FICTIONAL QR payload in the layout of the genuine telebirr receipt: base64( hex( record with tag 0x00, length 0x0A, 10 characters ) ). */
+export const tbQr = (ref: string, { tag = 0x00, len = 0x0a, twice = false } = {}) => {
+  const field = Buffer.concat([Buffer.from([tag, len]), Buffer.from(ref, 'latin1')]);
+  const rec = Buffer.concat([Buffer.from([0x99, 0x18, 0x00, 0x02, 0x06, 0x01, 0x02, 0xa5, 0x02, 0x01, 0x41, 0xb0, 0x2d]), field, ...(twice ? [Buffer.from([0x01]), field] : []), Buffer.from([0x62, 0x04, 0xc1, 0xd2])]);
+  return Buffer.from(rec.toString('hex')).toString('base64');
+};

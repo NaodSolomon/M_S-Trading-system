@@ -170,8 +170,10 @@ if (MODE === 'mistral') {
   // MC-037 (MISTRAL_FAILURE_FALLBACK=local): the isolated local reader, spawned on its first use only, reads when Mistral failed;
   // serialized because it is one child process (a timed-out job kills it for every job in it). Mistral replies stay parallel.
   const local = LOCAL_ON_FAILURE ? serialReader(createIsolatedReader({ onEvent: (e) => log(e) })) : null;
+  // MC-037P: telebirr PDF receipts get a local QR / printed-number check after Mistral's answer; the same lazily spawned child.
+  const verifier = local ?? serialReader(createIsolatedReader({ onEvent: (e) => log(e) }));
   reader = managed
-    ? createRoutedReader({ local: local ?? noLocalEngine(), managed: managed.client, fallback: local ? 'on_failure' : 'none', cache: managed.cache, log, mode: 'mistral' })
+    ? createRoutedReader({ local: local ?? noLocalEngine(), managed: managed.client, fallback: local ? 'on_failure' : 'none', cache: managed.cache, log, mode: 'mistral', verifier })
     : (local ?? { read: async () => ({ ok: false, error: 'unreadable' }), close: async () => {}, health: () => ({ extractionMode: 'mistral', ...managedOff }) });
 } else {
   const isolated = createIsolatedReader({ onEvent: (e) => log(e) }); // OCR/PDF run in a child process that can be killed

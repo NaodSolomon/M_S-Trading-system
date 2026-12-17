@@ -58,6 +58,12 @@ export const CONTRACT_SCHEMA = {
 };
 CONTRACT_SCHEMA.required = Object.keys(CONTRACT_SCHEMA.properties);
 
+/**
+ * MC-037P: appended to the prompt for PDF documents only (screenshots keep CONTRACT_PROMPT unchanged). No expected length is
+ * given: the model must not shape a reading to fit one.
+ */
+export const CONTRACT_PDF_PROMPT = 'On a telebirr PDF receipt the reference is the value under Invoice No. (የክፍያ ቁጥር). Copy it one character at a time: letter O is not digit 0, letter I is not digit 1, and two adjacent letters I are two characters, never H. If any character of it is hard to tell apart, list reference in uncertain_fields.';
+
 /** Annotation instructions. Short, provider-aware, no expected price, no reference list, no authority to decide anything. */
 export const CONTRACT_PROMPT = [
   'Extract the fields of ONE payment receipt, transfer confirmation screen or payment invoice into the JSON schema. You only read; you never decide whether a payment is valid.',
@@ -239,6 +245,39 @@ export function contractFields(a, ocrText) {
   out.currency = contra.has('currency') ? 'conflict' : currencyEvidence(text, a.currency);
   if (out.currency && out.currency !== 'ETB') notes.push(`currency_${out.currency}`);
   return { fields: readerFields({ ...out, reasons: [...reasons] }), notes };
+}
+
+/** MC-037P (founder decision): a telebirr PDF transaction number read by Mistral has exactly 10 letters or digits. Nowhere else. */
+export const TELEBIRR_PDF_REFERENCE = /^[A-Z0-9]{10}$/;
+const glyphs = (s) => s.replace(/O/g, '0').replace(/[IL]/g, '1'); // the reader's QR rule (reader.mjs combine): OCR swaps only these
+
+/**
+ * MC-037P: telebirr PDF receipt profile, after contractFields. `check` = the local reading of the same PDF: { qr, printed? } (qr: the
+ * QR's exact transaction number or null; printed: 10-character tokens of the printed text), or null when there was none. The
+ * reference kept is always one source's exact characters: never padded, cut or repaired.
+ *  - QR equals Mistral's reference: confirmed (two independent readings agree; a model doubt is lifted).
+ *  - QR present, Mistral's reference missing, malformed, uncertain or different: the QR's value only when the local reading of the
+ *    printed number agrees with it (O/0 and I/1 the only differences, as for every QR reference); otherwise the customer types it.
+ *  - No QR: Mistral's reference only if it has exactly 10 letters or digits; otherwise the customer types it.
+ * A contradiction the model saw in the document itself is left to the customer, as before.
+ */
+export function telebirrPdfReference(fields, check) {
+  if (fields.conflict) return { fields, notes: ['telebirr_pdf_contradiction_kept'] };
+  const reasons = (f) => (f.reasons ?? []).filter((r) => !['reference_uncertain', 'reference_conflict', 'no_reference', 'reference_unsupported_format'].includes(r));
+  const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const take = (reference, note) => ({ fields: defined({ ...fields, reference, uncertain: undefined, reasons: reasons(fields) }), notes: [note] });
+  const withhold = (reason, note) => ({ fields: defined({ ...fields, reference: undefined, uncertain: true, conflict: reason === 'reference_conflict' || undefined, reasons: [...reasons(fields), reason] }), notes: [note] });
+  const m = fields.reference;
+  const qr = check?.qr ?? null;
+  if (qr && m === qr) return take(qr, 'telebirr_pdf_qr_confirms');
+  if (qr) {
+    const agrees = (check.printed ?? []).some((t) => t.length === qr.length && glyphs(t) === glyphs(qr));
+    if (agrees) return take(qr, m ? 'telebirr_pdf_qr_over_mistral_printed_agrees' : 'telebirr_pdf_qr_recovered_printed_agrees');
+    return withhold(m ? 'reference_conflict' : 'reference_uncertain', 'telebirr_pdf_qr_unconfirmed');
+  }
+  if (!m) return { fields, notes: ['telebirr_pdf_no_qr'] };
+  if (!TELEBIRR_PDF_REFERENCE.test(m)) return withhold('reference_uncertain', 'telebirr_pdf_reference_not_10');
+  return { fields, notes: ['telebirr_pdf_no_qr'] };
 }
 
 /**

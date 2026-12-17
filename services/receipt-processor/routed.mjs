@@ -23,6 +23,7 @@
 // manual_review, never completed by guessing). `diagnostics` and the internal `currency` field stay in this process:
 // the poller posts workerResult() (fields.mjs), the Worker receiptResult schema unchanged since 9471aa1.
 // Logs and metrics carry routes, categories, counts and durations only: never field values, text, names or keys.
+import { telebirrPdfReference } from './contract.mjs';
 import { mergeCurrency, readerFields } from './fields.mjs';
 import { LIMITS } from './limits.mjs';
 import { sniff } from './sniff.mjs';
@@ -132,8 +133,9 @@ function timer() {
  * @param {{ read(bytes: Uint8Array, type: string): Promise<any>, health(): object, cacheTag?: string }} o.managed
  * @param {'local'|'none'|'on_failure'} [o.fallback]  on_failure: Mistral-led mode only, local reading when Mistral failed
  * @param {{ get(k): any, set(k, v): void, stats?(): object }} [o.cache]  persistent cache (state.mjs); in-memory map if absent
+ * @param {{ read(bytes: Uint8Array, opts?: object): Promise<any>, close(): Promise<void> }} [o.verifier]  MC-037P: isolated reader for the telebirr PDF check (QR + printed number); none = format check only
  */
-export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now, mode = 'legacy' }) {
+export function createRoutedReader({ local, managed, fallback = 'local', log = () => {}, cache = memoryCache(), now = Date.now, mode = 'legacy', verifier = null }) {
   // MC-LIVE-CORRECTIONS-021: the Mistral-led mode runs no second engine on a Mistral answer. MC-037: 'on_failure' (opt-in,
   // MISTRAL_FAILURE_FALLBACK=local) reads locally only when Mistral itself failed (outage, timeout, invalid reply, circuit, budget);
   // never as a recovery or second opinion on a reply Mistral gave. 'local' (layered recovery) stays refused in this mode.
@@ -185,6 +187,17 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
   };
   /** Enough time left before this job's end for a local read worth starting. */
   const timeForLocal = (end) => end - now() >= LOCAL_MIN_MS;
+  /**
+   * MC-037P (founder decision): telebirr PDF receipt in the Mistral-led mode. The isolated reader decodes the receipt's QR and, unless
+   * it already equals Mistral's reference, reads the printed number; contract.mjs decides. A failed or skipped check = format check only.
+   */
+  async function telebirrPdf(bytes, m, d, end) {
+    const t0 = now();
+    const c = verifier && timeForLocal(end) ? await verifier.read(bytes, { telebirrPdf: { confirm: m.fields.reference ?? null }, deadline: end }) : null;
+    const r = telebirrPdfReference(m.fields, c?.ok ? c.telebirrPdf : null);
+    d.telebirrPdf = { checked: !!c?.ok, qrDecoded: !!c?.telebirrPdf?.qr, printedRead: !!c?.telebirrPdf?.printed, outcome: r.notes[0], ms: now() - t0 };
+    return { ...m, fields: r.fields, notes: [...(m.notes ?? []), ...r.notes] };
+  }
   async function localRead(bytes, opts, end) {
     counts.localReads++; // a real local reading (text layer or OCR); always 0 in the Mistral-led mode
     const t0 = now();
@@ -249,7 +262,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       // that is left and there is no fallback. A job with no time left at all is not read (the customer is told).
       if (end - now() <= 0) return done('manual_review', { ok: false, error: 'timeout' }, started, d);
       const roomForBoth = fallback !== 'none' && end - now() >= LOCAL_MIN_MS + MANAGED_MIN_MS;
-      const m = await managedRead(bytes, type, { ...p, deadline: roomForBoth ? end - LOCAL_MIN_MS : end });
+      let m = await managedRead(bytes, type, { ...p, deadline: roomForBoth ? end - LOCAL_MIN_MS : end });
       d.managed.cached = !!m.cached;
       d.managed.attempted = (m.attempts ?? 0) > 0;
       d.managed.responded = !!(m.ok && !m.cached) || !!m.responded;
@@ -261,6 +274,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       d.managed.validated = true;
       d.managed.fields = valueKeys(m.fields);
       d.managed.values = m.fields;
+      if (mode === 'mistral' && type === 'pdf' && m.fields.provider === 'telebirr') m = await telebirrPdf(bytes, m, d, end);
       if (m.notes?.length) log(`managed OCR checks: ${m.notes.join(', ')}`);
       const timings = { managed: m.ms ?? 0 };
       const source = m.cached ? 'managed_cached' : 'managed';
@@ -297,7 +311,7 @@ export function createRoutedReader({ local, managed, fallback = 'local', log = (
       const changed = d.recovery.filled.length || (m.fields.uncertain && !merged.uncertain) || (!m.fields.conflict && merged.conflict) || merged.currency !== m.fields.currency;
       return done(changed ? 'quality_recovery' : source, { ok: true, fields: merged, timingsMs: timings }, started, d);
     },
-    close: () => local.close(),
+    close: () => Promise.all([local.close(), verifier && verifier !== local ? verifier.close() : null]),
     /** Privacy-safe metrics (WO-007E-07): routes, outcome counts, failure categories, circuit, usage, cache, latency. */
     health: () => ({
       extractionMode: mode,

@@ -73,6 +73,27 @@ export function combine(input, qr, diagnostic = null) {
   return readerFields({ ...fields, currency: currencyEvidence(plain), reasons: [...reasons] });
 }
 
+/**
+ * MC-037P: telebirr's PDF receipt QR ("scan to verify") is base64 of a hex string of a binary record; the transaction number
+ * (the printed Invoice No.) sits in it as tag 0x00, length 0x0A, then its 10 characters. Returns those exact characters when
+ * exactly one such field exists, else null. Never repaired. shortcut: layout read from one genuine receipt (telebirr does not
+ * document it); a different layout returns null (the reference is then checked without the QR); recheck on more samples.
+ */
+export function telebirrQrReference(qr) {
+  if (typeof qr !== 'string' || !/^[A-Za-z0-9+/]{16,400}={0,2}$/.test(qr)) return null;
+  const hex = Buffer.from(qr, 'base64').toString('latin1');
+  if (!/^(?:[0-9a-fA-F]{2})+$/.test(hex)) return null;
+  const rec = Buffer.from(hex, 'hex');
+  const refs = [];
+  for (let i = 0; i + 12 <= rec.length; i++) {
+    const value = rec.subarray(i + 2, i + 12).toString('latin1');
+    if (rec[i] === 0x00 && rec[i + 1] === 0x0a && /^[A-Z0-9]{10}$/.test(value)) refs.push(value);
+  }
+  return refs.length === 1 ? refs[0] : null;
+}
+/** 10-character letter/digit tokens of a local OCR text (candidates for corroborating a QR reference; never a reference themselves). */
+export const tenCharTokens = (text) => [...new Set(String(text ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter((t) => t.length === 10))];
+
 const withTimeout = (p, ms) => {
   let t;
   return Promise.race([p, new Promise((_, rej) => (t = setTimeout(() => rej(new ReadError('timeout')), ms)))]).finally(() => clearTimeout(t));
@@ -387,7 +408,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
     return (await readCanvas(c, t, job, diag)).fields;
   }
 
-  async function readPdf(bytes, t, job, diag, nativeOnly) {
+  async function readPdf(bytes, t, job, diag, nativeOnly, telebirr = null) {
     let t0 = Date.now();
     const task = pdfjs.getDocument({
       data: new Uint8Array(bytes), // copy: pdf.js detaches its input
@@ -422,6 +443,17 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
       t.pdfText = Date.now() - t0;
       const hasText = (lines.map((l) => l.text).join('').match(/[A-Za-z0-9]/g) ?? []).length >= 20;
       t0 = Date.now();
+      // MC-037P: the telebirr PDF check after a Mistral reading: page 1's QR; the printed text (text layer, else local OCR of the
+      // page) only when the QR does not already confirm Mistral's reference.
+      if (telebirr) {
+        const page1 = await render(pages[0]);
+        const qr = telebirrQrReference(qrOf(page1));
+        t.qr = Date.now() - t0;
+        if (qr && qr === telebirr.confirm) return { qr };
+        // The page's own reading pipeline (layout second pass, rotation): a first pass alone missed the genuine invoice row.
+        const printed = tenCharTokens(hasText ? lines.map((l) => l.text).join('\n') : (await readCanvas(page1, t, job, null)).page.text);
+        return { qr, printed };
+      }
       // 007D: the managed-OCR route asks for the text layer only; a scanned PDF goes to managed OCR, not local OCR.
       if (!hasText && nativeOnly) throw new ReadError('no_text_layer');
       // Text layer: exact; page 1 is rendered only for its QR.
@@ -468,7 +500,7 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
      * bytes -> { ok: true, fields, timingsMs } | { ok: false, error }. Never throws. `nativeOnly` (007D managed route):
      * a PDF's text layer or `no_text_layer` (an internal code the router handles; never sent to the Worker).
      */
-    async read(input, { nativeOnly = false, profile = null, deadline = null } = {}) {
+    async read(input, { nativeOnly = false, profile = null, deadline = null, telebirrPdf = null } = {}) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const t = {};
       const started = Date.now();
@@ -478,11 +510,12 @@ export async function createReader({ jobMs = LIMITS.jobMs, engine = process.env.
       try {
         if (bytes.length > LIMITS.maxBytes) throw new ReadError('too_large');
         const type = sniff(bytes);
-        if (!type) throw new ReadError('unsupported');
-        const work = type === 'pdf' ? readPdf(bytes, t, job, diag, nativeOnly) : nativeOnly ? Promise.reject(new ReadError('no_text_layer')) : readImage(bytes, type, t, job, diag);
+        if (!type || (telebirrPdf && type !== 'pdf')) throw new ReadError('unsupported');
+        const work = type === 'pdf' ? readPdf(bytes, t, job, diag, nativeOnly, telebirrPdf) : nativeOnly ? Promise.reject(new ReadError('no_text_layer')) : readImage(bytes, type, t, job, diag);
         work.catch(() => {}); // after a timeout nobody awaits it
         const fields = await withTimeout(work, Math.max(0, job.deadline - started));
         t.total = Date.now() - started;
+        if (telebirrPdf) return { ok: true, telebirrPdf: fields, timingsMs: t }; // { qr, printed? }: evidence for the router, never fields
         t.ocrPasses = job.passes ?? 0;
         const res = fieldCount(fields) ? { ok: true, fields, timingsMs: t } : { ok: false, error: 'unreadable' };
         return diag ? { ...res, diagnostic: diag } : res;

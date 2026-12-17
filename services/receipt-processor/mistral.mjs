@@ -14,7 +14,7 @@
 // billed: it is never retried and stays counted.
 import { createHash } from 'node:crypto';
 import { annotationToFields, ANNOTATION_PROMPT, markdownText, RECEIPT_SCHEMA, SCHEMA_VERSION, validateAgainst } from './extraction.mjs';
-import { CONTRACT_PROMPT, CONTRACT_SCHEMA, CONTRACT_VERSION, contractFields } from './contract.mjs';
+import { CONTRACT_PDF_PROMPT, CONTRACT_PROMPT, CONTRACT_SCHEMA, CONTRACT_VERSION, contractFields } from './contract.mjs';
 import { memoryBudget, openState } from './state.mjs';
 import { concurrencyFromEnv } from './poller.mjs';
 import { pdfPageCount } from './sniff.mjs';
@@ -40,7 +40,7 @@ export const PROMPT_HASH = promptHash(ANNOTATION_PROMPT, RECEIPT_SCHEMA);
  */
 export const CONTRACTS = {
   legacy: { name: 'legacy', version: SCHEMA_VERSION, schema: RECEIPT_SCHEMA, prompt: ANNOTATION_PROMPT, policy: POLICY_VERSION, interpret: (a, text, opts) => annotationToFields(a, text, opts) },
-  mistral: { name: 'mistral', version: CONTRACT_VERSION, schema: CONTRACT_SCHEMA, prompt: CONTRACT_PROMPT, policy: 'mistral-led-v1', interpret: (a, text) => contractFields(a, text) },
+  mistral: { name: 'mistral', version: CONTRACT_VERSION, schema: CONTRACT_SCHEMA, prompt: CONTRACT_PROMPT, pdfPrompt: CONTRACT_PDF_PROMPT, policy: 'mistral-led-v1', interpret: (a, text) => contractFields(a, text) },
 };
 /** Upper bound of the configured attempts (timeouts x attempts + waits). Each job is further clamped to its own deadline. */
 export const MANAGED_MAX_MS = 47_000;
@@ -210,7 +210,7 @@ export function createMistralOcr({
         ...(type === 'pdf' ? { pages: Array.from({ length: pages }, (_, i) => i) } : {}),
         include_image_base64: false,
         document_annotation_format: { type: 'json_schema', json_schema: { name: contract.version.replace(/-/g, '_'), schema: contract.schema, strict: true } },
-        document_annotation_prompt: contract.prompt,
+        document_annotation_prompt: type === 'pdf' && contract.pdfPrompt ? `${contract.prompt}\n${contract.pdfPrompt}` : contract.prompt, // MC-037P: PDFs only
       });
       let r;
       let attempts = 0;
@@ -269,7 +269,7 @@ export function createMistralOcr({
   return {
     read,
     /** Cache keys include everything that changes a result's meaning (WO-007E-06). */
-    cacheTag: `${model}|${contract.version}|${promptHash(contract.prompt, contract.schema)}|${contract.policy}|p${maxPages}`,
+    cacheTag: `${model}|${contract.version}|${promptHash(contract.prompt + (contract.pdfPrompt ?? ''), contract.schema)}|${contract.policy}|p${maxPages}`,
     /** Field-free status for /health and the benchmark. */
     health: () => ({
       provider: 'mistral',
