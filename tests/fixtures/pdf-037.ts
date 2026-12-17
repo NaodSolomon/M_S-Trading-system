@@ -28,7 +28,7 @@ export function cbePdfPages(o: CbeOpts = {}): string[] {
       '| Receiver: | SAMPLE MERCHANT TRADING |',
       `| Account: | 1****${o.receiver ?? '2065'} |`,
       '| Payment Type: | A2A |',
-      '| Payment Date & Time: | Dec 12, 2026, 3:48 PM |',
+      '| Payment Date & Time: | Dec 11, 2026, 9:14 AM |',
       `| Reference No. (VAT Invoice No): | ${ft} |`,
       '| Reason / Type of service: | MB Transfer |',
       `| Transferred Amount: | ${o.principal ?? '3,000.00'} ETB |`,
@@ -45,7 +45,7 @@ export const v2CbePdf = (over: Ann = {}): Ann =>
     transaction_status: 'COMPLETED', reference_label: 'Reference No. (VAT Invoice No):', principal: '3,000.00 ETB', principal_label: 'Transferred Amount:',
     service_fee: '0.50 ETB', vat: '0.08 ETB', other_charges: [{ label: 'Disaster Risk Response Fund (5% of service charge):', amount: '0.03 ETB' }], charges_complete: true,
     total_debited: '3,000.61 ETB', total_label: "Total amount debited from customer's account:", account_balance: null, payer_name: 'SAMPLE PAYER', payer_account_suffix: '1111',
-    recipient_name: 'SAMPLE MERCHANT TRADING', receiving_account_suffix: '2065', transaction_date: 'Dec 12, 2026', transaction_time: '3:48 PM', date_label: 'Payment Date & Time:', ...over,
+    recipient_name: 'SAMPLE MERCHANT TRADING', receiving_account_suffix: '2065', transaction_date: 'Dec 11, 2026', transaction_time: '9:14 AM', date_label: 'Payment Date & Time:', ...over,
   });
 
 type TbOpts = { ref?: string; settled?: string; fee?: string; vat?: string; total?: string; credited?: string; status?: string };
@@ -65,7 +65,7 @@ export function tbInvoicePages(o: TbOpts = {}): string[] {
       '## የክፍያ ዝርዝር/ Invoice details',
       '| የክፍያ ቁጥር/Invoice No. | የክፍያ ቀን/Payment date | የተከፈለው መጠን/Settled Amount |',
       '| --- | --- | --- |',
-      `| ${o.ref ?? 'QAG3O3IIK1'} | 16-12-2026 23:56:26 | ${o.settled ?? '3,000'} Birr |`,
+      `| ${o.ref ?? 'QAG3O3IIK1'} | 15-12-2026 10:21:07 | ${o.settled ?? '3,000'} Birr |`,
       '| የማህተም ክፍያ/Stamp Duty | 0.0 Birr |',
       '| ቅናሽ/Discount Amount | 0.0 Birr |',
       `| የአገልግሎት ክፍያ/Service fee | ${o.fee ?? '5.22'} Birr |`,
@@ -83,7 +83,7 @@ export const v2TbInvoice = (over: Ann = {}): Ann =>
     document_kind: 'payment_invoice', reference: 'QAG3O3IIK1', reference_label: 'የክፍያ ቁጥር/Invoice No.', currency: 'Birr', principal: '3,000 Birr', principal_label: 'የተከፈለው መጠን/Settled Amount',
     service_fee: '5.22 Birr', vat: '0.78 Birr', other_charges: [{ label: 'የማህተም ክፍያ/Stamp Duty', amount: '0.0 Birr' }], charges_complete: true, total_debited: '3,006 Birr', total_label: 'ጠቅላላ የተከፈለ/Total Paid Amount',
     payer_name: 'sample payer', payer_account_suffix: '1111', recipient_name: 'SAMPLE MERCHANT', receiving_account_suffix: '8269', transaction_status: 'Completed',
-    transaction_date: '16-12-2026', transaction_time: '23:56:26', date_label: 'የክፍያ ቀን/Payment date', ...over,
+    transaction_date: '15-12-2026', transaction_time: '10:21:07', date_label: 'የክፍያ ቀን/Payment date', ...over,
   });
 
 /** A fictional PDF with `pages` uncompressed page objects (enough for the page count; Mistral is mocked). */

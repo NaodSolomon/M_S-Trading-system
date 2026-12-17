@@ -21,13 +21,13 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 describe('037D: the receipt-v2 contract on the two PDF layouts', () => {
   it('native CBE PDF (2 pages, footer page, FT printed twice): principal not total, payer vs receiver suffix, no conflict', () => {
     const { fields, notes } = read(v2CbePdf(), cbePdfPages());
-    expect(fields).toEqual({ provider: 'cbe', reference: 'FT26SYN0001A', amountMinor: 300000, feeMinor: 50, totalMinor: 300061, status: 'completed', occurredAt: 'Dec 12, 2026 3:48 PM', payerSuffix: '1111', receiverSuffix: '2065', direction: 'outgoing', currency: 'ETB' });
+    expect(fields).toEqual({ provider: 'cbe', reference: 'FT26SYN0001A', amountMinor: 300000, feeMinor: 50, totalMinor: 300061, status: 'completed', occurredAt: 'Dec 11, 2026 9:14 AM', payerSuffix: '1111', receiverSuffix: '2065', direction: 'outgoing', currency: 'ETB' });
     expect(notes).toEqual([]);
   });
 
   it('image-only telebirr invoice: Invoice No. is the reference on a telebirr document, characters kept exactly (O and I, never 0 and 1)', () => {
     const { fields, notes } = read(v2TbInvoice(), tbInvoicePages());
-    expect(fields).toMatchObject({ provider: 'telebirr', reference: 'QAG3O3IIK1', amountMinor: 300000, feeMinor: 522, totalMinor: 300600, status: 'completed', receiverSuffix: '8269', payerSuffix: '1111', currency: 'ETB', occurredAt: '16-12-2026 23:56:26' });
+    expect(fields).toMatchObject({ provider: 'telebirr', reference: 'QAG3O3IIK1', amountMinor: 300000, feeMinor: 522, totalMinor: 300600, status: 'completed', receiverSuffix: '8269', payerSuffix: '1111', currency: 'ETB', occurredAt: '15-12-2026 10:21:07' });
     expect([fields.uncertain, fields.conflict]).toEqual([undefined, undefined]);
     expect(notes).toEqual([]);
     // Settled Amount is the principal; the total paid (3,006) never stands in for it.

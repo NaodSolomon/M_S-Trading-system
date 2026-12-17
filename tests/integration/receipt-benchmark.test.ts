@@ -165,8 +165,9 @@ describe('benchmark usage accounting end to end (mocked provider)', () => {
     await ready;
     expect(mocked('nopages', 'np', 'mistral').status).toBe(0);
     const s = JSON.parse(readFileSync(join(dir, 'np', 'summary.json'), 'utf8'));
-    expect(s.engines.mistral.usage.pages).toEqual({ measured: 0, estimated: 4 }); // 1 (PNG) + 3 (PDF page cap)
-    expect(readFileSync(join(dir, 'np', 'summary.md'), 'utf8')).toMatch(/\| 4 \(4 estimated\) \|/);
+    // MC-037: 1 (PNG) + 1 (the PDF's own page count; it was the 3-page cap before Mistral was asked only for pages that exist)
+    expect(s.engines.mistral.usage.pages).toEqual({ measured: 0, estimated: 2 });
+    expect(readFileSync(join(dir, 'np', 'summary.md'), 'utf8')).toMatch(/\| 2 \(2 estimated\) \|/);
   }, 60_000);
 });
 

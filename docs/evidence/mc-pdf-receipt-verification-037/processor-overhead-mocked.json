@@ -1,0 +1,46 @@
+{
+  "environment": "local Windows dev machine, node v22.19.0, Mistral mocked (0 ms), single process",
+  "pageCountMs": {
+    "cbe_native_pdf": {
+      "n": 50,
+      "p50": 0.7,
+      "p95": 1.67,
+      "max": 2.73
+    },
+    "telebirr_image_pdf": {
+      "n": 50,
+      "p50": 0.95,
+      "p95": 1.8,
+      "max": 3.45
+    },
+    "synthetic_10MB": {
+      "n": 20,
+      "p50": 4.41,
+      "p95": 10.74,
+      "max": 11.06
+    }
+  },
+  "routerOverheadMs": {
+    "cbe_native_pdf": {
+      "bytes": 480030,
+      "n": 40,
+      "p50": 3.54,
+      "p95": 5.12,
+      "max": 27.76
+    },
+    "telebirr_image_pdf": {
+      "bytes": 743957,
+      "n": 40,
+      "p50": 4.67,
+      "p95": 5.92,
+      "max": 6.04
+    },
+    "screenshot_jpeg": {
+      "bytes": 187794,
+      "n": 40,
+      "p50": 1.09,
+      "p95": 2.45,
+      "max": 2.94
+    }
+  }
+}
