@@ -147,6 +147,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             var contacted = false
             var failure: Result? = null
             var refused = false
+            var offline = false
             try {
                 val d = drain(prefs, queue, wt)
                 contacted = d.contacted
@@ -161,12 +162,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             } catch (e: Exception) {
                 Diag.lastWorkReason = "upload:" + Diag.classify(e)
                 failure = retryLater(prefs, "Offline or unreachable; will retry")
+                offline = true
             }
             // Independent of the upload: a failed or refused batch must not silence the phone's health report. Skipped only
             // after a signature refusal (it would be refused the same way).
             if (wantsHeartbeat && !refused) {
                 try {
                     heartbeat(prefs, queue); contacted = true
+                    // 039: the status check got through, so the network is back: send the waiting payments now, not at the next retry.
+                    if (offline && runCatching { drain(prefs, queue, wt).complete }.getOrDefault(false)) { failure = null; Diag.lastWorkReason = "ok" }
                 } catch (e: HttpStatusException) {
                     if (failure == null) { Diag.lastWorkReason = "heartbeat:http_${e.code}"; failure = onHttpFailure(prefs, e, "status report") }
                 } catch (e: Exception) {
