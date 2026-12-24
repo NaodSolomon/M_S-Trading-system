@@ -1,6 +1,6 @@
 # MC-039A: Grant / Deny manual payment verification
 
-Branch `feat/mc-manual-grant-deny-039a`. Release commit `0590769ad40a` (`22b9ca2` feature, `8e10d7b`, `b36fe5d` and `ade99be` guards, `0590769` second independent review, `a660b14` layout), built on `6896b90`. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
+Branch `feat/mc-manual-grant-deny-039a`. Release commit `f918f9c56f86` (`22b9ca2` feature, `8e10d7b`, `b36fe5d` and `ade99be` guards, `0590769` and `f918f9c` second independent review, `a660b14` layout), built on `6896b90`. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
 
 ## What a grant records
 
@@ -38,14 +38,14 @@ Each defect was first reproduced by a failing test, then corrected.
 |---|---|---|
 | SMS totals in `/devices` | "95 SMS seen = 34 + 9 + 48": 4 messages missing from the sum | "+ 4 not classified (no result recorded on the phone; this does not mean a lost payment)"; old-template messages are counted; when the parts exceed the total, no "=" is shown |
 | Grouped audit rows and administrator alerts | When two claims shared a reference and one was approved meanwhile, both were named | The group is decided with its records, all or nothing; if one was decided meanwhile, only the rest is decided and named |
-| Found while testing: a reviewer's case on Automatic | Anybody submitting the same reference ended the reviewer's (for example reopened) case automatically | The other claim is refused as before; the case stays with the reviewer |
+| Found while testing: a reviewer's case on Automatic | Anybody submitting the same reference ended the reviewer's (for example reopened) case automatically | The other claim is refused as before; the case stays with the reviewer, and the grant confirmation and its audit say that another customer claimed the same reference (a warning, not a block: otherwise anybody could freeze a genuine payment) |
 | Found while testing: "last payment received" (System Status, dashboard) | A grant without merchant evidence counted as money received | Such grants are left out |
 
 Where a manual grant shows as such: `allocations.method = manual`, audit `manual_access_granted`, credit template `human_attestation` (in `/claim` and `/diagnose`), and `approval` in `/export`. The database needs one credit row per allocation; for a grant without evidence that row holds no SMS, account or bank data.
 
 ## Tests
 
-Full suite on `0590769ad40a`: **1,513 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
+Full suite on `f918f9c56f86`: **1,513 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
 
 29 new tests in `tests/e2e/manual-grant-039a.test.ts` cover every mandatory scenario of the work order. The races use a barrier that stops one operation just before its write: Grant/Grant, Grant/Deny in both orders, Grant and Deny against automatic verification, a lost hold, a rival claim, a bank record that changes, five presses by two reviewers. 34 guards were removed one at a time. One removal was missed at first and got its own test; now every removal fails a test.
 

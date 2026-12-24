@@ -1,12 +1,12 @@
 # MC-039A runbook: Grant / Deny for manual CBE payments
 
-For the founder. Release commit: `0590769ad40a`, built on MC-039 (`6896b90`). **Worker only**: no database migration, no VPS change, no new app, no new setting. Nothing here has been run against staging.
+For the founder. Release commit: `f918f9c56f86`, built on MC-039 (`6896b90`). **Worker only**: no database migration, no VPS change, no new app, no new setting. Nothing here has been run against staging.
 
 ## 1. Deploy (PowerShell), after MC-039 is live
 
 ```powershell
 $Root = "C:\Users\naods\Documents\Projects\MS-Trading"; $Stg = "$Root\Masterclass-enrollment-cloud-staging"
-$G = "0590769ad40a"; $CFG = "wrangler.staging.round2.jsonc"
+$G = "f918f9c56f86"; $CFG = "wrangler.staging.round2.jsonc"
 cd "$Stg\apps\worker"
 git -C $Stg status --short --untracked-files=no          # must print nothing
 git -C $Stg merge-base --is-ancestor 6896b90 HEAD; $LASTEXITCODE            # must print 0: MC-039 is in the folder. If 1, finish the MC-039 runbook first
