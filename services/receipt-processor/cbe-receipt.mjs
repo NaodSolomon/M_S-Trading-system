@@ -189,6 +189,18 @@ export function transactionDetailUrl(receiptUrl) {
   return typeof receiptUrl === 'string' && isCbeReceiptUrl(receiptUrl) ? DETAIL_PREFIX + new URL(receiptUrl).pathname.slice(1) : null;
 }
 
+// MC-040: CBE's V2 receipt API, as the founder observed it on a genuine receipt page: the page of a `v2-` link asks this address, with the
+// link's token unchanged. Older `v2-` links were answered at the legacy address, so the link alone does not tell which one a page uses.
+const V2_PREFIX = 'https://mbreciept.cbe.com.et/api/receipt/';
+
+/** The exact addresses at which the official page may ask for THIS link's receipt, and the structure each answers with. [] for any other link. */
+export function receiptEndpoints(receiptUrl) {
+  const legacy = transactionDetailUrl(receiptUrl);
+  if (!legacy) return [];
+  const token = new URL(receiptUrl).pathname.slice(1);
+  return [{ version: 'legacy', url: legacy }, ...(token.startsWith('v2-') ? [{ version: 'v2', url: V2_PREFIX + token }] : [])];
+}
+
 /** One GET of the transaction detail -> { ok: true, data } | { ok: false, error, status? }. Never throws, never echoes the URL. */
 export async function retrieveTransactionDetail(receiptUrl, { get = httpsGet, hopMs = RETRIEVAL.hopMs } = {}) {
   const url = transactionDetailUrl(receiptUrl);
@@ -289,6 +301,58 @@ export function fromTransactionDetail(d) {
   });
 }
 
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** "3,150.00 ETB" -> { currency, value (minor units, null when zero) }; anything else -> null. */
+function printedMoney(v) {
+  const m = /^([\d,]+\.\d{2}) ([A-Z]{3})$/.exec(str(v)?.replace(/\s+/g, ' ') ?? '');
+  return m ? { currency: m[2], value: parseEtbToMinor(m[1]) } : null;
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Dec 24, 2026, 7:45 PM" (Addis Ababa time as CBE prints it) -> "2026-12-24 19:45:00", which reads one way only; anything else -> null. */
+function printedV2Time(v) {
+  const m = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) ([AP])M$/.exec(str(v)?.replace(/\s+/g, ' ') ?? '');
+  if (!m) return null;
+  const [month, day, hour] = [MONTHS.indexOf(m[1]) + 1, Number(m[2]), Number(m[4])];
+  const date = new Date(Date.UTC(Number(m[3]), month - 1, day)); // a day that does not exist lands in another month
+  if (!month || date.getUTCMonth() !== month - 1 || hour < 1 || hour > 12 || Number(m[5]) > 59) return null;
+  return `${date.toISOString().slice(0, 10)} ${String((hour % 12) + (m[6] === 'P' ? 12 : 0)).padStart(2, '0')}:${m[5]}:00`;
+}
+
+/**
+ * MC-040: V2 receipt JSON -> the same receipt facts, each from its one named field: payment.referenceNo (company.vatReceiptNo is another
+ * number and is never read), payment.amount = principal, payment.receiverAccount / payerAccount (last 4 digits), payment.status,
+ * payment.dateTime. commission, vatOnCommission and totalDebited are informational; a total below the principal or in another currency
+ * contradicts it. What is missing or written in any other way is left out, and the Worker then credits nothing.
+ */
+function fromReceiptV2(p) {
+  const [amount, total, fee, vat] = [p.amount, p.totalDebited, p.commission, p.vatOnCommission].map(printedMoney);
+  const etb = (m) => (m?.currency === 'ETB' && m.value ? m.value : undefined);
+  const status = str(p.status)?.toLowerCase();
+  const reference = str(p.referenceNo)?.toUpperCase();
+  return enrichmentFields({
+    provider: 'cbe',
+    reference: reference && CBE_FT_REFERENCE.test(reference) ? reference : undefined,
+    amountMinor: etb(amount),
+    totalMinor: etb(total),
+    feeMinor: etb(fee),
+    vatMinor: etb(vat),
+    currency: amount?.currency,
+    receiverSuffix: /(\d{4})$/.exec(str(p.receiverAccount) ?? '')?.[1],
+    payerSuffix: /(\d{4})$/.exec(str(p.payerAccount) ?? '')?.[1],
+    payerName: str(p.payer) ?? undefined,
+    recipientName: str(p.receiver) ?? undefined,
+    occurredAt: printedV2Time(p.dateTime) ?? undefined,
+    status,
+    conflict: (!!status && !/^[a-z]{3,12}$/.test(status)) || (!!amount && !!total && (total.currency !== amount.currency || (total.value ?? 0) < (amount.value ?? 0))),
+  });
+}
+
+/** Official JSON -> receipt facts by the structure that belongs to the address it came from; null when it is not that structure. */
+export function officialReceiptFacts(data, version = 'legacy') {
+  if (version === 'v2') return isObject(data.payment) ? fromReceiptV2(data.payment) : null;
+  return data.id !== undefined || data.amountCredited !== undefined ? fromTransactionDetail(data) : null;
+}
+
 // ---- Reading -------------------------------------------------------------------------------------------------------
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Visible text of an HTML page, one block per line. Scripts, styles and comments are dropped; nothing is executed. */
@@ -373,8 +437,10 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
   if (detail) {
     const t0 = Date.now();
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
-    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}), ...(j.observed ? { observed: j.observed } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
-    if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
+    const fields = j.ok ? officialReceiptFacts(j.data, j.version) : null;
+    const category = j.ok && !fields && j.version ? 'schema_not_recognized' : j.category; // 040
+    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(category ? { category } : {}), ...(j.version ? { version: j.version } : {}), ...(j.observed ? { observed: j.observed } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
+    if (fields) return { ok: true, source: 'json', route: 'deterministic', fields };
     jsonError = j.ok ? 'unreadable' : j.error;
     // CBE refused (or, through the browser, challenged): final, no other route tried (017, MC-CBE-BROWSER-002)
     if (j.status === 401 || j.status === 403 || j.refused === true) return { ok: false, error: jsonError };
@@ -418,7 +484,7 @@ const notObserved = (s) => s.category === 'transaction_response_not_observed';
  * account, amount or body: only route names, integers and the fixed error codes.
  */
 export function describeEnrichment(jobId, trace, result, workerStatus) {
-  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''}${/^[\w=., -]{1,400}$/.test(s.observed ?? '') ? ` ${s.observed}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
+  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.version === 'v2' ? ' api=v2' : ''}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''}${/^[\w=., -]{1,400}$/.test(s.observed ?? '') ? ` ${s.observed}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
   // 039: 'limited' = the page loaded but its transaction response was not seen: the Worker tries that at most three times.
   const retryable = trace.some(notObserved) ? 'limited' : RETRYABLE.has(result.error);
   const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${retryable}`;

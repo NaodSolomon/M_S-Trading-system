@@ -101,3 +101,36 @@ export function transactionDetail(o: Record<string, unknown> = {}): Record<strin
     ...o,
   };
 }
+
+/** MC-040: a FICTIONAL receipt in the structure of CBE's V2 receipt API, as the founder observed it in the browser (field names only;
+ *  every value invented). `company.vatReceiptNo` is another number than the transaction reference, as in the genuine answer.
+ *  Defaults agree with cbeSms() (3,150 ETB). `payment` replaces single payment fields; undefined removes one. */
+export const VAT_RECEIPT_NO = 'FT26SYN0002A';
+export function receiptV2(payment: Record<string, unknown> = {}, top: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    company: { name: 'Commercial Bank of Ethiopia', receiptTitle: 'Customer Receipt', vatReceiptNo: VAT_RECEIPT_NO },
+    customer: { name: 'KEBEDE BEKELE' },
+    payment: {
+      payer: 'KEBEDE BEKELE',
+      payerAccount: '1****4321',
+      receiver: 'SAMPLE MERCHANT TRADING',
+      receiverAccount: `1****${MERCHANT_SUFFIX}`,
+      dateTime: 'Dec 11, 2026, 11:58 AM',
+      referenceNo: FT,
+      reason: 'MB Transfer',
+      amount: '3150.00 ETB',
+      commission: '5.00 ETB',
+      vatOnCommission: '0.75 ETB',
+      disasterRecovery: '0.25 ETB',
+      totalCharge: '6.00 ETB',
+      totalDebited: '3156.00 ETB',
+      status: 'COMPLETED',
+      platformTransactionType: 'A2A',
+      billPayment: { paymentType: 'A2A' },
+      ...payment,
+    },
+    amountInWords: 'Three Thousand One Hundred Fifty ETB',
+    qrCodeBase64: 'RklDVElPTkFM',
+    ...top,
+  };
+}

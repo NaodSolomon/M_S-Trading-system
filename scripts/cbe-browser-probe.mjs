@@ -28,8 +28,9 @@ const SUCCESS_STATUS = /^(complete|completed|success|successful)$/; // same word
 const FIELD_NAME = /^[A-Za-z0-9_]{1,40}$/;
 
 /** Judge the response with the pipeline's own mapper. Returns the report fields and the error category (null = compatible). */
-function judge(data, expectedSuffix) {
-  const f = cbe.fromTransactionDetail(data);
+function judge(data, version, expectedSuffix) {
+  const f = cbe.officialReceiptFacts(data, version);
+  if (!f) return { fields: { schema: 'unrecognized' }, issues: ['schema_not_recognized'], category: 'financial_schema_incompatible' };
   const missing = [];
   const incompatible = [];
   if (f.reference === undefined) missing.push('reference');
@@ -44,9 +45,11 @@ function judge(data, expectedSuffix) {
   }
   if (f.status === undefined) missing.push('status');
   else if (!SUCCESS_STATUS.test(f.status)) incompatible.push('status_not_success');
+  if (f.occurredAt === undefined) missing.push('timestamp'); // 040: the Worker credits nothing without it
   if (f.conflict) incompatible.push('conflicting_values');
   return {
     fields: {
+      schema: version,
       referenceIsFT: f.reference !== undefined,
       principalAvailable: f.amountMinor !== undefined,
       currencyAvailable: f.currency !== undefined,
@@ -65,9 +68,11 @@ function judge(data, expectedSuffix) {
  *   navMs?: number, totalMs?: number, signal?: AbortSignal, resolve?: Function, fulfill?: Function, onBrowser?: Function}} [opts]
  */
 export async function probeReceipt(link, opts = {}) {
-  const { category, data, report: transport } = await core.observeTransactionDetail(link, { ...opts, resolve: opts.resolve ?? dnsLookup, chromium, handleSIGINT: true });
+  const { category, data, version, report: transport } = await core.observeTransactionDetail(link, { ...opts, resolve: opts.resolve ?? dnsLookup, chromium, handleSIGINT: true });
   const report = {
+    linkVersion: cbe.receiptEndpoints(link).at(-1)?.version ?? null, // 040: the kind of link; endpointVersion is what the page asked
     ...transport,
+    schema: null,
     referenceIsFT: false,
     principalAvailable: false,
     currencyAvailable: false,
@@ -80,8 +85,9 @@ export async function probeReceipt(link, opts = {}) {
     errorCategory: category,
   };
   if (category === null) {
-    report.fieldNames = Object.keys(data).filter((k) => FIELD_NAME.test(k)).sort().slice(0, 40);
-    const j = judge(data, opts.expectedReceiverSuffix);
+    const names = (o, prefix = '') => Object.keys(o ?? {}).filter((k) => FIELD_NAME.test(k)).sort().slice(0, 40).map((k) => prefix + k);
+    report.fieldNames = [...names(data), ...(version === 'v2' && !Array.isArray(data.payment) && typeof data.payment === 'object' ? names(data.payment, 'payment.') : [])];
+    const j = judge(data, version, opts.expectedReceiverSuffix);
     Object.assign(report, j.fields);
     report.issues = j.issues;
     report.errorCategory = j.category;

@@ -1,0 +1,21 @@
+# Baseline: tests/unit/cbe-v2-receipt-040.test.ts against the UNCHANGED code of 5cea75956d73 (fictional data, local browser)
+     × 2, 3. THE INCIDENT: a page that asks the V2 address is read, with the token exactly as in the link 1062ms
+     × 4. the answer for another token is ignored, before or instead of ours 1013ms
+     × 7, 8. another host, port or private address is never reached, and a redirect of the receipt request is final 4789ms
+     × 9, 10. broken JSON, a non-JSON type, a non-object and an oversized answer are refused 1057ms
+     × 11. a refusal or an access challenge ends the run: no retry, no other address 1047ms
+     × 12. the categories of a missing answer: not asked, asked and failed, asked and never answered, bank unavailable 3562ms
+     × an answer in an unknown structure is read as nothing and named in the log; the legacy structure is not accepted at the V2 address 1070ms
+     × 13, 14. the reference is payment.referenceNo; the VAT receipt number is never used, not even when the reference is missing 1ms
+     × 15, 16. the principal is payment.amount, never the total debited; charges are recorded and decide nothing 5ms
+     × 17, 18. the payer is not the receiver; another receiving account is refused 1ms
+     × 19, 21, 22. another currency, a missing amount and every malformed amount are withheld 2ms
+     × 23, 24. only a completed transaction counts 1ms
+     × 25. the printed time is Addis Ababa time, whatever the server’s own time zone 1ms
+     × 26. a missing, impossible or differently written time is never guessed 0ms
+     × names the version, the address asked, the structure and the missing fields; nothing else 1969ms
+     × when the page asks something else, says where (known words only), never the token 1390ms
+     × no report carries a token, reference, name, account digit or amount 1ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 17 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  17 failed | 7 passed (24)

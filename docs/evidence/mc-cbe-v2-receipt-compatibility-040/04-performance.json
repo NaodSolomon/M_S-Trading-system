@@ -1,0 +1,75 @@
+{
+  "note": "LOCAL workstation, stand-in site, modeled 65 ms answer. Not CBE, not the VPS.",
+  "node": "v22.19.0",
+  "parseAndMapUs": {
+    "legacy": 15.15,
+    "v2": 19.05
+  },
+  "jsonBytes": {
+    "legacy": 682,
+    "v2": 2690
+  },
+  "responseMatchingUsPer3Requests": {
+    "oneAddress": 0.44,
+    "twoAddresses": 0.64
+  },
+  "browser": [
+    {
+      "version": "legacy",
+      "concurrency": 1,
+      "receipts": 12,
+      "wallMs": 3099,
+      "warmMs": {
+        "n": 12,
+        "p50": 257,
+        "p95": 284,
+        "max": 284
+      },
+      "chromiumMb": 128,
+      "browserStarts": 1
+    },
+    {
+      "version": "v2",
+      "concurrency": 1,
+      "receipts": 12,
+      "wallMs": 2765,
+      "warmMs": {
+        "n": 12,
+        "p50": 231,
+        "p95": 246,
+        "max": 246
+      },
+      "chromiumMb": 129,
+      "browserStarts": 1
+    },
+    {
+      "version": "legacy",
+      "concurrency": 3,
+      "receipts": 12,
+      "wallMs": 1109,
+      "warmMs": {
+        "n": 12,
+        "p50": 257,
+        "p95": 280,
+        "max": 280
+      },
+      "chromiumMb": 132,
+      "browserStarts": 1
+    },
+    {
+      "version": "v2",
+      "concurrency": 3,
+      "receipts": 12,
+      "wallMs": 1036,
+      "warmMs": {
+        "n": 12,
+        "p50": 232,
+        "p95": 292,
+        "max": 292
+      },
+      "chromiumMb": 132,
+      "browserStarts": 1
+    }
+  ],
+  "processorRssMb": 121
+}

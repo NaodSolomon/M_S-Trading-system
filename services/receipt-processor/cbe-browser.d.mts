@@ -18,13 +18,14 @@ export interface TransportReport {
   browserStarted: boolean;
   navigationSucceeded: boolean;
   pageHttpStatus: number | null;
+  endpointVersion: 'legacy' | 'v2' | null;
   transactionRequestSent: boolean;
   transactionRequestError: string | null;
   transactionResponseObserved: boolean;
   transactionHttpStatus: number | null;
   transactionContentType: string | null;
   validJson: boolean;
-  observed: { responses: number; blockedRequests: number; blockedHosts: string[] };
+  observed: { responses: number; blockedRequests: number; blockedHosts: string[]; otherJson: string[] };
   browserStartMs: number | null;
   elapsedMs: number;
   cleanedUp: boolean | null;
@@ -34,7 +35,7 @@ export interface TransportReport {
 export const ALLOWED_HOSTS: Set<string>;
 export function hostRules(pins: Map<string, string>): string;
 export function statusCategory(status: number): string;
-export function observeTransactionDetail(link: unknown, o?: BrowserOptions): Promise<{ category: string | null; data?: Record<string, unknown>; report: TransportReport }>;
+export function observeTransactionDetail(link: unknown, o?: BrowserOptions): Promise<{ category: string | null; data?: Record<string, unknown>; version?: 'legacy' | 'v2'; report: TransportReport }>;
 export function retrieveTransactionDetailViaBrowser(receiptUrl: unknown, o?: BrowserOptions): Promise<Detail>;
 
 export interface PoolHealth {

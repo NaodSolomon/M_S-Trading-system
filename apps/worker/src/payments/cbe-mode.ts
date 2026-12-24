@@ -22,6 +22,8 @@ export const HOLD_REASONS = ['policy_disabled', 'processor_disconnected', 'retri
 export type HoldReason = (typeof HOLD_REASONS)[number];
 
 const put = (db: D1Database, key: string, value: string) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').bind(key, value);
+/** 040: when the owner last chose Automatic (and it came into effect): the CBE receipts given up before that get one more try (merchant/index.ts requeueEnrichment). */
+export const RETRY_GIVEN_UP_BEFORE = 'cbe_retry_given_up_before';
 const del = (db: D1Database, key: string) => db.prepare('DELETE FROM settings WHERE key = ?').bind(key);
 
 export interface CbeReadiness {
@@ -123,6 +125,7 @@ export async function requestCbeMode(env: Env, actor: string, mode: CbeMode, con
     put(db, 'cbe_mode_requested', mode),
     put(db, 'manual_cbe', effective === 'manual' ? 'on' : 'off'),
     why ? put(db, 'cbe_auto_hold', why) : del(db, 'cbe_auto_hold'),
+    ...(effective === 'automatic' ? [put(db, RETRY_GIVEN_UP_BEFORE, nowIso())] : []),
     // The pre-033 audit actions are kept, so existing reports and diagnostics read the same history.
     auditStmt(db, actor, effective === 'manual' ? 'manual_cbe_on' : 'manual_cbe_off', null, { openManualCases: open, requested: mode, effective, reason: why, confirmedAfterRefusal: before.confirmRequired && confirm }),
   ]);

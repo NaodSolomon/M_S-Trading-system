@@ -118,7 +118,7 @@ describe('CBE browser diagnostic against a local mock of the receipt site', { ti
   it('exposes only booleans, names of fields and timings', async () => {
     const r = reports[0] as Record<string, unknown>;
     expect(Object.keys(r).sort()).toEqual(
-      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'timestampAvailable', 'transactionContentType', 'transactionHttpStatus', 'transactionRequestError', 'transactionRequestSent', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
+      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'endpointVersion', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'linkVersion', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'schema', 'timestampAvailable', 'transactionContentType', 'transactionHttpStatus', 'transactionRequestError', 'transactionRequestSent', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
     );
   });
 

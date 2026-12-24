@@ -1,0 +1,29 @@
+{
+  "browserStarted": true,
+  "navigationSucceeded": true,
+  "pageHttpStatus": 200,
+  "transactionRequestSent": false,
+  "transactionRequestError": null,
+  "transactionResponseObserved": false,
+  "transactionHttpStatus": null,
+  "transactionContentType": null,
+  "validJson": false,
+  "observed": {
+    "responses": 150,
+    "blockedRequests": 0,
+    "blockedHosts": []
+  },
+  "browserStartMs": 141,
+  "elapsedMs": 30150,
+  "cleanedUp": true,
+  "referenceIsFT": false,
+  "principalAvailable": false,
+  "currencyAvailable": false,
+  "receivingAccountAvailable": false,
+  "transactionStatusAvailable": false,
+  "timestampAvailable": false,
+  "financialSchemaCompatible": false,
+  "issues": [],
+  "fieldNames": [],
+  "errorCategory": "transaction_response_timeout"
+}

@@ -12,11 +12,11 @@
 // downloads, service workers or permissions ; 256 KiB detail cap, 5 MiB total (CDP) ; 20 s navigation, 30 s total ; one browser at
 // a time per call, or (033A) one persistent browser with a fresh context per receipt (createBrowserPool) ; the context, and a per-call
 // browser, closed in `finally`. It never sends a request of its own: only the page's response for the SAME token
-// (GET, https, mb.cbe.com.et, exact path) is read, the first one only. No stealth, user-agent change, cookie import or retry.
+// (GET, one of the exact addresses of receiptEndpoints: legacy or, since 040, V2) is read, the first one only. No stealth, user-agent change, cookie import or retry.
 // 039: a page that has gone quiet is watched for graceMs more before the run ends without a response (a cold browser can pause between
 // loading the page's script and sending its request), and a request that failed on the network is told apart from one never sent.
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { isPublicAddress, transactionDetailUrl } from './cbe-receipt.mjs';
+import { isPublicAddress, receiptEndpoints } from './cbe-receipt.mjs';
 
 const PAGE_HOST = 'mbreciept.cbe.com.et';
 const API_HOST = 'mb.cbe.com.et';
@@ -29,6 +29,9 @@ const timer = (ms) => {
   let id;
   return { promise: new Promise((r) => (id = setTimeout(r, ms))), cancel: () => clearTimeout(id) };
 };
+// 040: where the page got JSON that is not this receipt, for the owner's probe. Only these words of a path are shown, everything else as *.
+const PATH_WORDS = new Set(['', 'api', 'v1', 'v2', 'v3', 'public', 'receipt', 'receipts', 'transactions', 'transaction-detail']);
+const pathShape = (u) => `${u.hostname}${u.pathname.split('/').slice(0, 10).map((w) => (PATH_WORDS.has(w) ? w : '*')).join('/')}`;
 const sanitizedHost = (h) => (/^[a-z0-9.-]{1,80}$/.test(h) ? h : 'invalid-host');
 const official = (u) => u.protocol === 'https:' && u.port === '' && !u.username && !u.password && ALLOWED_HOSTS.has(u.hostname);
 
@@ -69,13 +72,14 @@ const transportReport = () => ({
   browserStarted: false,
   navigationSucceeded: false,
   pageHttpStatus: null,
+  endpointVersion: null, // 040: which official address the page asked for this token: 'legacy' | 'v2'
   transactionRequestSent: false, // the page itself asked for this token's detail
   transactionRequestError: null, // Chromium's name for the last such request that failed (ERR_CONNECTION_RESET, ...)
   transactionResponseObserved: false,
   transactionHttpStatus: null,
   transactionContentType: null,
   validJson: false,
-  observed: { responses: 0, blockedRequests: 0, blockedHosts: [] },
+  observed: { responses: 0, blockedRequests: 0, blockedHosts: [], otherJson: [] },
   browserStartMs: null,
   elapsedMs: 0,
   cleanedUp: null,
@@ -84,11 +88,10 @@ const transportReport = () => ({
 async function run(link, o) {
   const t0 = Date.now();
   const report = transportReport();
-  const done = (category, data) => ((report.elapsedMs = Date.now() - t0), { category, data, report });
-  const detailUrl = typeof link === 'string' ? transactionDetailUrl(link) : null; // the processor's exact-link validation
-  if (!detailUrl) return done('invalid_link');
+  const done = (category, data, version) => ((report.elapsedMs = Date.now() - t0), { category, data, version, report });
+  const endpoints = receiptEndpoints(link); // the processor's exact-link validation; the SAME token as the link, nothing else is correlated
+  if (!endpoints.length) return done('invalid_link');
   if (o.authorized !== true) return done('authorization_not_confirmed'); // strictly the boolean: a stray "yes"/"no" string is not consent
-  const expectedPath = new URL(detailUrl).pathname; // the SAME token as the link, nothing else is correlated
 
   const pinned = await pinOfficialHosts(o.resolve ?? dnsLookup);
   if (pinned.error) return done(pinned.error);
@@ -118,6 +121,7 @@ async function run(link, o) {
     let finish;
     const outcome = new Promise((r) => (finish = (v) => (settled ? undefined : ((settled = true), r(v)))));
     const blockedHosts = new Set();
+    const otherJson = new Set();
     let blockedNavigation = null;
     let detailWork = null;
     let received = 0;
@@ -163,7 +167,7 @@ async function run(link, o) {
     }
 
     // 039: the page's own requests for this token. One failure ends nothing: a page may cancel its request and send it again.
-    const isDetail = (req) => req.method() === 'GET' && req.url().split(/[?#]/)[0] === detailUrl;
+    const versionOf = (req) => (req.method() === 'GET' ? endpoints.find((e) => e.url === req.url().split(/[?#]/)[0])?.version : undefined);
     let unanswered = 0;
     let quiet = false;
     const endWhenQuiet = () => {
@@ -171,19 +175,21 @@ async function run(link, o) {
       if (quiet && unanswered === 0) graceTimer = setTimeout(() => finish({ kind: 'idle' }), o.graceMs ?? LIMITS.graceMs);
     };
     page.on('request', (req) => {
-      if (!isDetail(req)) return;
+      if (!versionOf(req)) return;
+      report.endpointVersion = versionOf(req);
       report.transactionRequestSent = true;
       unanswered++;
       endWhenQuiet();
     });
     page.on('requestfailed', (req) => {
-      if (!isDetail(req)) return;
+      if (!versionOf(req)) return;
       report.transactionRequestError = /ERR_[A-Z0-9_]{1,60}/.exec(req.failure()?.errorText ?? '')?.[0] ?? 'other';
       unanswered--;
       endWhenQuiet();
     });
 
-    async function handleDetail(res) {
+    async function handleDetail(res, version) {
+      report.endpointVersion = version;
       report.transactionResponseObserved = true;
       report.transactionHttpStatus = res.status();
       const h = res.headers();
@@ -207,7 +213,7 @@ async function run(link, o) {
       body.fill(0);
       if (!data || typeof data !== 'object' || Array.isArray(data)) return finish({ kind: 'invalid_json' });
       report.validJson = true;
-      finish({ kind: 'detail', data });
+      finish({ kind: 'detail', data, version });
     }
 
     page.on('response', (res) => {
@@ -234,9 +240,9 @@ async function run(link, o) {
               () => finish({ kind: 'page_status', status, challenged }),
             );
           }
-        } else if (!detailWork && official(u) && u.hostname === API_HOST && u.pathname === expectedPath && res.request().method() === 'GET') {
-          detailWork = handleDetail(res); // the first response for this token only; a later duplicate is ignored
-        }
+        } else if (versionOf(res.request())) {
+          detailWork ??= handleDetail(res, versionOf(res.request())); // the first response for this token only; a later duplicate is ignored
+        } else if (official(u) && otherJson.size < 5 && /json/i.test(res.headers()['content-type'] ?? '')) otherJson.add(pathShape(u));
       } catch {
         /* an unparseable URL is not the expected response */
       }
@@ -262,7 +268,8 @@ async function run(link, o) {
 
     const out = await outcome;
     report.observed.blockedHosts = [...blockedHosts].slice(0, 10);
-    if (out.kind === 'detail') return done(null, out.data);
+    report.observed.otherJson = [...otherJson];
+    if (out.kind === 'detail') return done(null, out.data, out.version);
     if (out.kind === 'detail_status') return done(statusCategory(out.status));
     if (out.kind === 'invalid_json') return done('invalid_json');
     if (out.kind === 'detail_unreadable') return done('transaction_request_failed'); // 039: the connection broke while the answer was being read
@@ -313,7 +320,7 @@ let queue = Promise.resolve();
 
 /**
  * Opens the official receipt page and observes its own transaction-detail response.
- * -> { category: null | string, data?: object (only when category is null), report: transport facts (no values) }
+ * -> { category: null | string, data?: object and version?: 'legacy' | 'v2' (only when category is null), report: transport facts (no values) }
  * @param {string} link the official receipt link (never logged)
  * @param {{authorized?: boolean, executablePath?: string, blockResources?: boolean, navMs?: number, totalMs?: number,
  *   signal?: AbortSignal, resolve?: Function, fulfill?: Function, onBrowser?: Function, chromium?: object, handleSIGINT?: boolean}} [o]
@@ -522,7 +529,7 @@ export async function retrieveTransactionDetailViaBrowser(receiptUrl, o = {}) {
   } catch {
     return { ok: false, error: 'internal', category: 'internal' };
   }
-  if (r.category === null) return { ok: true, data: r.data };
+  if (r.category === null) return { ok: true, data: r.data, ...(r.version === 'v2' ? { version: 'v2' } : {}) }; // 040: V2 JSON has its own structure
   // CBE's own HTTP status, as the direct transport reports it: the detail response's, or the page's when the page itself refused.
   const status = r.report.transactionHttpStatus ?? (/^(?:http_|access_challenge$)/.test(r.category) ? r.report.pageHttpStatus : null);
   const redirect = r.category === 'http_other' && status >= 300 && status < 400;

@@ -9,10 +9,10 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
-import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clock, config, getSetting, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
 import { ATTESTED_TEMPLATE } from '../payments/manual.ts';
-import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
+import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK, RETRY_GIVEN_UP_BEFORE } from '../payments/cbe-mode.ts';
 import { runOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -64,15 +64,28 @@ export async function requeueEnrichment(env: Env): Promise<number> {
   // 039: a browser retrieval given up as 'unsupported' after one try, before notObserved existed (in browser_json that code meant nothing
   // else), gets the tries it would have now, while its SMS is still unused. One receipt at a time and never within an hour of a final
   // failure, so that old receipts cannot add up to the manual fallback.
+  // 040: a receipt that used up its tries without an answer (the bank's V2 page, which the processor did not know) gets ONE more, and only
+  // after the owner chose Automatic again since it was given up. The attempt count is the bound: it is not reset, so the next failure is final.
   const cbe = await cbeReadiness(env);
-  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying)
-    await env.DB.prepare(
-      `UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id =
-         (SELECT m.id FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id WHERE m.enrichment_status = 'failed' AND m.last_error = 'unsupported' AND m.attempts < ?
-            AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)`,
+  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying) {
+    const now = nowIso();
+    const before = (await manualCbeOn(env)) ? null : await getSetting(env.DB, RETRY_GIVEN_UP_BEFORE);
+    const m = await env.DB.prepare(
+      `SELECT m.id, m.last_error, m.attempts FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id
+       WHERE m.enrichment_status = 'failed' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL
+         AND ((m.last_error = 'unsupported' AND m.attempts < ?)
+           OR (m.updated_at < ? AND (s.reserved_until IS NULL OR s.reserved_until <= ?)
+             AND ((m.last_error = 'response_not_observed' AND m.attempts = ?) OR (m.last_error = 'timeout' AND m.attempts = ?))))
+       ORDER BY m.created_at DESC LIMIT 1`,
     )
-      .bind(nowIso(), nowIso(), NOT_OBSERVED_ATTEMPTS)
-      .run();
+      .bind(NOT_OBSERVED_ATTEMPTS, before, now, NOT_OBSERVED_ATTEMPTS, ENRICHMENT_MAX_ATTEMPTS)
+      .first<{ id: string; last_error: string; attempts: number }>();
+    if (m)
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id = ? AND enrichment_status = 'failed' AND attempts = ?`).bind(now, now, m.id, m.attempts),
+        env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_receipt_requeued', ?, ? WHERE changes() = 1`).bind(now, m.id, JSON.stringify({ error: m.last_error, attempts: m.attempts })),
+      ]);
+  }
   // MC-LIVE-CORRECTIONS-021: with Mistral SMS extraction only a candidate whose link the model identified and the Worker verified
   // (extraction done, no receipt_link_* doubt) may be queued; a candidate still waiting for extraction is not.
   const mistral = config(env).smsExtraction === 'mistral' ? `AND extraction_status = 'done' AND coalesce(review_reason, '') NOT LIKE '%receipt_link_%'` : '';
