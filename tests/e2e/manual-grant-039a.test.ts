@@ -708,6 +708,25 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
       expect((await verify(c.id, id, FT)).json).toMatchObject({ ok: true });
       expect([money(), n('manual_verifications'), n('sms_candidates WHERE credit_id IS NOT NULL'), auditOf('manual_payment_verified', c.id)]).toMatchObject([ONCE, 1, 1, { smsCandidateId: id, evidenceSource: 'sms_and_official_receipt' }]);
     });
+
+    it('the Advanced form checks the same at the write: a rival claim, a disputed or changed bank record, an SMS that turns out to be different', async () => {
+      await manualMode();
+      const cases: [string, (ref: string, u: string) => unknown][] = [
+        ['competing_claim', (ref, u) => customer(u, ref)],
+        ['evidence_disputed', (ref) => official(ref, { verdict: 'conflict' })],
+        ['allocation_refused', (ref) => official(ref, { amount: 300000, verdict: 'incomplete' })],
+        ['allocation_refused', () => db.raw.prepare(`UPDATE sms_candidates SET amount_minor = 300000 WHERE id = ?`).run(lastSms())],
+        ['allocation_refused', () => db.raw.prepare(`UPDATE sms_candidates SET account_ref = '9999' WHERE id = ?`).run(lastSms())],
+      ];
+      for (const [i, [reason, change]] of cases.entries()) {
+        const ref = `FT26SYN072${i}A`;
+        const c = await customer(`793940072${i}`, ref);
+        await lease(c.id, 'take');
+        await sms();
+        expect([i, await race(ALLOCATE, (on) => verify(c.id, lastSms(), ref, on), () => change(ref, `793940073${i}`))]).toEqual([i, { error: reason }]);
+        expect([i, traces()]).toEqual([i, NO_TRACE]);
+      }
+    });
   });
 
   it('a rejection notice still waiting to be sent is dropped once the payment is approved, whoever queued it; without approval it is sent', async () => {
