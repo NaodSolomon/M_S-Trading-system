@@ -1,0 +1,1423 @@
+diff --git a/apps/worker/src/merchant/index.ts b/apps/worker/src/merchant/index.ts
+index 81a8420..4f0f34a 100644
+--- a/apps/worker/src/merchant/index.ts
++++ b/apps/worker/src/merchant/index.ts
+@@ -9,10 +9,10 @@
+ import type { Hono } from 'hono';
+ import { z } from 'zod';
+ import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
+-import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
++import { alertAdmins, auditStmt, clock, config, getSetting, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+ import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
+ import { ATTESTED_TEMPLATE } from '../payments/manual.ts';
+-import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
++import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK, RETRY_GIVEN_UP_BEFORE } from '../payments/cbe-mode.ts';
+ import { runOutbox } from '../jobs/outbox.ts';
+ import { matchAndRecord } from '../payments/sms-match.ts';
+ 
+@@ -64,15 +64,28 @@ export async function requeueEnrichment(env: Env): Promise<number> {
+   // 039: a browser retrieval given up as 'unsupported' after one try, before notObserved existed (in browser_json that code meant nothing
+   // else), gets the tries it would have now, while its SMS is still unused. One receipt at a time and never within an hour of a final
+   // failure, so that old receipts cannot add up to the manual fallback.
++  // 040: a receipt that used up its tries without an answer (the bank's V2 page, which the processor did not know) gets ONE more, and only
++  // after the owner chose Automatic again since it was given up. The attempt count is the bound: it is not reset, so the next failure is final.
+   const cbe = await cbeReadiness(env);
+-  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying)
+-    await env.DB.prepare(
+-      `UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id =
+-         (SELECT m.id FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id WHERE m.enrichment_status = 'failed' AND m.last_error = 'unsupported' AND m.attempts < ?
+-            AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)`,
++  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying) {
++    const now = nowIso();
++    const before = (await manualCbeOn(env)) ? null : await getSetting(env.DB, RETRY_GIVEN_UP_BEFORE);
++    const m = await env.DB.prepare(
++      `SELECT m.id, m.last_error, m.attempts FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id
++       WHERE m.enrichment_status = 'failed' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL
++         AND ((m.last_error = 'unsupported' AND m.attempts < ?)
++           OR (m.updated_at < ? AND (s.reserved_until IS NULL OR s.reserved_until <= ?)
++             AND ((m.last_error = 'response_not_observed' AND m.attempts = ?) OR (m.last_error = 'timeout' AND m.attempts = ?))))
++       ORDER BY m.created_at DESC LIMIT 1`,
+     )
+-      .bind(nowIso(), nowIso(), NOT_OBSERVED_ATTEMPTS)
+-      .run();
++      .bind(NOT_OBSERVED_ATTEMPTS, before, now, NOT_OBSERVED_ATTEMPTS, ENRICHMENT_MAX_ATTEMPTS)
++      .first<{ id: string; last_error: string; attempts: number }>();
++    if (m)
++      await env.DB.batch([
++        env.DB.prepare(`UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id = ? AND enrichment_status = 'failed' AND attempts = ?`).bind(now, now, m.id, m.attempts),
++        env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_receipt_requeued', ?, ? WHERE changes() = 1`).bind(now, m.id, JSON.stringify({ error: m.last_error, attempts: m.attempts })),
++      ]);
++  }
+   // MC-LIVE-CORRECTIONS-021: with Mistral SMS extraction only a candidate whose link the model identified and the Worker verified
+   // (extraction done, no receipt_link_* doubt) may be queued; a candidate still waiting for extraction is not.
+   const mistral = config(env).smsExtraction === 'mistral' ? `AND extraction_status = 'done' AND coalesce(review_reason, '') NOT LIKE '%receipt_link_%'` : '';
+diff --git a/apps/worker/src/payments/cbe-mode.ts b/apps/worker/src/payments/cbe-mode.ts
+index 47e3f75..453ef9d 100644
+--- a/apps/worker/src/payments/cbe-mode.ts
++++ b/apps/worker/src/payments/cbe-mode.ts
+@@ -22,6 +22,8 @@ export const HOLD_REASONS = ['policy_disabled', 'processor_disconnected', 'retri
+ export type HoldReason = (typeof HOLD_REASONS)[number];
+ 
+ const put = (db: D1Database, key: string, value: string) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').bind(key, value);
++/** 040: when the owner last chose Automatic (and it came into effect): the CBE receipts given up before that get one more try (merchant/index.ts requeueEnrichment). */
++export const RETRY_GIVEN_UP_BEFORE = 'cbe_retry_given_up_before';
+ const del = (db: D1Database, key: string) => db.prepare('DELETE FROM settings WHERE key = ?').bind(key);
+ 
+ export interface CbeReadiness {
+@@ -123,6 +125,7 @@ export async function requestCbeMode(env: Env, actor: string, mode: CbeMode, con
+     put(db, 'cbe_mode_requested', mode),
+     put(db, 'manual_cbe', effective === 'manual' ? 'on' : 'off'),
+     why ? put(db, 'cbe_auto_hold', why) : del(db, 'cbe_auto_hold'),
++    ...(effective === 'automatic' ? [put(db, RETRY_GIVEN_UP_BEFORE, nowIso())] : []),
+     // The pre-033 audit actions are kept, so existing reports and diagnostics read the same history.
+     auditStmt(db, actor, effective === 'manual' ? 'manual_cbe_on' : 'manual_cbe_off', null, { openManualCases: open, requested: mode, effective, reason: why, confirmedAfterRefusal: before.confirmRequired && confirm }),
+   ]);
+diff --git a/docs/evidence/mc-cbe-v2-receipt-compatibility-040/01-baseline-failing-tests.txt b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/01-baseline-failing-tests.txt
+new file mode 100644
+index 0000000..e84d21e
+--- /dev/null
++++ b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/01-baseline-failing-tests.txt
+@@ -0,0 +1,21 @@
++# Baseline: tests/unit/cbe-v2-receipt-040.test.ts against the UNCHANGED code of 5cea75956d73 (fictional data, local browser)
++     × 2, 3. THE INCIDENT: a page that asks the V2 address is read, with the token exactly as in the link 1062ms
++     × 4. the answer for another token is ignored, before or instead of ours 1013ms
++     × 7, 8. another host, port or private address is never reached, and a redirect of the receipt request is final 4789ms
++     × 9, 10. broken JSON, a non-JSON type, a non-object and an oversized answer are refused 1057ms
++     × 11. a refusal or an access challenge ends the run: no retry, no other address 1047ms
++     × 12. the categories of a missing answer: not asked, asked and failed, asked and never answered, bank unavailable 3562ms
++     × an answer in an unknown structure is read as nothing and named in the log; the legacy structure is not accepted at the V2 address 1070ms
++     × 13, 14. the reference is payment.referenceNo; the VAT receipt number is never used, not even when the reference is missing 1ms
++     × 15, 16. the principal is payment.amount, never the total debited; charges are recorded and decide nothing 5ms
++     × 17, 18. the payer is not the receiver; another receiving account is refused 1ms
++     × 19, 21, 22. another currency, a missing amount and every malformed amount are withheld 2ms
++     × 23, 24. only a completed transaction counts 1ms
++     × 25. the printed time is Addis Ababa time, whatever the server’s own time zone 1ms
++     × 26. a missing, impossible or differently written time is never guessed 0ms
++     × names the version, the address asked, the structure and the missing fields; nothing else 1969ms
++     × when the page asks something else, says where (known words only), never the token 1390ms
++     × no report carries a token, reference, name, account digit or amount 1ms
++⎯⎯⎯⎯⎯⎯ Failed Tests 17 ⎯⎯⎯⎯⎯⎯⎯
++ Test Files  1 failed (1)
++      Tests  17 failed | 7 passed (24)
+diff --git a/docs/evidence/mc-cbe-v2-receipt-compatibility-040/02-baseline-probe.json b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/02-baseline-probe.json
+new file mode 100644
+index 0000000..b53425c
+--- /dev/null
++++ b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/02-baseline-probe.json
+@@ -0,0 +1,29 @@
++{
++  "browserStarted": true,
++  "navigationSucceeded": true,
++  "pageHttpStatus": 200,
++  "transactionRequestSent": false,
++  "transactionRequestError": null,
++  "transactionResponseObserved": false,
++  "transactionHttpStatus": null,
++  "transactionContentType": null,
++  "validJson": false,
++  "observed": {
++    "responses": 150,
++    "blockedRequests": 0,
++    "blockedHosts": []
++  },
++  "browserStartMs": 141,
++  "elapsedMs": 30150,
++  "cleanedUp": true,
++  "referenceIsFT": false,
++  "principalAvailable": false,
++  "currencyAvailable": false,
++  "receivingAccountAvailable": false,
++  "transactionStatusAvailable": false,
++  "timestampAvailable": false,
++  "financialSchemaCompatible": false,
++  "issues": [],
++  "fieldNames": [],
++  "errorCategory": "transaction_response_timeout"
++}
+diff --git a/docs/evidence/mc-cbe-v2-receipt-compatibility-040/03-fixed-probe.json b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/03-fixed-probe.json
+new file mode 100644
+index 0000000..bf0d477
+--- /dev/null
++++ b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/03-fixed-probe.json
+@@ -0,0 +1,45 @@
++{
++  "linkVersion": "v2",
++  "browserStarted": true,
++  "navigationSucceeded": true,
++  "pageHttpStatus": 200,
++  "endpointVersion": "v2",
++  "transactionRequestSent": true,
++  "transactionRequestError": null,
++  "transactionResponseObserved": true,
++  "transactionHttpStatus": 200,
++  "transactionContentType": "application/json",
++  "validJson": true,
++  "observed": {
++    "responses": 2,
++    "blockedRequests": 0,
++    "blockedHosts": [],
++    "otherJson": []
++  },
++  "browserStartMs": 129,
++  "elapsedMs": 368,
++  "cleanedUp": true,
++  "schema": "v2",
++  "referenceIsFT": true,
++  "principalAvailable": true,
++  "currencyAvailable": true,
++  "receivingAccountAvailable": true,
++  "transactionStatusAvailable": true,
++  "timestampAvailable": true,
++  "financialSchemaCompatible": true,
++  "issues": [],
++  "fieldNames": [
++    "company",
++    "payment",
++    "payment.amount",
++    "payment.dateTime",
++    "payment.payer",
++    "payment.payerAccount",
++    "payment.receiver",
++    "payment.receiverAccount",
++    "payment.referenceNo",
++    "payment.status",
++    "payment.totalDebited"
++  ],
++  "errorCategory": null
++}
+diff --git a/docs/evidence/mc-cbe-v2-receipt-compatibility-040/04-performance.json b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/04-performance.json
+new file mode 100644
+index 0000000..030a8ed
+--- /dev/null
++++ b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/04-performance.json
+@@ -0,0 +1,75 @@
++{
++  "note": "LOCAL workstation, stand-in site, modeled 65 ms answer. Not CBE, not the VPS.",
++  "node": "v22.19.0",
++  "parseAndMapUs": {
++    "legacy": 15.15,
++    "v2": 19.05
++  },
++  "jsonBytes": {
++    "legacy": 682,
++    "v2": 2690
++  },
++  "responseMatchingUsPer3Requests": {
++    "oneAddress": 0.44,
++    "twoAddresses": 0.64
++  },
++  "browser": [
++    {
++      "version": "legacy",
++      "concurrency": 1,
++      "receipts": 12,
++      "wallMs": 3099,
++      "warmMs": {
++        "n": 12,
++        "p50": 257,
++        "p95": 284,
++        "max": 284
++      },
++      "chromiumMb": 128,
++      "browserStarts": 1
++    },
++    {
++      "version": "v2",
++      "concurrency": 1,
++      "receipts": 12,
++      "wallMs": 2765,
++      "warmMs": {
++        "n": 12,
++        "p50": 231,
++        "p95": 246,
++        "max": 246
++      },
++      "chromiumMb": 129,
++      "browserStarts": 1
++    },
++    {
++      "version": "legacy",
++      "concurrency": 3,
++      "receipts": 12,
++      "wallMs": 1109,
++      "warmMs": {
++        "n": 12,
++        "p50": 257,
++        "p95": 280,
++        "max": 280
++      },
++      "chromiumMb": 132,
++      "browserStarts": 1
++    },
++    {
++      "version": "v2",
++      "concurrency": 3,
++      "receipts": 12,
++      "wallMs": 1036,
++      "warmMs": {
++        "n": 12,
++        "p50": 232,
++        "p95": 292,
++        "max": 292
++      },
++      "chromiumMb": 132,
++      "browserStarts": 1
++    }
++  ],
++  "processorRssMb": 121
++}
+diff --git a/docs/evidence/mc-cbe-v2-receipt-compatibility-040/05-safeguards-removed-one-by-one.txt b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/05-safeguards-removed-one-by-one.txt
+new file mode 100644
+index 0000000..44b1fc0
+--- /dev/null
++++ b/docs/evidence/mc-cbe-v2-receipt-compatibility-040/05-safeguards-removed-one-by-one.txt
+@@ -0,0 +1,18 @@
++# Each new safeguard removed in turn; the MC-040 tests must fail
++caught     VAT number used when the reference is missing (1 tests fail)
++caught     total debit read as the principal (7 tests fail)
++caught     contradicting total accepted (1 tests fail)
++caught     odd status word dropped instead of refused (1 tests fail)
++caught     payer account read as the receiver (7 tests fail)
++caught     impossible date accepted (1 tests fail)
++caught     currency of the principal not checked (direct assertion added afterwards; the Worker also refuses another currency)
++caught     V2 address accepted for any link (1 tests fail)
++caught     legacy structure accepted at the V2 address (1 tests fail)
++caught     method not checked (1 tests fail)
++caught     token not compared (3 tests fail)
++caught     recovery also during the manual fallback (1 tests fail)
++caught     receipts given up after the owner’s choice taken again (3 tests fail)
++caught     more than one further try (2 tests fail)
++caught     SMS reserved by a reviewer taken (1 tests fail)
++caught     settled SMS taken (2 tests fail)
++caught     the owner’s choice not remembered (2 tests fail)
+diff --git a/scripts/cbe-browser-probe.mjs b/scripts/cbe-browser-probe.mjs
+index 65be991..3a937cd 100644
+--- a/scripts/cbe-browser-probe.mjs
++++ b/scripts/cbe-browser-probe.mjs
+@@ -28,8 +28,9 @@ const SUCCESS_STATUS = /^(complete|completed|success|successful)$/; // same word
+ const FIELD_NAME = /^[A-Za-z0-9_]{1,40}$/;
+ 
+ /** Judge the response with the pipeline's own mapper. Returns the report fields and the error category (null = compatible). */
+-function judge(data, expectedSuffix) {
+-  const f = cbe.fromTransactionDetail(data);
++function judge(data, version, expectedSuffix) {
++  const f = cbe.officialReceiptFacts(data, version);
++  if (!f) return { fields: { schema: 'unrecognized' }, issues: ['schema_not_recognized'], category: 'financial_schema_incompatible' };
+   const missing = [];
+   const incompatible = [];
+   if (f.reference === undefined) missing.push('reference');
+@@ -44,9 +45,11 @@ function judge(data, expectedSuffix) {
+   }
+   if (f.status === undefined) missing.push('status');
+   else if (!SUCCESS_STATUS.test(f.status)) incompatible.push('status_not_success');
++  if (f.occurredAt === undefined) missing.push('timestamp'); // 040: the Worker credits nothing without it
+   if (f.conflict) incompatible.push('conflicting_values');
+   return {
+     fields: {
++      schema: version,
+       referenceIsFT: f.reference !== undefined,
+       principalAvailable: f.amountMinor !== undefined,
+       currencyAvailable: f.currency !== undefined,
+@@ -65,9 +68,11 @@ function judge(data, expectedSuffix) {
+  *   navMs?: number, totalMs?: number, signal?: AbortSignal, resolve?: Function, fulfill?: Function, onBrowser?: Function}} [opts]
+  */
+ export async function probeReceipt(link, opts = {}) {
+-  const { category, data, report: transport } = await core.observeTransactionDetail(link, { ...opts, resolve: opts.resolve ?? dnsLookup, chromium, handleSIGINT: true });
++  const { category, data, version, report: transport } = await core.observeTransactionDetail(link, { ...opts, resolve: opts.resolve ?? dnsLookup, chromium, handleSIGINT: true });
+   const report = {
++    linkVersion: cbe.receiptEndpoints(link).at(-1)?.version ?? null, // 040: the kind of link; endpointVersion is what the page asked
+     ...transport,
++    schema: null,
+     referenceIsFT: false,
+     principalAvailable: false,
+     currencyAvailable: false,
+@@ -80,8 +85,9 @@ export async function probeReceipt(link, opts = {}) {
+     errorCategory: category,
+   };
+   if (category === null) {
+-    report.fieldNames = Object.keys(data).filter((k) => FIELD_NAME.test(k)).sort().slice(0, 40);
+-    const j = judge(data, opts.expectedReceiverSuffix);
++    const names = (o, prefix = '') => Object.keys(o ?? {}).filter((k) => FIELD_NAME.test(k)).sort().slice(0, 40).map((k) => prefix + k);
++    report.fieldNames = [...names(data), ...(version === 'v2' && !Array.isArray(data.payment) && typeof data.payment === 'object' ? names(data.payment, 'payment.') : [])];
++    const j = judge(data, version, opts.expectedReceiverSuffix);
+     Object.assign(report, j.fields);
+     report.issues = j.issues;
+     report.errorCategory = j.category;
+diff --git a/services/receipt-processor/cbe-browser.d.mts b/services/receipt-processor/cbe-browser.d.mts
+index 3254d13..4c6ece5 100644
+--- a/services/receipt-processor/cbe-browser.d.mts
++++ b/services/receipt-processor/cbe-browser.d.mts
+@@ -18,13 +18,14 @@ export interface TransportReport {
+   browserStarted: boolean;
+   navigationSucceeded: boolean;
+   pageHttpStatus: number | null;
++  endpointVersion: 'legacy' | 'v2' | null;
+   transactionRequestSent: boolean;
+   transactionRequestError: string | null;
+   transactionResponseObserved: boolean;
+   transactionHttpStatus: number | null;
+   transactionContentType: string | null;
+   validJson: boolean;
+-  observed: { responses: number; blockedRequests: number; blockedHosts: string[] };
++  observed: { responses: number; blockedRequests: number; blockedHosts: string[]; otherJson: string[] };
+   browserStartMs: number | null;
+   elapsedMs: number;
+   cleanedUp: boolean | null;
+@@ -34,7 +35,7 @@ export interface TransportReport {
+ export const ALLOWED_HOSTS: Set<string>;
+ export function hostRules(pins: Map<string, string>): string;
+ export function statusCategory(status: number): string;
+-export function observeTransactionDetail(link: unknown, o?: BrowserOptions): Promise<{ category: string | null; data?: Record<string, unknown>; report: TransportReport }>;
++export function observeTransactionDetail(link: unknown, o?: BrowserOptions): Promise<{ category: string | null; data?: Record<string, unknown>; version?: 'legacy' | 'v2'; report: TransportReport }>;
+ export function retrieveTransactionDetailViaBrowser(receiptUrl: unknown, o?: BrowserOptions): Promise<Detail>;
+ 
+ export interface PoolHealth {
+diff --git a/services/receipt-processor/cbe-browser.mjs b/services/receipt-processor/cbe-browser.mjs
+index 39206dd..6e895f5 100644
+--- a/services/receipt-processor/cbe-browser.mjs
++++ b/services/receipt-processor/cbe-browser.mjs
+@@ -12,11 +12,11 @@
+ // downloads, service workers or permissions ; 256 KiB detail cap, 5 MiB total (CDP) ; 20 s navigation, 30 s total ; one browser at
+ // a time per call, or (033A) one persistent browser with a fresh context per receipt (createBrowserPool) ; the context, and a per-call
+ // browser, closed in `finally`. It never sends a request of its own: only the page's response for the SAME token
+-// (GET, https, mb.cbe.com.et, exact path) is read, the first one only. No stealth, user-agent change, cookie import or retry.
++// (GET, one of the exact addresses of receiptEndpoints: legacy or, since 040, V2) is read, the first one only. No stealth, user-agent change, cookie import or retry.
+ // 039: a page that has gone quiet is watched for graceMs more before the run ends without a response (a cold browser can pause between
+ // loading the page's script and sending its request), and a request that failed on the network is told apart from one never sent.
+ import { lookup as dnsLookup } from 'node:dns/promises';
+-import { isPublicAddress, transactionDetailUrl } from './cbe-receipt.mjs';
++import { isPublicAddress, receiptEndpoints } from './cbe-receipt.mjs';
+ 
+ const PAGE_HOST = 'mbreciept.cbe.com.et';
+ const API_HOST = 'mb.cbe.com.et';
+@@ -29,6 +29,9 @@ const timer = (ms) => {
+   let id;
+   return { promise: new Promise((r) => (id = setTimeout(r, ms))), cancel: () => clearTimeout(id) };
+ };
++// 040: where the page got JSON that is not this receipt, for the owner's probe. Only these words of a path are shown, everything else as *.
++const PATH_WORDS = new Set(['', 'api', 'v1', 'v2', 'v3', 'public', 'receipt', 'receipts', 'transactions', 'transaction-detail']);
++const pathShape = (u) => `${u.hostname}${u.pathname.split('/').slice(0, 10).map((w) => (PATH_WORDS.has(w) ? w : '*')).join('/')}`;
+ const sanitizedHost = (h) => (/^[a-z0-9.-]{1,80}$/.test(h) ? h : 'invalid-host');
+ const official = (u) => u.protocol === 'https:' && u.port === '' && !u.username && !u.password && ALLOWED_HOSTS.has(u.hostname);
+ 
+@@ -69,13 +72,14 @@ const transportReport = () => ({
+   browserStarted: false,
+   navigationSucceeded: false,
+   pageHttpStatus: null,
++  endpointVersion: null, // 040: which official address the page asked for this token: 'legacy' | 'v2'
+   transactionRequestSent: false, // the page itself asked for this token's detail
+   transactionRequestError: null, // Chromium's name for the last such request that failed (ERR_CONNECTION_RESET, ...)
+   transactionResponseObserved: false,
+   transactionHttpStatus: null,
+   transactionContentType: null,
+   validJson: false,
+-  observed: { responses: 0, blockedRequests: 0, blockedHosts: [] },
++  observed: { responses: 0, blockedRequests: 0, blockedHosts: [], otherJson: [] },
+   browserStartMs: null,
+   elapsedMs: 0,
+   cleanedUp: null,
+@@ -84,11 +88,10 @@ const transportReport = () => ({
+ async function run(link, o) {
+   const t0 = Date.now();
+   const report = transportReport();
+-  const done = (category, data) => ((report.elapsedMs = Date.now() - t0), { category, data, report });
+-  const detailUrl = typeof link === 'string' ? transactionDetailUrl(link) : null; // the processor's exact-link validation
+-  if (!detailUrl) return done('invalid_link');
++  const done = (category, data, version) => ((report.elapsedMs = Date.now() - t0), { category, data, version, report });
++  const endpoints = receiptEndpoints(link); // the processor's exact-link validation; the SAME token as the link, nothing else is correlated
++  if (!endpoints.length) return done('invalid_link');
+   if (o.authorized !== true) return done('authorization_not_confirmed'); // strictly the boolean: a stray "yes"/"no" string is not consent
+-  const expectedPath = new URL(detailUrl).pathname; // the SAME token as the link, nothing else is correlated
+ 
+   const pinned = await pinOfficialHosts(o.resolve ?? dnsLookup);
+   if (pinned.error) return done(pinned.error);
+@@ -118,6 +121,7 @@ async function run(link, o) {
+     let finish;
+     const outcome = new Promise((r) => (finish = (v) => (settled ? undefined : ((settled = true), r(v)))));
+     const blockedHosts = new Set();
++    const otherJson = new Set();
+     let blockedNavigation = null;
+     let detailWork = null;
+     let received = 0;
+@@ -163,7 +167,7 @@ async function run(link, o) {
+     }
+ 
+     // 039: the page's own requests for this token. One failure ends nothing: a page may cancel its request and send it again.
+-    const isDetail = (req) => req.method() === 'GET' && req.url().split(/[?#]/)[0] === detailUrl;
++    const versionOf = (req) => (req.method() === 'GET' ? endpoints.find((e) => e.url === req.url().split(/[?#]/)[0])?.version : undefined);
+     let unanswered = 0;
+     let quiet = false;
+     const endWhenQuiet = () => {
+@@ -171,19 +175,21 @@ async function run(link, o) {
+       if (quiet && unanswered === 0) graceTimer = setTimeout(() => finish({ kind: 'idle' }), o.graceMs ?? LIMITS.graceMs);
+     };
+     page.on('request', (req) => {
+-      if (!isDetail(req)) return;
++      if (!versionOf(req)) return;
++      report.endpointVersion = versionOf(req);
+       report.transactionRequestSent = true;
+       unanswered++;
+       endWhenQuiet();
+     });
+     page.on('requestfailed', (req) => {
+-      if (!isDetail(req)) return;
++      if (!versionOf(req)) return;
+       report.transactionRequestError = /ERR_[A-Z0-9_]{1,60}/.exec(req.failure()?.errorText ?? '')?.[0] ?? 'other';
+       unanswered--;
+       endWhenQuiet();
+     });
+ 
+-    async function handleDetail(res) {
++    async function handleDetail(res, version) {
++      report.endpointVersion = version;
+       report.transactionResponseObserved = true;
+       report.transactionHttpStatus = res.status();
+       const h = res.headers();
+@@ -207,7 +213,7 @@ async function run(link, o) {
+       body.fill(0);
+       if (!data || typeof data !== 'object' || Array.isArray(data)) return finish({ kind: 'invalid_json' });
+       report.validJson = true;
+-      finish({ kind: 'detail', data });
++      finish({ kind: 'detail', data, version });
+     }
+ 
+     page.on('response', (res) => {
+@@ -234,9 +240,9 @@ async function run(link, o) {
+               () => finish({ kind: 'page_status', status, challenged }),
+             );
+           }
+-        } else if (!detailWork && official(u) && u.hostname === API_HOST && u.pathname === expectedPath && res.request().method() === 'GET') {
+-          detailWork = handleDetail(res); // the first response for this token only; a later duplicate is ignored
+-        }
++        } else if (versionOf(res.request())) {
++          detailWork ??= handleDetail(res, versionOf(res.request())); // the first response for this token only; a later duplicate is ignored
++        } else if (official(u) && otherJson.size < 5 && /json/i.test(res.headers()['content-type'] ?? '')) otherJson.add(pathShape(u));
+       } catch {
+         /* an unparseable URL is not the expected response */
+       }
+@@ -262,7 +268,8 @@ async function run(link, o) {
+ 
+     const out = await outcome;
+     report.observed.blockedHosts = [...blockedHosts].slice(0, 10);
+-    if (out.kind === 'detail') return done(null, out.data);
++    report.observed.otherJson = [...otherJson];
++    if (out.kind === 'detail') return done(null, out.data, out.version);
+     if (out.kind === 'detail_status') return done(statusCategory(out.status));
+     if (out.kind === 'invalid_json') return done('invalid_json');
+     if (out.kind === 'detail_unreadable') return done('transaction_request_failed'); // 039: the connection broke while the answer was being read
+@@ -313,7 +320,7 @@ let queue = Promise.resolve();
+ 
+ /**
+  * Opens the official receipt page and observes its own transaction-detail response.
+- * -> { category: null | string, data?: object (only when category is null), report: transport facts (no values) }
++ * -> { category: null | string, data?: object and version?: 'legacy' | 'v2' (only when category is null), report: transport facts (no values) }
+  * @param {string} link the official receipt link (never logged)
+  * @param {{authorized?: boolean, executablePath?: string, blockResources?: boolean, navMs?: number, totalMs?: number,
+  *   signal?: AbortSignal, resolve?: Function, fulfill?: Function, onBrowser?: Function, chromium?: object, handleSIGINT?: boolean}} [o]
+@@ -522,7 +529,7 @@ export async function retrieveTransactionDetailViaBrowser(receiptUrl, o = {}) {
+   } catch {
+     return { ok: false, error: 'internal', category: 'internal' };
+   }
+-  if (r.category === null) return { ok: true, data: r.data };
++  if (r.category === null) return { ok: true, data: r.data, ...(r.version === 'v2' ? { version: 'v2' } : {}) }; // 040: V2 JSON has its own structure
+   // CBE's own HTTP status, as the direct transport reports it: the detail response's, or the page's when the page itself refused.
+   const status = r.report.transactionHttpStatus ?? (/^(?:http_|access_challenge$)/.test(r.category) ? r.report.pageHttpStatus : null);
+   const redirect = r.category === 'http_other' && status >= 300 && status < 400;
+diff --git a/services/receipt-processor/cbe-receipt.d.mts b/services/receipt-processor/cbe-receipt.d.mts
+index 0c7c992..c322ed2 100644
+--- a/services/receipt-processor/cbe-receipt.d.mts
++++ b/services/receipt-processor/cbe-receipt.d.mts
+@@ -9,10 +9,10 @@ export interface HttpResponse {
+ }
+ export type Getter = (url: string, o: { timeoutMs: number; maxBytes: number }) => Promise<HttpResponse>;
+ export type Retrieved = { ok: true; kind: 'html' | 'pdf' | 'image'; body: Buffer } | { ok: false; error: RetrievalErrorCode; status?: number };
+-export type EnrichmentStep = { route: 'json' | 'page'; status: number | null; error: string | null; ms: number; category?: string; observed?: string };
++export type EnrichmentStep = { route: 'json' | 'page'; status: number | null; error: string | null; ms: number; category?: string; version?: 'legacy' | 'v2'; observed?: string };
+ export type EnrichmentResult = { ok: true; source: 'json' | 'html' | 'pdf' | 'image'; route: string; fields: CbeReceiptFacts } | { ok: false; error: EnrichmentError };
+ // category and refused: set by the browser transport (cbe-browser.mjs) only; refused = 401/403/access challenge, final.
+-export type Detail = { ok: true; data: Record<string, unknown> } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number; category?: string; refused?: boolean; observed?: string };
++export type Detail = { ok: true; data: Record<string, unknown>; version?: 'legacy' | 'v2' } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number; category?: string; refused?: boolean; observed?: string };
+ export interface Reader {
+   read(bytes: Uint8Array, opts?: unknown): Promise<unknown>;
+   close(): Promise<void>;
+@@ -30,9 +30,11 @@ export function safeLookup(
+ ): (hostname: string, options: { all?: boolean } | undefined, cb: (err: Error | null, address?: string | { address: string; family: number }[], family?: number) => void) => void;
+ export function httpsGet(url: string, o?: { timeoutMs?: number; maxBytes?: number; lookup?: unknown; accept?: string }): Promise<HttpResponse>;
+ export function transactionDetailUrl(receiptUrl: string): string | null;
++export function receiptEndpoints(receiptUrl: unknown): { version: 'legacy' | 'v2'; url: string }[];
+ export function retrieveTransactionDetail(receiptUrl: string, o?: { get?: (url: string, o: { timeoutMs: number; maxBytes: number; accept: string }) => Promise<HttpResponse>; hopMs?: number }): Promise<Detail>;
+ export function browserTransport(): Promise<typeof import('./cbe-browser.mjs')>;
+ export function fromTransactionDetail(d: Record<string, unknown>): CbeReceiptFacts;
++export function officialReceiptFacts(data: Record<string, unknown>, version?: 'legacy' | 'v2'): CbeReceiptFacts | null;
+ export function contentKind(headers: Record<string, unknown>, body: Uint8Array): 'html' | 'pdf' | 'image' | null;
+ export function retrieveReceipt(url: string, o?: { get?: Getter; now?: () => number; hopMs?: number; totalMs?: number; maxBytes?: number; maxRedirects?: number }): Promise<Retrieved>;
+ export function htmlToText(html: string): string;
+diff --git a/services/receipt-processor/cbe-receipt.mjs b/services/receipt-processor/cbe-receipt.mjs
+index eee774c..9e15a09 100644
+--- a/services/receipt-processor/cbe-receipt.mjs
++++ b/services/receipt-processor/cbe-receipt.mjs
+@@ -189,6 +189,18 @@ export function transactionDetailUrl(receiptUrl) {
+   return typeof receiptUrl === 'string' && isCbeReceiptUrl(receiptUrl) ? DETAIL_PREFIX + new URL(receiptUrl).pathname.slice(1) : null;
+ }
+ 
++// MC-040: CBE's V2 receipt API, as the founder observed it on a genuine receipt page: the page of a `v2-` link asks this address, with the
++// link's token unchanged. Older `v2-` links were answered at the legacy address, so the link alone does not tell which one a page uses.
++const V2_PREFIX = 'https://mbreciept.cbe.com.et/api/receipt/';
++
++/** The exact addresses at which the official page may ask for THIS link's receipt, and the structure each answers with. [] for any other link. */
++export function receiptEndpoints(receiptUrl) {
++  const legacy = transactionDetailUrl(receiptUrl);
++  if (!legacy) return [];
++  const token = new URL(receiptUrl).pathname.slice(1);
++  return [{ version: 'legacy', url: legacy }, ...(token.startsWith('v2-') ? [{ version: 'v2', url: V2_PREFIX + token }] : [])];
++}
++
+ /** One GET of the transaction detail -> { ok: true, data } | { ok: false, error, status? }. Never throws, never echoes the URL. */
+ export async function retrieveTransactionDetail(receiptUrl, { get = httpsGet, hopMs = RETRIEVAL.hopMs } = {}) {
+   const url = transactionDetailUrl(receiptUrl);
+@@ -289,6 +301,58 @@ export function fromTransactionDetail(d) {
+   });
+ }
+ 
++const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
++/** "3,150.00 ETB" -> { currency, value (minor units, null when zero) }; anything else -> null. */
++function printedMoney(v) {
++  const m = /^([\d,]+\.\d{2}) ([A-Z]{3})$/.exec(str(v)?.replace(/\s+/g, ' ') ?? '');
++  return m ? { currency: m[2], value: parseEtbToMinor(m[1]) } : null;
++}
++const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
++/** "Dec 24, 2026, 7:45 PM" (Addis Ababa time as CBE prints it) -> "2026-12-24 19:45:00", which reads one way only; anything else -> null. */
++function printedV2Time(v) {
++  const m = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) ([AP])M$/.exec(str(v)?.replace(/\s+/g, ' ') ?? '');
++  if (!m) return null;
++  const [month, day, hour] = [MONTHS.indexOf(m[1]) + 1, Number(m[2]), Number(m[4])];
++  const date = new Date(Date.UTC(Number(m[3]), month - 1, day)); // a day that does not exist lands in another month
++  if (!month || date.getUTCMonth() !== month - 1 || hour < 1 || hour > 12 || Number(m[5]) > 59) return null;
++  return `${date.toISOString().slice(0, 10)} ${String((hour % 12) + (m[6] === 'P' ? 12 : 0)).padStart(2, '0')}:${m[5]}:00`;
++}
++
++/**
++ * MC-040: V2 receipt JSON -> the same receipt facts, each from its one named field: payment.referenceNo (company.vatReceiptNo is another
++ * number and is never read), payment.amount = principal, payment.receiverAccount / payerAccount (last 4 digits), payment.status,
++ * payment.dateTime. commission, vatOnCommission and totalDebited are informational; a total below the principal or in another currency
++ * contradicts it. What is missing or written in any other way is left out, and the Worker then credits nothing.
++ */
++function fromReceiptV2(p) {
++  const [amount, total, fee, vat] = [p.amount, p.totalDebited, p.commission, p.vatOnCommission].map(printedMoney);
++  const etb = (m) => (m?.currency === 'ETB' && m.value ? m.value : undefined);
++  const status = str(p.status)?.toLowerCase();
++  const reference = str(p.referenceNo)?.toUpperCase();
++  return enrichmentFields({
++    provider: 'cbe',
++    reference: reference && CBE_FT_REFERENCE.test(reference) ? reference : undefined,
++    amountMinor: etb(amount),
++    totalMinor: etb(total),
++    feeMinor: etb(fee),
++    vatMinor: etb(vat),
++    currency: amount?.currency,
++    receiverSuffix: /(\d{4})$/.exec(str(p.receiverAccount) ?? '')?.[1],
++    payerSuffix: /(\d{4})$/.exec(str(p.payerAccount) ?? '')?.[1],
++    payerName: str(p.payer) ?? undefined,
++    recipientName: str(p.receiver) ?? undefined,
++    occurredAt: printedV2Time(p.dateTime) ?? undefined,
++    status,
++    conflict: (!!status && !/^[a-z]{3,12}$/.test(status)) || (!!amount && !!total && (total.currency !== amount.currency || (total.value ?? 0) < (amount.value ?? 0))),
++  });
++}
++
++/** Official JSON -> receipt facts by the structure that belongs to the address it came from; null when it is not that structure. */
++export function officialReceiptFacts(data, version = 'legacy') {
++  if (version === 'v2') return isObject(data.payment) ? fromReceiptV2(data.payment) : null;
++  return data.id !== undefined || data.amountCredited !== undefined ? fromTransactionDetail(data) : null;
++}
++
+ // ---- Reading -------------------------------------------------------------------------------------------------------
+ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+ /** Visible text of an HTML page, one block per line. Scripts, styles and comments are dropped; nothing is executed. */
+@@ -373,8 +437,10 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
+   if (detail) {
+     const t0 = Date.now();
+     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
+-    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}), ...(j.observed ? { observed: j.observed } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
+-    if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
++    const fields = j.ok ? officialReceiptFacts(j.data, j.version) : null;
++    const category = j.ok && !fields && j.version ? 'schema_not_recognized' : j.category; // 040
++    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(category ? { category } : {}), ...(j.version ? { version: j.version } : {}), ...(j.observed ? { observed: j.observed } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
++    if (fields) return { ok: true, source: 'json', route: 'deterministic', fields };
+     jsonError = j.ok ? 'unreadable' : j.error;
+     // CBE refused (or, through the browser, challenged): final, no other route tried (017, MC-CBE-BROWSER-002)
+     if (j.status === 401 || j.status === 403 || j.refused === true) return { ok: false, error: jsonError };
+@@ -418,7 +484,7 @@ const notObserved = (s) => s.category === 'transaction_response_not_observed';
+  * account, amount or body: only route names, integers and the fixed error codes.
+  */
+ export function describeEnrichment(jobId, trace, result, workerStatus) {
+-  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''}${/^[\w=., -]{1,400}$/.test(s.observed ?? '') ? ` ${s.observed}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
++  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.version === 'v2' ? ' api=v2' : ''}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''}${/^[\w=., -]{1,400}$/.test(s.observed ?? '') ? ` ${s.observed}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
+   // 039: 'limited' = the page loaded but its transaction response was not seen: the Worker tries that at most three times.
+   const retryable = trace.some(notObserved) ? 'limited' : RETRYABLE.has(result.error);
+   const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${retryable}`;
+diff --git a/tests/e2e/cbe-v2-receipt-040.test.ts b/tests/e2e/cbe-v2-receipt-040.test.ts
+new file mode 100644
+index 0000000..5b58ae0
+--- /dev/null
++++ b/tests/e2e/cbe-v2-receipt-040.test.ts
+@@ -0,0 +1,337 @@
++// MC-040: a CBE V2 receipt from the merchant phone's SMS to the customer's approval. The Worker's routes, the bot, the dashboard and the
++// processor loop are the real ones, with the staging flags; in-memory database, mock Telegram, the bank's answer played by the test; races
++// use a barrier. FICTIONAL data. The browser part of the same path is tests/unit/cbe-v2-receipt-040.test.ts.
++import { beforeEach, describe, expect, it } from 'vitest';
++import { clock, type Env } from '../../apps/worker/src/core.ts';
++import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
++import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
++import { app } from '../../apps/worker/src/index.ts';
++import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
++import { cbeModeState, requestCbeMode } from '../../apps/worker/src/payments/cbe-mode.ts';
++import { createEnrichmentWorker, type Detail } from '../../services/receipt-processor/cbe-receipt.mjs';
++import { cbeSms, FT, receiptV2, transactionDetail, VAT_RECEIPT_NO } from '../fixtures/cbe-enrichment.ts';
++import { pairDevice, sendEvents, type Device } from '../helpers/device.ts';
++import { BUTTONS } from '../../apps/worker/src/telegram/messages.ts';
++import { call, enroll, inviteLinkFor, lastButtons, makeEnv, mockTelegram, processOutbox, startIn, T0, tap, webhook } from '../helpers/env.ts';
++import { pausedAt } from '../helpers/paused.ts';
++
++const TOKEN = 'synthetic-receipt-processor-token-0123456789';
++const OWNER = '9400001';
++const REV = '9400002';
++const HOUR = 3600_000;
++let env: Env;
++let db: ReturnType<typeof makeEnv>['db'];
++let phone: Device;
++let seq = 0;
++const at = (ms: number) => (clock.now = () => T0 + ms);
++const q = <T = Record<string, unknown>>(sql: string, ...a: (string | number)[]) => db.raw.prepare(sql).get(...a) as T;
++const n = (sql: string, ...a: (string | number)[]) => q<{ n: number }>(`SELECT count(*) n FROM ${sql}`, ...a).n;
++const api = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...(init.headers as Record<string, string>) } }, env) as Promise<Response>;
++const tick = async () => {
++  await api('/receipts/jobs/lease', { method: 'POST', headers: { 'x-cbe-retrieval': 'browser_json' } });
++  await runScheduled(env, '* * * * *');
++};
++const answer = (payment: Record<string, unknown> = {}): Detail => ({ ok: true, version: 'v2', data: receiptV2(payment) });
++const notAsked: Detail = { ok: false, error: 'unsupported', category: 'transaction_response_not_observed' };
++const timedOut: Detail = { ok: false, error: 'timeout', category: 'transaction_response_timeout' };
++const retrieve = (d: Detail) => createEnrichmentWorker({ api, reader: { read: async () => null, close: async () => {} }, detail: async () => d, pageFallback: false }).runOnce();
++async function sms(o: Parameters<typeof cbeSms>[0] = {}) {
++  const r = await sendEvents(env, phone, [{ eventId: `sms-040-${++seq}`, type: 'sms_raw', sender: 'CBE', occurredAt: new Date(clock.now() - 5_000).toISOString(), body: cbeSms({ token: `v2-SYN040${String(seq).padStart(6, '0')}`, ...o }) }]);
++  expect(r.json.acks![0]!.status).toBe('accepted');
++  return q<{ id: string; sms_candidate_id: string }>(`SELECT id, sms_candidate_id FROM merchant_transactions ORDER BY rowid DESC LIMIT 1`);
++}
++const tx = (id: string) => q<Record<string, unknown>>(`SELECT * FROM merchant_transactions WHERE id = ?`, id);
++/** A new enrollment (3,150 ETB), or one agreed at 3,000 ETB while the influencer price existed; the fee is frozen in the database. */
++const enrollment = async (u: string, fee = 315000) => {
++  if (!q(`SELECT 1 FROM participants WHERE telegram_user_id = ?`, u)) await (fee === 300000 ? enroll({ ...env, INFLUENCER_PROGRAM_ENABLED: 'true' }, u, 'CREATOR') : enroll(env, u));
++  const e = q<{ id: string; status: string; price_minor: number }>(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
++  expect(e.price_minor).toBe(fee);
++  return e;
++};
++const claim = async (u: string, ref = FT, fee?: number) => (await submitClaim(env, await enrollment(u, fee), 'cbe', ref, undefined, `tg:${u}`)) as { claimId: string; outcome: string };
++const status = (id: string) => q<{ status: string }>(`SELECT status FROM payment_claims WHERE id = ?`, id).status;
++const money = () => ({ credits: n('incoming_credits'), allocations: n('allocations'), access: n('entitlements'), invites: n(`outbox WHERE kind = 'issue_invite'`) });
++const NOTHING = { credits: 0, allocations: 0, access: 0, invites: 0 };
++const ONCE = { credits: 1, allocations: 1, access: 1, invites: 1 };
++async function dash(u: string, method: string, path: string, body?: unknown) {
++  const r = await app.request('/dashboard/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `code=${await createLoginCode(env.DB, u)}` }, env);
++  return call(env, method, `/dashboard/api${path}`, body, r.headers.get('set-cookie')!.split(';')[0]!);
++}
++
++/** A receipt document sent in the bot and read (the reader's answer is played), as its customer would send it. */
++async function upload(u: string, kind: 'pdf' | 'screenshot') {
++  const labels = lastButtons(u).map(([l]) => l);
++  await tap(env, u, [BUTTONS.receipt_again.en, BUTTONS.receipt.en].find((l) => labels.includes(l))!);
++  await tap(env, u, 'CBE');
++  const id = `file-040-${++seq}`;
++  const bytes = kind === 'pdf' ? new TextEncoder().encode('%PDF-1.4\n%synthetic 040\n%%EOF') : Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seq]);
++  mockTelegram.files.set(id, bytes);
++  const file = { file_id: id, file_unique_id: id, file_size: bytes.length };
++  await webhook(env, { message: { ...(kind === 'pdf' ? { document: { ...file, mime_type: 'application/pdf', file_name: 'receipt.pdf' } } : { photo: [{ ...file, width: 900, height: 700 }] }), chat: { id: Number(u), type: 'private' }, from: { id: Number(u) } } });
++  const job = (await (await api('/receipts/jobs/lease', { method: 'POST', headers: { 'x-cbe-retrieval': 'browser_json' } })).json()) as { id: string; lease: string };
++  const fields = { provider: 'cbe', reference: FT, amountMinor: 315000, receiverSuffix: '2065', status: 'completed' };
++  expect((await api(`/receipts/jobs/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease }, body: JSON.stringify({ ok: true, fields }) })).status).toBe(200);
++  await processOutbox(env);
++}
++const claimsOf = (u: string) => (db.raw.prepare(`SELECT c.status FROM payment_claims c JOIN enrollments e ON e.id = c.enrollment_id JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ? ORDER BY c.rowid`).all(u) as { status: string }[]).map((c) => c.status);
++
++beforeEach(async () => {
++  ({ env, db } = makeEnv({
++    DEMO_RESET_ON_START: 'false', ALLOW_SYNTHETIC_EVENTS: 'false', AUTO_MATCH_CBE_ENABLED: 'true', AUTO_MATCH_TELEBIRR_ENABLED: 'true', REFERENCE_REDEMPTION: 'true', MANUAL_APPROVAL_OVERRIDE: 'false', INFLUENCER_PROGRAM_ENABLED: 'false',
++    ALLOWED_TEMPLATES: 'cbe-receipt-v1,backend-sms-v1', RECEIVING_ACCOUNTS: 'cbe:2065,telebirr:8269', MERCHANT_SMS_SENDERS: 'CBE:cbe,127:telebirr', RECEIPT_PROCESSOR_TOKEN: TOKEN, DASHBOARD_ROLES: `${OWNER}:owner,${REV}:reviewer`,
++  }));
++  at(0);
++  phone = await pairDevice(env);
++  await tick();
++});
++
++describe('040 C: a V2 receipt and the payment it proves', () => {
++  it('27, 28. it corroborates the merchant SMS; the waiting claim gets one allocation and one invitation', async () => {
++    const c = await claim('7940000001');
++    expect(c.outcome).toBe('awaiting_credit');
++    const m = await sms();
++    expect(await retrieve(answer())).toBe('done');
++    expect(tx(m.id)).toMatchObject({ enrichment_status: 'enriched', verification_status: 'corroborated', reference_norm: FT, amount_minor: 315000, fee_minor: 500, vat_minor: 75, total_minor: 315600, receiver_suffix: '2065', payer_suffix: '4321', receipt_id: null, transaction_at: '2026-12-11T08:58:00.000Z', extraction_source: 'json:deterministic' });
++    expect(status(c.claimId)).toBe('approved');
++    await processOutbox(env);
++    expect(inviteLinkFor('7940000001')).toBeTruthy();
++    expect(await retrieve(answer())).toBe('idle');
++    await tick();
++    expect(money()).toEqual(ONCE);
++    expect(q(`SELECT count(*) n FROM incoming_credits WHERE reference_norm = ?`, VAT_RECEIPT_NO)).toEqual({ n: 0 });
++  });
++
++  it('14. a customer who sends the VAT receipt number is not matched by it', async () => {
++    await sms();
++    await retrieve(answer());
++    expect((await claim('7940000002', VAT_RECEIPT_NO)).outcome).toBe('awaiting_credit');
++    expect(money()).toEqual({ ...NOTHING, credits: 1 });
++  });
++
++  it.each([
++    ['2,800', '2,800.00', '2800.00 ETB', 315000, 'rejected'], // 29
++    ['3,000 against 3,150, with 150 of charges', '3,000.00', '3000.00 ETB', 315000, 'rejected'],
++    ['3,000 against an agreed 3,000', '3,000.00', '3000.00 ETB', 300000, 'approved'], // 30
++    ['3,150 against an agreed 3,000', '3,150.00', '3150.00 ETB', 300000, 'rejected'],
++  ])('29, 30. %s ETB is judged by the enrollment’s own frozen fee', async (_name, inSms, amount, fee, want) => {
++    await sms({ amount: inSms });
++    await retrieve(answer({ amount, totalDebited: '3150.00 ETB' }));
++    expect((await claim('7940000003', FT, fee)).outcome).toBe(want);
++    expect(money()).toEqual(want === 'approved' ? ONCE : { ...NOTHING, credits: 1 });
++  });
++
++  it('31. a reference that was already used is refused; the same transaction from a second link records nothing', async () => {
++    await sms();
++    await retrieve(answer());
++    expect((await claim('7940000004')).outcome).toBe('approved');
++    const second = await claim('7940000005').catch((e: Error) => e);
++    expect(second instanceof Error || (second as { outcome?: string }).outcome !== 'approved').toBe(true);
++    const again = await sms();
++    await retrieve(answer());
++    expect(tx(again.id)).toMatchObject({ enrichment_status: 'duplicate', verification_status: 'conflict' });
++    expect(money()).toEqual(ONCE);
++  });
++
++  it('32. the same receipt as a PDF and as a screenshot: one payment, one allocation, whoever sends it', async () => {
++    const [a, b] = ['7940000040', '7940000041'];
++    for (const u of [a, b]) {
++      await enrollment(u);
++      await startIn(env, u, 'en');
++    }
++    await upload(a, 'pdf');
++    expect([claimsOf(a), money()]).toEqual([['pending'], NOTHING]); // the document alone proves nothing
++    await sms();
++    await retrieve(answer());
++    await processOutbox(env);
++    expect(claimsOf(a)).toEqual(['approved']);
++    await upload(b, 'screenshot');
++    expect(claimsOf(b)).not.toContain('approved');
++    expect(money()).toEqual(ONCE);
++  });
++
++  it('33. two customers claim one transaction at the same moment (barrier): at most one is approved, one allocation', async () => {
++    await enrollment('7940000006');
++    await enrollment('7940000007');
++    await sms();
++    await retrieve(answer());
++    const e6 = await enrollment('7940000006');
++    const p = pausedAt(env, /INSERT INTO allocations/);
++    const first = submitClaim(p.env, e6, 'cbe', FT, undefined, 'tg:7940000006').catch((e: Error) => e);
++    await p.reached;
++    await claim('7940000007').catch(() => null);
++    p.release();
++    await first;
++    expect(money().allocations).toBeLessThanOrEqual(1);
++    expect(n(`payment_claims WHERE status = 'approved'`)).toBe(money().allocations);
++    expect(money().credits).toBe(1);
++  });
++
++  it('34. without the merchant phone’s SMS there is nothing to retrieve and nothing to approve', async () => {
++    const c = await claim('7940000008');
++    expect(await retrieve(answer())).toBe('idle');
++    const forged = await api('/receipts/enrichment/mt_forged/result', { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': 'x' }, body: JSON.stringify({ ok: true, source: 'json', fields: { provider: 'cbe', reference: FT, amountMinor: 315000 } }) });
++    expect([forged.status, status(c.claimId)]).toEqual([409, 'pending']);
++    expect(money()).toEqual(NOTHING);
++  });
++
++  it.each([
++    ['another account', { receiverAccount: '1****9999' }],
++    ['another amount than the SMS', { amount: '3000.00 ETB' }],
++    ['a failed transfer', { status: 'FAILED' }],
++    ['a reversed transfer', { status: 'REVERSED' }],
++    ['another currency', { amount: '3150.00 USD', totalDebited: '3156.00 USD' }],
++    ['no reference', { referenceNo: undefined }],
++    ['no amount', { amount: undefined }],
++    ['no status', { status: undefined }],
++    ['no readable time', { dateTime: '24/12/26' }],
++    ['a payment of another day', { dateTime: 'Dec 5, 2026, 11:58 AM' }],
++    ['another payer than the SMS', { payerAccount: '1****0000' }],
++  ])('a V2 receipt with %s credits nothing', async (_name, change) => {
++    const m = await sms();
++    const c = await claim('7940000009');
++    await retrieve(answer(change));
++    expect(tx(m.id).verification_status).not.toBe('corroborated');
++    expect(status(c.claimId)).toBe('pending');
++    expect(money()).toEqual(NOTHING);
++  });
++
++  it('35, 36. Grant uses the V2 credit, and refuses when the V2 receipt says otherwise', async () => {
++    expect((await dash(OWNER, 'POST', '/cbe/mode', { manual: true })).status).toBe(200);
++    const good = await claim('7940000010');
++    const bad = await claim('7940000011', 'FT26SYN0011A');
++    expect((await requestCbeMode(env, 'tg:test', 'automatic')).state.effective).toBe('automatic');
++    await sms();
++    await retrieve(answer());
++    await sms({ amount: '2,800.00' });
++    await retrieve(answer({ referenceNo: 'FT26SYN0011A', amount: '2800.00 ETB' }));
++    expect([status(good.claimId), status(bad.claimId)]).toEqual(['pending', 'pending']); // a reviewer's case stays the reviewer's
++    expect((await dash(REV, 'POST', `/cbe/claims/${bad.claimId}/grant`, { confirmed: true })).json).toEqual({ error: 'insufficient_amount' });
++    expect((await dash(REV, 'POST', `/cbe/claims/${good.claimId}/grant`, { confirmed: true })).json).toMatchObject({ ok: true, basis: 'merchant_credit' });
++    expect(money()).toEqual({ ...ONCE, credits: 2 });
++  });
++
++  it('36. a payment granted earlier on the reviewer’s word: the late V2 receipt confirms it, or its contradiction is reported; never a second credit', async () => {
++    await dash(OWNER, 'POST', '/cbe/mode', { manual: true });
++    const c = await claim('7940000012');
++    expect((await dash(REV, 'POST', `/cbe/claims/${c.claimId}/grant`, { confirmed: true })).json).toMatchObject({ ok: true, basis: 'attestation' });
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    await sms();
++    await retrieve(answer());
++    expect(n(`audit_log WHERE action = 'attested_payment_confirmed'`)).toBe(1);
++    expect(money()).toEqual(ONCE);
++  });
++});
++
++describe('040: recovery of the receipts given up before', () => {
++  const giveUp = (id: string, error: string, attempts: number) => db.raw.prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', attempts = ?, last_error = ?, updated_at = ? WHERE id = ?`).run(attempts, error, new Date(clock.now()).toISOString(), id);
++  /** The live state: three receipts given up within the hour, CBE in manual fallback. */
++  async function incident() {
++    const all = [];
++    for (let i = 0; i < 3; i++) {
++      at(i * 1000);
++      all.push(await sms());
++    }
++    for (const ms of [10_000, 40_000, 340_000]) {
++      at(ms);
++      for (let i = 0; i < 3; i++) await retrieve(notAsked);
++    }
++    expect(await cbeModeState(env)).toMatchObject({ effective: 'manual', hold: 'retrieval_failures' });
++    return all;
++  }
++  const states = (rows: { id: string }[]) => rows.map((m) => `${tx(m.id).enrichment_status as string}:${tx(m.id).attempts as number}`);
++
++  it('40. nothing leaves the manual fallback by itself, and no receipt is taken up again while it lasts', async () => {
++    const rows = await incident();
++    for (const ms of [HOUR, 2 * HOUR, 30 * HOUR]) {
++      at(ms);
++      await tick();
++      expect(await retrieve(answer())).toBe('idle');
++    }
++    expect(await cbeModeState(env)).toMatchObject({ requested: 'automatic', effective: 'manual', hold: 'retrieval_failures' });
++    expect(states(rows)).toEqual(['failed:3', 'failed:3', 'failed:3']);
++    expect(money()).toEqual(NOTHING);
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    await requestCbeMode(env, 'tg:test', 'manual');
++    await tick();
++    expect(states(rows)).toEqual(['failed:3', 'failed:3', 'failed:3']); // nor after a change of mind
++  });
++
++  it('39. after the owner chose Automatic again: one at a time, one more try each, audited; the customer types the same reference and is approved', async () => {
++    const early = await claim('7940000020');
++    const rows = await incident();
++    at(2 * HOUR);
++    await tick();
++    expect(status(early.claimId)).toBe('rejected'); // timed out, as on 24 December
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    await tick();
++    expect(states(rows)).toEqual(['failed:3', 'failed:3', 'pending:3']); // the newest first; its count is not reset
++    await tick();
++    expect(states(rows)).toEqual(['failed:3', 'failed:3', 'pending:3']);
++    await retrieve(answer());
++    await tick();
++    await retrieve(answer({ referenceNo: 'FT26SYN0021A' }));
++    await tick();
++    expect(await retrieve(notAsked)).toBe('done'); // still unreadable: final again at once
++    expect(states(rows)).toEqual(['failed:4', 'enriched:4', 'enriched:4']);
++    at(30 * HOUR);
++    await tick();
++    expect(states(rows)).toEqual(['failed:4', 'enriched:4', 'enriched:4']);
++    await requestCbeMode(env, 'tg:test', 'manual');
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    await tick();
++    expect(states(rows)[0]).toBe('failed:4'); // choosing Automatic again and again gives no further tries
++    expect(n(`audit_log WHERE action = 'merchant_receipt_requeued'`)).toBe(3);
++    expect(money()).toEqual({ ...NOTHING, credits: 2 }); // evidence only: recovery approves nobody
++    expect((await claim('7940000020')).outcome).toBe('approved');
++    expect(status(early.claimId)).toBe('rejected'); // history stays
++    expect(money()).toEqual({ ...ONCE, credits: 2 });
++  });
++
++  it('39. only unresolved receipts: not a used, rejected or reserved SMS, not a deleted text, not another failure, not one given up afterwards', async () => {
++    const [used, rejected, reserved, purged, unreadable, refused, early, spent, timeout] = [await sms(), await sms(), await sms(), await sms(), await sms(), await sms(), await sms(), await sms(), await sms()];
++    for (const m of [used, rejected, reserved, purged]) giveUp(m.id, 'response_not_observed', 3);
++    giveUp(unreadable.id, 'unreadable', 1);
++    giveUp(refused.id, 'http_error', 1);
++    giveUp(early.id, 'timeout', 4); // not a state the Worker leaves: only exhausted receipts count
++    giveUp(spent.id, 'response_not_observed', 4);
++    giveUp(timeout.id, 'timeout', 9);
++    db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at) VALUES ('k_used', 'manual_statement', 'cbe', 'FT26SYNUSED1', 315000, 'ETB', ?, ?)`).run(new Date(T0).toISOString(), new Date(T0).toISOString());
++    db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = 'k_used' WHERE id = ?`).run(used.sms_candidate_id);
++    db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'rejected' WHERE id = ?`).run(rejected.sms_candidate_id);
++    db.raw.prepare(`UPDATE sms_candidates SET reserved_by = 'tg:1', reserved_for = 'c_x', reserved_until = ? WHERE id = ?`).run(new Date(T0 + 90 * HOUR).toISOString(), reserved.sms_candidate_id);
++    db.raw.prepare(`UPDATE sms_candidates SET body = NULL WHERE id = ?`).run(purged.sms_candidate_id);
++    await requestCbeMode(env, 'tg:test', 'manual');
++    at(2 * HOUR);
++    await tick();
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    await tick();
++    expect(tx(timeout.id)).toMatchObject({ enrichment_status: 'pending', attempts: 9 });
++    expect(await retrieve(timedOut)).toBe('done');
++    expect(tx(timeout.id)).toMatchObject({ enrichment_status: 'failed', attempts: 10 }); // one more try, then final
++    const later = await sms();
++    at(2 * HOUR + 1000);
++    giveUp(later.id, 'response_not_observed', 3);
++    at(5 * HOUR);
++    await tick();
++    expect([used, rejected, reserved, purged, unreadable, refused, early, spent, timeout, later].map((m) => tx(m.id).enrichment_status)).toEqual(Array(10).fill('failed'));
++  });
++
++  it('receipts still waiting for their next try are read by themselves once Automatic is back', async () => {
++    const m = await sms();
++    await retrieve(timedOut);
++    await requestCbeMode(env, 'tg:test', 'manual');
++    at(HOUR);
++    expect(await retrieve(answer())).toBe('idle');
++    await tick();
++    await requestCbeMode(env, 'tg:test', 'automatic');
++    expect(await retrieve(answer())).toBe('done');
++    expect(tx(m.id)).toMatchObject({ enrichment_status: 'enriched', attempts: 2 });
++  });
++
++  it('the legacy receipt is still credited as before', async () => {
++    await sms({ amount: '3,000.00' });
++    await retrieve({ ok: true, data: transactionDetail() });
++    expect((await claim('7940000030', FT, 300000)).outcome).toBe('approved');
++    expect(money()).toEqual(ONCE);
++  });
++});
+diff --git a/tests/evidence/cbe-v2-040/bench.mjs b/tests/evidence/cbe-v2-040/bench.mjs
+new file mode 100644
+index 0000000..4902cbd
+--- /dev/null
++++ b/tests/evidence/cbe-v2-040/bench.mjs
+@@ -0,0 +1,60 @@
++// MC-040 measurements: the legacy and V2 readers, the response matching, and both kinds of receipt through the persistent browser. LOCAL
++// headless Chromium with a stand-in site and FICTIONAL receipts: it says nothing about CBE's speed or the VPS. Run (about 30 s):
++//   node tests/evidence/cbe-v2-040/bench.mjs
++import { execFileSync } from 'node:child_process';
++import { performance } from 'node:perf_hooks';
++import { setTimeout as sleep } from 'node:timers/promises';
++import { createBrowserPool } from '../../../services/receipt-processor/cbe-browser.mjs';
++import { officialReceiptFacts, receiptEndpoints } from '../../../services/receipt-processor/cbe-receipt.mjs';
++import { receiptLink, receiptV2, transactionDetail } from '../../fixtures/cbe-enrichment.ts';
++
++const API_MS = 65; // the bank's answer time the founder saw in the browser
++const N = 12;
++const qr = { qrCodeBase64: 'A'.repeat(2_000) }; // about the observed size
++const perCallUs = (fn, n = 20_000) => {
++  for (let i = 0; i < 2_000; i++) fn();
++  const t0 = performance.now();
++  for (let i = 0; i < n; i++) fn();
++  return Number((((performance.now() - t0) / n) * 1000).toFixed(2));
++};
++const [legacyText, v2Text] = [JSON.stringify(transactionDetail()), JSON.stringify(receiptV2({}, qr))];
++const link = receiptLink('v2-SYNTHBENCH000001');
++const ends = receiptEndpoints(link);
++const urls = ['https://mbreciept.cbe.com.et/app.js', 'https://mbreciept.cbe.com.et/api/config', ends[1].url];
++
++const chromiumMb = () => {
++  if (process.platform !== 'win32') return null;
++  return Math.round(Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process chrome-headless-shell -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum']).toString().trim() || 0) / 1048576);
++};
++async function browser(version, concurrency) {
++  const body = version === 'v2' ? v2Text : legacyText;
++  const fulfill = async (u) => {
++    if (u.pathname.split('/').length === 2) return { status: 200, contentType: 'text/html', body: `<!doctype html><body><script>fetch('${receiptEndpoints(u.href).at(version === 'v2' ? 1 : 0).url}').catch(() => {})</script></body>` };
++    await sleep(API_MS);
++    return { status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body };
++  };
++  const pool = createBrowserPool({ concurrency });
++  const get = (i) => pool.retrieve(receiptLink(`v2-SYNTHBENCH${String(i).padStart(6, '0')}`), { authorized: true, resolve: async () => [{ address: '93.184.216.34', family: 4 }], fulfill });
++  const before = chromiumMb();
++  if (!(await get(0)).ok) throw new Error('retrieval failed');
++  const t0 = performance.now();
++  const ok = await Promise.all(Array.from({ length: N }, (_, i) => get(i + 1)));
++  const wallMs = Math.round(performance.now() - t0);
++  if (!ok.every((r) => r.ok && r.version === (version === 'v2' ? 'v2' : undefined))) throw new Error('retrieval failed');
++  const row = { version, concurrency, receipts: N, wallMs, warmMs: pool.health().warmMs, chromiumMb: before === null ? null : chromiumMb() - before, browserStarts: pool.health().browserStarts };
++  await pool.close();
++  return row;
++}
++const rows = [];
++for (const c of [1, 3]) for (const v of ['legacy', 'v2']) rows.push(await browser(v, c));
++globalThis.gc?.();
++console.log(JSON.stringify({
++  note: 'LOCAL workstation, stand-in site, modeled 65 ms answer. Not CBE, not the VPS.',
++  node: process.version,
++  parseAndMapUs: { legacy: perCallUs(() => officialReceiptFacts(JSON.parse(legacyText))), v2: perCallUs(() => officialReceiptFacts(JSON.parse(v2Text), 'v2')) },
++  jsonBytes: { legacy: legacyText.length, v2: v2Text.length },
++  responseMatchingUsPer3Requests: { oneAddress: perCallUs(() => urls.map((u) => u.split(/[?#]/)[0] === ends[0].url)), twoAddresses: perCallUs(() => urls.map((u) => ends.find((e) => e.url === u.split(/[?#]/)[0])?.version)) },
++  browser: rows,
++  processorRssMb: Math.round(process.memoryUsage().rss / 1048576),
++}, null, 2));
++process.exit(0);
+diff --git a/tests/fixtures/cbe-enrichment.ts b/tests/fixtures/cbe-enrichment.ts
+index 64929bd..473e96d 100644
+--- a/tests/fixtures/cbe-enrichment.ts
++++ b/tests/fixtures/cbe-enrichment.ts
+@@ -101,3 +101,36 @@ export function transactionDetail(o: Record<string, unknown> = {}): Record<strin
+     ...o,
+   };
+ }
++
++/** MC-040: a FICTIONAL receipt in the structure of CBE's V2 receipt API, as the founder observed it in the browser (field names only;
++ *  every value invented). `company.vatReceiptNo` is another number than the transaction reference, as in the genuine answer.
++ *  Defaults agree with cbeSms() (3,150 ETB). `payment` replaces single payment fields; undefined removes one. */
++export const VAT_RECEIPT_NO = 'FT26SYN0002A';
++export function receiptV2(payment: Record<string, unknown> = {}, top: Record<string, unknown> = {}): Record<string, unknown> {
++  return {
++    company: { name: 'Commercial Bank of Ethiopia', receiptTitle: 'Customer Receipt', vatReceiptNo: VAT_RECEIPT_NO },
++    customer: { name: 'KEBEDE BEKELE' },
++    payment: {
++      payer: 'KEBEDE BEKELE',
++      payerAccount: '1****4321',
++      receiver: 'SAMPLE MERCHANT TRADING',
++      receiverAccount: `1****${MERCHANT_SUFFIX}`,
++      dateTime: 'Dec 11, 2026, 11:58 AM',
++      referenceNo: FT,
++      reason: 'MB Transfer',
++      amount: '3150.00 ETB',
++      commission: '5.00 ETB',
++      vatOnCommission: '0.75 ETB',
++      disasterRecovery: '0.25 ETB',
++      totalCharge: '6.00 ETB',
++      totalDebited: '3156.00 ETB',
++      status: 'COMPLETED',
++      platformTransactionType: 'A2A',
++      billPayment: { paymentType: 'A2A' },
++      ...payment,
++    },
++    amountInWords: 'Three Thousand One Hundred Fifty ETB',
++    qrCodeBase64: 'RklDVElPTkFM',
++    ...top,
++  };
++}
+diff --git a/tests/unit/cbe-browser-probe.test.ts b/tests/unit/cbe-browser-probe.test.ts
+index 931e1bb..2cf2dc8 100644
+--- a/tests/unit/cbe-browser-probe.test.ts
++++ b/tests/unit/cbe-browser-probe.test.ts
+@@ -118,7 +118,7 @@ describe('CBE browser diagnostic against a local mock of the receipt site', { ti
+   it('exposes only booleans, names of fields and timings', async () => {
+     const r = reports[0] as Record<string, unknown>;
+     expect(Object.keys(r).sort()).toEqual(
+-      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'timestampAvailable', 'transactionContentType', 'transactionHttpStatus', 'transactionRequestError', 'transactionRequestSent', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
++      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'endpointVersion', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'linkVersion', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'schema', 'timestampAvailable', 'transactionContentType', 'transactionHttpStatus', 'transactionRequestError', 'transactionRequestSent', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
+     );
+   });
+ 
+diff --git a/tests/unit/cbe-v2-receipt-040.test.ts b/tests/unit/cbe-v2-receipt-040.test.ts
+new file mode 100644
+index 0000000..1fd8536
+--- /dev/null
++++ b/tests/unit/cbe-v2-receipt-040.test.ts
+@@ -0,0 +1,296 @@
++// MC-040: CBE's V2 receipt API. The bank's page for a `v2-` link now asks https://mbreciept.cbe.com.et/api/receipt/<token> and gets another
++// JSON than the legacy transaction detail. Real headless Chromium through the production path (lease -> persistent pool -> mapper -> result
++// post); the bank's site is played by Playwright's route layer and DNS is injected, so nothing reaches CBE. FICTIONAL data. These tests
++// prove the processor's logic for the structure the founder observed, NOT that the live site answers this server.
++import { mkdtempSync, rmSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { afterAll, describe, expect, it } from 'vitest';
++import { chromium } from 'playwright-core';
++import { cbeReceiptUrl, crossValidate, parseMerchantSms, type CbeReceiptFacts } from '@mc/domain';
++import { createBrowserPool } from '../../services/receipt-processor/cbe-browser.mjs';
++import { createEnrichmentWorker, enrichReceipt, type Detail } from '../../services/receipt-processor/cbe-receipt.mjs';
++// @ts-expect-error untyped .mjs
++import { probeReceipt } from '../../scripts/cbe-browser-probe.mjs';
++import { cbeSms, FT, MERCHANT_SUFFIX, receiptLink, receiptV2, transactionDetail, VAT_RECEIPT_NO } from '../fixtures/cbe-enrichment.ts';
++
++const TMP = mkdtempSync(join(tmpdir(), 'cbe-v2-040-'));
++for (const k of ['TMP', 'TEMP', 'TMPDIR']) process.env[k] = TMP;
++
++const LEGACY_API = '/api/v1/transactions/public/transaction-detail/';
++const V2_API = '/api/receipt/';
++const TOKEN = 'v2-SynthV2_Token-aB3xYz0001'; // mixed case, `_` and `-`: the token is opaque and must arrive unchanged
++const OTHER = 'v2-SynthV2_Token-aB3xYz0002';
++const PLAIN = 'SYNTHLEGACYTOKEN0001'; // a link without the v2- prefix
++const V2 = (t = TOKEN) => `https://mbreciept.cbe.com.et${V2_API}${t}`;
++const LEGACY = (t = TOKEN) => `https://mb.cbe.com.et${LEGACY_API}${t}`;
++const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
++const get = (url: string, init = '') => `await fetch('${url}'${init}).then((r) => r.text()).catch(() => {});`;
++const page = (...js: string[]) => `<!doctype html><html><body><div id="r">loading</div><script>(async () => { ${js.join(' ')} })();</script></body></html>`;
++
++type Resp = { status?: number; headers?: Record<string, string>; contentType?: string; body?: string; hang?: boolean };
++interface Site {
++  link?: string;
++  page: string;
++  api?: (u: URL) => Resp | undefined;
++  opts?: Record<string, unknown>;
++}
++const official = (u: URL): Resp | undefined => (u.href === V2() ? { body: JSON.stringify(receiptV2()) } : u.href.startsWith(LEGACY('')) ? { body: JSON.stringify(transactionDetail()) } : undefined);
++function site(s: Site) {
++  const asked: string[] = [];
++  const fulfill = async (u: URL, req: { method(): string }) => {
++    if (u.hostname === 'mbreciept.cbe.com.et' && u.pathname.split('/').length === 2) return { status: 200, contentType: 'text/html', body: s.page };
++    if (req.method() === 'OPTIONS') return { status: 204, headers: CORS };
++    asked.push(`${req.method()} ${u.href}`);
++    const r = (s.api ?? official)(u) ?? { status: 404, body: '{}' };
++    if (r.hang) await new Promise(() => {});
++    return { status: r.status ?? 200, headers: { ...CORS, ...r.headers }, contentType: r.contentType ?? 'application/json', body: r.body ?? '' };
++  };
++  return { asked, fulfill };
++}
++const dns = async () => [{ address: '93.184.216.34', family: 4 }];
++const pool = createBrowserPool({ concurrency: 4 });
++const available = await chromium.launch().then(async (b) => (await b.close(), true), () => false);
++const t = available ? it : it.skip;
++
++interface Out { r: Detail; post: { ok: boolean; error?: string; fields?: CbeReceiptFacts; [k: string]: unknown }; line: string; asked: string[] }
++/** One receipt through the production path. */
++async function read(s: Site): Promise<Out> {
++  const { asked, fulfill } = site(s);
++  const out = { asked } as Out;
++  const api = async (path: string, init?: RequestInit) => {
++    if (path.endsWith('/lease')) return new Response(JSON.stringify({ id: 'mt_abcdef123', url: s.link ?? receiptLink(TOKEN), lease: 'l' }), { status: 200 });
++    out.post = JSON.parse(String(init?.body));
++    return new Response('{}', { status: 200 });
++  };
++  const detail = async (url: string) => (out.r = await pool.retrieve(url, { authorized: true, resolve: dns, fulfill, graceMs: 400, ...s.opts } as never));
++  await createEnrichmentWorker({ api, reader: { read: async () => null, close: async () => {} }, detail, pageFallback: false, log: (m) => (out.line = m) }).runOnce();
++  return out;
++}
++afterAll(async () => {
++  await pool.close();
++  rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
++});
++
++const V2_FACTS = { provider: 'cbe', reference: FT, amountMinor: 315000, totalMinor: 315600, feeMinor: 500, vatMinor: 75, currency: 'ETB', receiverSuffix: MERCHANT_SUFFIX, payerSuffix: '4321', payerName: 'KEBEDE BEKELE', recipientName: 'SAMPLE MERCHANT TRADING', occurredAt: '2026-12-11 11:58:00', status: 'completed' };
++
++describe('040 A: which response is read', { timeout: 30_000 }, () => {
++  t('1. a page that asks the legacy address is read as before, for both kinds of link', async () => {
++    for (const token of [TOKEN, PLAIN]) {
++      const o = await read({ link: receiptLink(token), page: page(get(LEGACY(token))) });
++      expect(o.r).toEqual({ ok: true, data: transactionDetail() });
++      expect(o.post).toMatchObject({ ok: true, source: 'json', fields: { reference: FT, amountMinor: 300000, totalMinor: 300120, occurredAt: '11/12/2026 11:58:12' } });
++      expect(o.asked).toEqual([`GET ${LEGACY(token)}`]);
++    }
++  });
++
++  t('2, 3. THE INCIDENT: a page that asks the V2 address is read, with the token exactly as in the link', async () => {
++    const o = await read({ page: page(get(V2())) });
++    expect(o.post).toEqual({ ok: true, source: 'json', route: 'deterministic', fields: V2_FACTS });
++    expect(o.asked).toEqual([`GET ${V2()}`]); // the page's one request; none of ours, and no second address tried
++    expect(o.line).toMatch(/^CBE enrichment mt_abc\.\.\. route=json cbe_http_status=200 error=none api=v2 ms=\d+ \| outcome=ok source=json route=deterministic fields=13 \(worker_post_http_status=200\)$/);
++  });
++
++  t('3. a token in another case is another receipt', async () => {
++    const o = await read({ page: page(get(V2(TOKEN.toLowerCase()))), api: () => ({ body: JSON.stringify(receiptV2()) }) });
++    expect(o.r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++  });
++
++  t('4. the answer for another token is ignored, before or instead of ours', async () => {
++    const api = (u: URL) => ({ body: JSON.stringify(u.href === V2() ? receiptV2() : receiptV2({ referenceNo: 'FT26SYN0009Z', amount: '9999.00 ETB' })) });
++    expect((await read({ page: page(get(V2(OTHER)), get(V2())), api })).post.fields).toEqual(V2_FACTS);
++    expect((await read({ page: page(get(V2(OTHER))), api })).r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++  });
++
++  t('5. other JSON of the same bank hosts is ignored, even with a receipt inside', async () => {
++    const urls = ['/api/config', `/api/receipt/${TOKEN}/pdf`, `/api/v2/receipt/${TOKEN}`, `/api/receipt?id=${TOKEN}`, `/x/api/receipt/${TOKEN}`].map((p) => `https://mbreciept.cbe.com.et${p}`);
++    const o = await read({ page: page(...[...urls, `https://mb.cbe.com.et${V2_API}${TOKEN}`].map((u) => get(u))), api: () => ({ body: JSON.stringify(receiptV2()) }) });
++    expect(o.asked).toHaveLength(6);
++    expect(o.r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++  });
++
++  t('5. the V2 address is expected for v2- links only (nothing else was observed)', async () => {
++    const o = await read({ link: receiptLink(PLAIN), page: page(get(V2(PLAIN))), api: () => ({ body: JSON.stringify(receiptV2()) }) });
++    expect(o.r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++  });
++
++  t('6. another HTTP method is not the receipt', async () => {
++    const o = await read({ page: page(get(V2(), `, { method: 'POST', body: '{}' }`)) });
++    expect(o.asked).toEqual([`POST ${V2()}`]);
++    expect(o.r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++  });
++
++  t('7, 8. another host, port or private address is never reached, and a redirect of the receipt request is final', async () => {
++    const urls = [`https://evil.example${V2_API}${TOKEN}`, `https://mbreciept.cbe.com.et:8443${V2_API}${TOKEN}`, `https://169.254.169.254${V2_API}${TOKEN}`, `https://10.0.0.5${V2_API}${TOKEN}`, `https://mbreciept.cbe.com.et.evil.example${V2_API}${TOKEN}`];
++    const o = await read({ page: page(...urls.map((u) => get(u))), api: () => ({ body: JSON.stringify(receiptV2()) }) });
++    expect(o.asked).toEqual([]);
++    expect(o.r).toMatchObject({ ok: false, category: 'transaction_response_not_observed' });
++    const red = await read({ page: page(get(V2())), api: (u) => (u.href === V2() ? { status: 302, headers: { location: 'https://evil.example/r' } } : undefined) });
++    expect(red.r).toMatchObject({ ok: false, error: 'redirect_not_allowed', status: 302 });
++    const priv = await read({ page: page(get(V2())), opts: { resolve: async () => [{ address: '10.0.0.5', family: 4 }] } });
++    expect(priv.r).toEqual({ ok: false, error: 'private_destination', category: 'destination_blocked' });
++  });
++
++  t('9, 10. broken JSON, a non-JSON type, a non-object and an oversized answer are refused', async () => {
++    for (const r of [{ body: '{"payment": {' }, { contentType: 'text/html', body: JSON.stringify(receiptV2()) }, { body: '[1]' }, { body: 'null' }]) {
++      const o = await read({ page: page(get(V2())), api: () => r });
++      expect(o.r).toMatchObject({ ok: false, error: 'unreadable', category: 'invalid_json' });
++    }
++    const big = await read({ page: page(get(V2())), api: () => ({ body: JSON.stringify(receiptV2({}, { qrCodeBase64: 'A'.repeat(300 * 1024) })) }) });
++    expect(big.r).toMatchObject({ ok: false, error: 'too_large', category: 'response_too_large' });
++  });
++
++  t('11. a refusal or an access challenge ends the run: no retry, no other address', async () => {
++    for (const status of [401, 403]) {
++      const o = await read({ page: page(get(V2())), api: () => ({ status, body: '{}' }) });
++      expect(o.r).toMatchObject({ ok: false, error: 'http_error', status, refused: true });
++      expect(o.post).toEqual({ ok: false, error: 'http_error', httpStatus: status, refused: true });
++      expect(o.asked).toHaveLength(1);
++    }
++    const c = await read({ page: '<html><title>Just a moment...</title><body>Verify you are human</body></html>' });
++    expect(c.r).toMatchObject({ ok: false, category: 'access_challenge', refused: true });
++  });
++
++  t('12. the categories of a missing answer: not asked, asked and failed, asked and never answered, bank unavailable', async () => {
++    expect((await read({ page: page() })).r).toMatchObject({ error: 'unsupported', category: 'transaction_response_not_observed', observed: expect.stringContaining('request=not_sent') });
++    expect((await read({ page: page(get(V2())), api: () => ({ hang: true }), opts: { totalMs: 2500 } })).r).toMatchObject({ error: 'timeout', category: 'transaction_response_timeout', observed: expect.stringContaining('request=sent') });
++    expect((await read({ page: page(get(V2())), api: () => ({ status: 503 }) })).r).toMatchObject({ error: 'unavailable', category: 'http_5xx' });
++  });
++
++  t('an answer in an unknown structure is read as nothing and named in the log; the legacy structure is not accepted at the V2 address', async () => {
++    for (const body of [{ success: true }, transactionDetail(), { payment: null }, { payment: [] }]) {
++      const o = await read({ page: page(get(V2())), api: () => ({ body: JSON.stringify(body) }) });
++      expect(o.post).toMatchObject({ ok: false, error: 'unreadable' });
++      expect(o.line).toContain('category=schema_not_recognized');
++    }
++  });
++
++  t('nothing about the payment or the link is logged', async () => {
++    const lines = [(await read({ page: page(get(V2())) })).line, (await read({ page: page(get(V2())), api: () => ({ body: '{"x":1}' }) })).line];
++    for (const l of lines) for (const s of ['SynthV2', 'https:', 'mbreciept', 'FT26', '2065', '4321', '3150', 'KEBEDE']) expect(l).not.toContain(s);
++  });
++});
++
++describe('040 B: what is read from the V2 receipt', () => {
++  const reader = { read: async () => { throw new Error('no reader for structured JSON'); }, close: async () => {} };
++  const facts = async (payment: Record<string, unknown> = {}, top: Record<string, unknown> = {}) => {
++    const r = await enrichReceipt(receiptLink(TOKEN), { reader, detail: async () => ({ ok: true, data: receiptV2(payment, top), version: 'v2' }) as Detail, pageFallback: false });
++    return r.ok ? r.fields : null;
++  };
++  const RECEIVED = '2026-12-11T09:00:00.000Z'; // 12:00 in Addis Ababa
++  const verdict = async (payment: Record<string, unknown> = {}, o: { sms?: Parameters<typeof cbeSms>[0]; at?: string } = {}) => {
++    const cv = crossValidate(parseMerchantSms(cbeSms(o.sms), 'cbe'), o.at ?? RECEIVED, (await facts(payment))!, MERCHANT_SUFFIX, { json: true });
++    return { v: cv.verification, why: cv.reasons, f: cv.fields };
++  };
++
++  it('the merchant SMS link is recognised, token unchanged', () => {
++    expect(cbeReceiptUrl(cbeSms({ token: TOKEN }))).toBe(receiptLink(TOKEN));
++  });
++
++  it('13, 14. the reference is payment.referenceNo; the VAT receipt number is never used, not even when the reference is missing', async () => {
++    expect(await facts()).toEqual(V2_FACTS);
++    for (const referenceNo of [undefined, null, '', 'pending', `${FT} ${VAT_RECEIPT_NO}`, `${FT}/1`, 'FT26SYN', 1234567890]) {
++      const f = await facts({ referenceNo });
++      expect(f, String(referenceNo)).not.toHaveProperty('reference');
++      expect(JSON.stringify(f)).not.toContain(VAT_RECEIPT_NO);
++      expect(await verdict({ referenceNo })).toMatchObject({ v: 'incomplete', why: expect.arrayContaining(['reference_missing']) }); // 20
++    }
++  });
++
++  it('15, 16. the principal is payment.amount, never the total debited; charges are recorded and decide nothing', async () => {
++    const a = await verdict();
++    expect([a.v, a.f.amountMinor, a.f.totalMinor, a.f.feeMinor, a.f.vatMinor]).toEqual(['corroborated', 315000, 315600, 500, 75]);
++    const b = await verdict({ commission: '0.00 ETB', vatOnCommission: 'n/a', disasterRecovery: undefined, totalCharge: undefined, totalDebited: undefined });
++    expect([b.v, b.f.amountMinor, b.f.totalMinor, b.f.feeMinor]).toEqual(['corroborated', 315000, null, null]);
++    // 3,000 paid with 150 of charges is not 3,150.
++    expect((await verdict({ amount: '3000.00 ETB', totalDebited: '3150.00 ETB' })).v).toBe('conflict');
++    expect(await verdict({ totalDebited: '3000.00 ETB' })).toMatchObject({ v: 'conflict' }); // less debited than received: contradictory
++    expect(await verdict({ totalDebited: '3156.00 USD' })).toMatchObject({ v: 'conflict' });
++  });
++
++  it('17, 18. the payer is not the receiver; another receiving account is refused', async () => {
++    expect(await facts({ payerAccount: '1****7777' })).toMatchObject({ payerSuffix: '7777', receiverSuffix: MERCHANT_SUFFIX });
++    expect((await verdict({ payerAccount: `1****${MERCHANT_SUFFIX}`, receiverAccount: '1****4321' })).v).toBe('conflict');
++    expect((await verdict({ receiverAccount: '1****9999' })).v).toBe('conflict'); // the SMS says 2065
++    expect(await verdict({ receiverAccount: '1****9999' }, { sms: { receiver: '9999' } })).toMatchObject({ v: 'ineligible', why: expect.arrayContaining(['not_merchant_account']) });
++    for (const receiverAccount of ['1****', '1****65', '****2065X', undefined]) expect(await facts({ receiverAccount }), String(receiverAccount)).not.toHaveProperty('receiverSuffix'); // no digit is invented
++  });
++
++  it('19, 21, 22. another currency, a missing amount and every malformed amount are withheld', async () => {
++    expect(await verdict({ amount: '3150.00 USD', totalDebited: '3156.00 USD' })).toMatchObject({ v: 'ineligible', why: expect.arrayContaining(['currency_not_etb']) });
++    expect(await facts({ amount: '3150.00 USD' })).not.toHaveProperty('amountMinor');
++    for (const amount of [undefined, null, '', '3150.00', 'ETB', '3150 .00 ETB', '3.150,00 ETB', '3150.0 ETB', '3150.005 ETB', '-3150.00 ETB', '31,50.00 ETB', '3150.00 ETB 1.00 ETB', '0.00 ETB', '3e3 ETB', 3150, '99999999999999999999.00 ETB', '3150.00 etb']) {
++      expect(await facts({ amount }), String(amount)).not.toHaveProperty('amountMinor');
++      expect((await verdict({ amount })).v, String(amount)).not.toBe('corroborated');
++    }
++    expect(await facts({ amount: '3,150.00 ETB' })).toMatchObject({ amountMinor: 315000 });
++    expect(await facts({ amount: '1150.29 ETB', totalDebited: undefined })).toMatchObject({ amountMinor: 115029 }); // exact cents
++  });
++
++  it('23, 24. only a completed transaction counts', async () => {
++    expect((await verdict()).f.status).toBe('completed');
++    for (const status of ['FAILED', 'REVERSED', 'PENDING', 'NOT COMPLETED', 'COMPLETED/REVERSED', 'IN_PROGRESS']) expect((await verdict({ status })).v, status).toBe('conflict');
++    for (const status of [undefined, null, '', 200]) expect(await verdict({ status }), String(status)).toMatchObject({ v: 'incomplete', why: expect.arrayContaining(['receipt_status_missing']) });
++  });
++
++  it('25. the printed time is Addis Ababa time, whatever the server’s own time zone', async () => {
++    const before = process.env.TZ;
++    try {
++      for (const tz of ['UTC', 'Africa/Addis_Ababa', 'America/Los_Angeles', 'Asia/Tokyo']) {
++        process.env.TZ = tz;
++        const a = await verdict();
++        expect([a.v, a.f.transactionAt], tz).toEqual(['corroborated', '2026-12-11T08:58:00.000Z']);
++      }
++    } finally {
++      if (before === undefined) delete process.env.TZ;
++      else process.env.TZ = before;
++    }
++    const time = async (dateTime: string) => (await facts({ dateTime }))?.occurredAt;
++    expect(await time('Dec 11, 2026, 12:05 AM')).toBe('2026-12-11 00:05:00');
++    expect(await time('Dec 11, 2026, 12:05 PM')).toBe('2026-12-11 12:05:00');
++    expect(await time('Dec 11, 2026, 7:45\u202fPM')).toBe('2026-12-11 19:45:00'); // the narrow space current date formatters print before AM/PM
++    // Paid 23:59, SMS after midnight: the day before is accepted, two days before is not.
++    expect((await verdict({ dateTime: 'Dec 10, 2026, 11:59 PM' }, { at: '2026-12-10T21:01:00.000Z' })).v).toBe('corroborated');
++    expect(await verdict({ dateTime: 'Dec 9, 2026, 11:59 PM' })).toMatchObject({ v: 'conflict', why: expect.arrayContaining(['transaction_date_differs']) });
++    expect((await verdict({ dateTime: 'Nov 12, 2026, 11:58 AM' })).v).toBe('conflict'); // never re-read as 11 December
++  });
++
++  it('26. a missing, impossible or differently written time is never guessed', async () => {
++    for (const dateTime of [undefined, null, '', 'Feb 30, 2026, 7:45 PM', 'Dec 11, 2026, 13:45 PM', 'Dec 11, 2026, 0:45 AM', 'Dec 11, 2026, 7:61 PM', 'Dec 11, 2026, 7:45', 'Dec 11, 2026', '11/12/2026, 7:45 PM', 'Foo 11, 2026, 7:45 PM', 'Dec 11, 2026, 7:45 PM or Dec 12, 2026, 7:45 PM', 1765443480000]) {
++      expect(await facts({ dateTime }), String(dateTime)).not.toHaveProperty('occurredAt');
++      expect(await verdict({ dateTime }), String(dateTime)).toMatchObject({ v: 'incomplete', why: expect.arrayContaining(['transaction_time_unresolved']) });
++    }
++  });
++});
++
++describe('040: the owner’s probe', { timeout: 30_000 }, () => {
++  const reports: Record<string, unknown>[] = [];
++  const probe = async (s: Site, extra: Record<string, unknown> = {}) => {
++    const r = (await probeReceipt(s.link ?? receiptLink(TOKEN), { authorized: true, resolve: dns, fulfill: site(s).fulfill, graceMs: 400, expectedReceiverSuffix: MERCHANT_SUFFIX, ...extra })) as Record<string, unknown>;
++    reports.push(r);
++    return r;
++  };
++
++  t('names the version, the address asked, the structure and the missing fields; nothing else', async () => {
++    expect(await probe({ page: page(get(V2())) })).toMatchObject({
++      linkVersion: 'v2', endpointVersion: 'v2', schema: 'v2', transactionRequestSent: true, transactionHttpStatus: 200, validJson: true, financialSchemaCompatible: true, issues: [], errorCategory: null, cleanedUp: true,
++      referenceIsFT: true, principalAvailable: true, currencyAvailable: true, receivingAccountAvailable: true, transactionStatusAvailable: true, timestampAvailable: true,
++      browserStartMs: expect.any(Number), elapsedMs: expect.any(Number),
++    });
++    expect((reports[0]!.fieldNames as string[])).toEqual(expect.arrayContaining(['company', 'payment', 'payment.referenceNo', 'payment.amount']));
++    expect(await probe({ link: receiptLink(PLAIN), page: page(get(LEGACY(PLAIN))) })).toMatchObject({ linkVersion: 'legacy', endpointVersion: 'legacy', schema: 'legacy', financialSchemaCompatible: true });
++    expect(await probe({ page: page(get(V2())), api: () => ({ body: '{"payment":[]}' }) })).toMatchObject({ endpointVersion: 'v2', schema: 'unrecognized', financialSchemaCompatible: false, errorCategory: 'financial_schema_incompatible', issues: ['schema_not_recognized'] });
++    expect(await probe({ page: page(get(V2())), api: () => ({ body: JSON.stringify(receiptV2({ dateTime: 'soon', amount: undefined, status: 'FAILED' })) }) })).toMatchObject({ schema: 'v2', financialSchemaCompatible: false, issues: expect.arrayContaining(['status_not_success', 'timestamp_missing']) });
++  });
++
++  t('when the page asks something else, says where (known words only), never the token', async () => {
++    const r = await probe({ page: page(get(`https://mbreciept.cbe.com.et/api/receipt/v3/${TOKEN}`), get(V2(OTHER))), api: () => ({ body: '{}' }) });
++    expect(r).toMatchObject({ linkVersion: 'v2', endpointVersion: null, schema: null, transactionRequestSent: false, errorCategory: 'transaction_response_not_observed' });
++    expect((r.observed as { otherJson: string[] }).otherJson.sort()).toEqual(['mbreciept.cbe.com.et/api/receipt/*', 'mbreciept.cbe.com.et/api/receipt/v3/*']);
++  });
++
++  it('no report carries a token, reference, name, account digit or amount', () => {
++    if (available) expect(reports).toHaveLength(5);
++    for (const r of reports) for (const s of ['SynthV2', 'SYNTHLEGACY', 'FT26', 'KEBEDE', 'SAMPLE', '2065', '4321', '3150', '315000', 'https:']) expect(JSON.stringify(r)).not.toContain(s);
++  });
++});

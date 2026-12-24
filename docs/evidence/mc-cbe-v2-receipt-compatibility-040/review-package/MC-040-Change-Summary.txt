@@ -1,0 +1,31 @@
+MC-040: 5cea75956d73 -> d2568400d2e2 (release)
+ apps/worker/src/merchant/index.ts                  |  31 +-
+ apps/worker/src/payments/cbe-mode.ts               |   3 +
+ .../01-baseline-failing-tests.txt                  |  21 ++
+ .../02-baseline-probe.json                         |  29 ++
+ .../03-fixed-probe.json                            |  45 +++
+ .../04-performance.json                            |  75 +++++
+ .../05-safeguards-removed-one-by-one.txt           |  18 ++
+ scripts/cbe-browser-probe.mjs                      |  16 +-
+ services/receipt-processor/cbe-browser.d.mts       |   5 +-
+ services/receipt-processor/cbe-browser.mjs         |  43 +--
+ services/receipt-processor/cbe-receipt.d.mts       |   6 +-
+ services/receipt-processor/cbe-receipt.mjs         |  72 ++++-
+ tests/e2e/cbe-v2-receipt-040.test.ts               | 337 +++++++++++++++++++++
+ tests/evidence/cbe-v2-040/bench.mjs                |  60 ++++
+ tests/fixtures/cbe-enrichment.ts                   |  33 ++
+ tests/unit/cbe-browser-probe.test.ts               |   2 +-
+ tests/unit/cbe-v2-receipt-040.test.ts              | 296 ++++++++++++++++++
+ 17 files changed, 1052 insertions(+), 40 deletions(-)
+
+Not changed (each line must be 0):
+  0  apps/worker/migrations
+  0  apps/android-receiver
+  0  packages
+  0  deploy
+  0  services/receipt-processor/mistral.mjs
+  0  services/receipt-processor/server.mjs
+  0  services/receipt-processor/Dockerfile
+  0  package-lock.json
+  0  apps/worker/src/payments/index.ts
+  0  apps/worker/src/payments/manual.ts

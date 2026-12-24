@@ -1,0 +1,13 @@
+d2568400d2e249538bb1556790fed834c3a9821b
+  Naod Solomon, 2026-12-25 01:01:57 +0300
+  fix(040): read CBE's V2 receipt API; one more, owner-triggered try for receipts given up
+
+The bank's page for a v2- link now asks mbreciept.cbe.com.et/api/receipt/<token> and gets another JSON structure. The processor knew only
+the legacy address and structure, so it saw no answer. It now accepts the page's own answer at either exact address for the same token and
+reads each with its own field mapping (payment.referenceNo, never company.vatReceiptNo; principal, not the total debited).
+
+Worker: after the owner chooses Automatic again, a receipt that used up its tries gets exactly one more, one at a time, audited. The manual
+fallback is never left by itself. No migration. Merchant evidence, amount, account and duplicate rules are unchanged.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+

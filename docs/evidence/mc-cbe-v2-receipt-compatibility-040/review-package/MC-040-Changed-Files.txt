@@ -1,0 +1,17 @@
+M	apps/worker/src/merchant/index.ts
+M	apps/worker/src/payments/cbe-mode.ts
+A	docs/evidence/mc-cbe-v2-receipt-compatibility-040/01-baseline-failing-tests.txt
+A	docs/evidence/mc-cbe-v2-receipt-compatibility-040/02-baseline-probe.json
+A	docs/evidence/mc-cbe-v2-receipt-compatibility-040/03-fixed-probe.json
+A	docs/evidence/mc-cbe-v2-receipt-compatibility-040/04-performance.json
+A	docs/evidence/mc-cbe-v2-receipt-compatibility-040/05-safeguards-removed-one-by-one.txt
+M	scripts/cbe-browser-probe.mjs
+M	services/receipt-processor/cbe-browser.d.mts
+M	services/receipt-processor/cbe-browser.mjs
+M	services/receipt-processor/cbe-receipt.d.mts
+M	services/receipt-processor/cbe-receipt.mjs
+A	tests/e2e/cbe-v2-receipt-040.test.ts
+A	tests/evidence/cbe-v2-040/bench.mjs
+M	tests/fixtures/cbe-enrichment.ts
+M	tests/unit/cbe-browser-probe.test.ts
+A	tests/unit/cbe-v2-receipt-040.test.ts

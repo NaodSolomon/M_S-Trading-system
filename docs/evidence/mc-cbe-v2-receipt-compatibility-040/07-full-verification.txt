@@ -1,0 +1,25 @@
+d2568400d2e2
+> verify
+> npm run secrets:check && npm run l10n:check && npm run lint && npm run typecheck && npm test && npm run build
+> secrets:check
+> node scripts/check-secrets.mjs
+secrets:check OK (1186 files scanned)
+> l10n:check
+> node scripts/l10n-catalog.mjs --check
+> lint
+> eslint .
+> typecheck
+> tsc -p tsconfig.json --noEmit
+> test
+> vitest run
+ Test Files  103 passed | 1 skipped (104)
+      Tests  1572 passed | 2 skipped (1574)
+   Duration  134.07s (tests 88%, import 11%, transform 1%)
+> build
+> npm run -w apps/worker build
+> build
+> wrangler deploy --dry-run --outdir dist
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+Total Upload: 1505.03 KiB / gzip: 335.93 KiB
+--dry-run: exiting now.
+exit=0
