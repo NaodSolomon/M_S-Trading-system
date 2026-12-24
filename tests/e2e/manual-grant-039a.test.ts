@@ -678,6 +678,11 @@ describe('039A: the page', { timeout: 60_000 }, () => {
     credit(FT, { amount: 300000 }); // the money that arrived was too little
     await open();
     await page.getByRole('button', { name: 'Timed out' }).click();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const b = (await page.getByRole('button', { name: 'Reopen for review' }).boundingBox())!;
+      expect([b.x >= 0, b.x + b.width <= width, await page.locator('[data-t=timedout]').evaluate((x) => x.scrollWidth <= x.clientWidth + 1)], `${width}: the button is on screen`).toEqual([true, true, true]);
+    }
     await shot('timed-out');
     await page.getByRole('button', { name: 'Reopen for review' }).click();
     await page.locator('#ws-blocked').waitFor();
