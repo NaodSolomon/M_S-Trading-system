@@ -1,0 +1,14 @@
+The two new transactions run on wrangler's local D1 (real migrations, three fictional receipts given up after 3 tries, the newest reserved by a reviewer).
+
+Recovery run twice:
+a_old      | failed  | 3 | response_not_observed
+b_new      | pending | 3 | final_retry
+c_reserved | failed  | 3 | response_not_observed
+audit: merchant_receipt_requeued | b_new | {"error":"response_not_observed","attempts":3}
+
+The processor takes b_new and dies; run twice more:
+a_old      | failed  | 3 | response_not_observed
+b_new      | failed  | 4 | lease_expired
+c_reserved | failed  | 3 | response_not_observed
+audit: merchant_receipt_requeued | b_new | {"error":"response_not_observed","attempts":3}
+       merchant_receipt_failed   | b_new | {"error":"lease_expired","attempts":4}

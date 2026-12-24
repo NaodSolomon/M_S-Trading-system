@@ -1,6 +1,13 @@
 # MC-040 runbook: CBE V2 receipts
 
-For the founder. Release commit: `d2568400d2e2`, built on `5cea75956d73`. Nothing here has been run against the VPS, staging or the bank.
+For the founder. Nothing here has been run against the VPS, staging or the bank.
+
+**Release commit: `6d3fb6858397`** (MC-040 + MC-040-CLOSURE), built on `5cea75956d73`. The closure changed only the Worker. The receipt processor is identical to the reviewed `d2568400d2e2`, so the VPS steps keep that commit, and an image already built from it stays valid.
+
+| Part | Commit to use |
+|---|---|
+| Receipt processor (steps 1 to 3) | `d2568400d2e2` |
+| Worker (step 4) | `6d3fb6858397` |
 
 | Component | Deploy? | Why |
 |---|---|---|
@@ -84,14 +91,14 @@ sudo ln -sfn /opt/ms-trading/releases/$V /opt/ms-trading/current                
 
 ```powershell
 $Root = "C:\Users\naods\Documents\Projects\MS-Trading"; $Stg = "$Root\Masterclass-enrollment-cloud-staging"
-$R = "d2568400d2e2"; $CFG = "wrangler.staging.round2.jsonc"
+$R = "6d3fb6858397"; $CFG = "wrangler.staging.round2.jsonc"
 cd "$Stg\apps\worker"
 git -C $Stg status --short --untracked-files=no          # must print nothing
 npx wrangler deployments list --config $CFG              # WRITE DOWN the current version: it is the rollback
-git -C $Stg merge --ff-only $R                           # 5cea759 -> d256840; STOP if it is not a fast-forward
+git -C $Stg merge --ff-only $R                           # 5cea759 -> 6d3fb68; STOP if it is not a fast-forward
 git -C $Stg diff --name-only 5cea75956d73 HEAD -- apps/worker/migrations apps/android-receiver     # must print nothing
 npm ci --prefix $Stg
-npx wrangler deploy --dry-run --config $CFG              # expected about 1505 KiB / gzip 336 KiB, no error
+npx wrangler deploy --dry-run --config $CFG              # expected about 1506 KiB / gzip 336 KiB, no error
 npx wrangler deploy --config $CFG
 ```
 
@@ -107,7 +114,7 @@ Get-Content $Q | Where-Object { $_ -like 'SELECT*' } | ForEach-Object { npx wran
 Then, on the dashboard, set the CBE verification mode to **Automatic**. This is your authorization for two things:
 
 - New CBE payments are verified automatically again.
-- Receipts that failed before are read again, **one at a time**. Those still waiting continue; those given up get exactly one more try. Reading a receipt approves nobody: it records the payment the merchant SMS already reported.
+- Receipts that failed before are read again, **one at a time**. Those still waiting continue; those given up get exactly one more try, whatever it answers. Reading a receipt approves nobody: it records the payment the merchant SMS already reported.
 
 Cases that are with a reviewer stay with the reviewer. SMS texts, and with them the links, are deleted after 7 days: receipts from 24 December can be read until 31 December, later only by Grant.
 
@@ -141,4 +148,4 @@ sudo ln -sfn $OLD /opt/ms-trading/current
 npx wrangler rollback <the version written down in step 4> --config $CFG
 ```
 
-Each half can go back on its own. Payments already verified stay valid.
+Each half can go back on its own. Payments already verified stay valid. A receipt that is in its extra try (`final_retry`) is harmless to the older Worker: it follows that version's own retry limit (nine at most).

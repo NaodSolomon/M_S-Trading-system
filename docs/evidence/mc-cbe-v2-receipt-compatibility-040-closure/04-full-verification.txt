@@ -1,0 +1,26 @@
+npm run verify on 6d3fb6858397 (types, lint, all tests, deployment dry run)
+
+> verify
+> npm run secrets:check && npm run l10n:check && npm run lint && npm run typecheck && npm test && npm run build
+> secrets:check
+> node scripts/check-secrets.mjs
+> l10n:check
+> node scripts/l10n-catalog.mjs --check
+> lint
+> eslint .
+> typecheck
+> tsc -p tsconfig.json --noEmit
+> test
+> vitest run
+ Test Files  103 passed | 1 skipped (104)
+      Tests  1623 passed | 2 skipped (1625)
+> build
+> npm run -w apps/worker build
+> build
+> wrangler deploy --dry-run --outdir dist
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+Total Upload: 1506.02 KiB / gzip: 336.14 KiB
+--dry-run: exiting now.
+exit 0
+
+Rehearsal with the staging configuration: Total Upload: 1506.02 KiB / gzip: 336.14 KiB, no error

@@ -63,6 +63,8 @@ Each of the 17 new safeguards was removed in turn; a test failed every time ([li
 
 ## 5. Recovery
 
+> Tightened afterwards by [MC-040-CLOSURE](MC-CBE-RECOVERY-CLOSURE-040.md). The Worker to deploy is `6d3fb6858397`; the processor stays `d2568400d2e2`.
+
 | Unresolved receipt | What happens |
 |---|---|
 | Still waiting for a retry | Continues by itself once Automatic is on (existing) |

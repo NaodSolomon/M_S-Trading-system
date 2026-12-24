@@ -1,0 +1,20 @@
+Each safeguard of the fix removed on its own; the tests must fail.
+
+caught (3 tests fail) - transaction still eligible
+caught (6 tests fail) - SMS still pending
+caught (3 tests fail) - SMS not linked to a credit
+caught (4 tests fail) - SMS text kept
+caught (5 tests fail) - not reserved by a reviewer
+caught (3 tests fail) - owner permission
+caught (3 tests fail) - processor reads CBE pages
+caught (4 tests fail) - Automatic in effect
+caught (7 tests fail) - one receipt at a time
+caught (3 tests fail) - no failure within the hour
+caught (4 tests fail) - exhausted count (not observed)
+caught (1 tests fail) - exhausted count (timeout)
+caught (6 tests fail) - the extra try is marked
+caught (3 tests fail) - any answer to it is final
+caught (3 tests fail) - its expired lease is final
+caught (3 tests fail) - leases end from the cron
+caught (1 tests fail) - leases end at the poll
+all 17 caught

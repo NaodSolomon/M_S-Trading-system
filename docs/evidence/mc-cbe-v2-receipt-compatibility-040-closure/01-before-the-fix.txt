@@ -1,0 +1,88 @@
+The final tests of tests/e2e/cbe-v2-receipt-040.test.ts run against the Worker of the reviewed release d2568400d2e2 (before the fix).
+
+       × is not taken up when, between the check and the write, a reviewer reserved the SMS 69ms
+       × is not taken up when, between the check and the write, the SMS was used for a payment 50ms
+       × is not taken up when, between the check and the write, the SMS was linked to a credit, its status not yet changed 49ms
+       × is not taken up when, between the check and the write, the SMS was rejected 44ms
+       × is not taken up when, between the check and the write, the SMS text was deleted 46ms
+       × is not taken up when, between the check and the write, the merchant transaction was rejected 44ms
+       × is not taken up when, between the check and the write, the owner chose Manual 46ms
+       × is not taken up when, between the check and the write, the processor stopped reading CBE pages 54ms
+       × is not taken up when, between the check and the write, another receipt is being retried 51ms
+       × is not taken up when, between the check and the write, another receipt was given up 50ms
+       × two recovery runs that chose different receipts take up one 47ms
+       × is not taken up when, between the check and the write, a reviewer reserved the SMS 48ms
+       × is not taken up when, between the check and the write, the SMS was used for a payment 45ms
+       × is not taken up when, between the check and the write, the SMS was linked to a credit, its status not yet changed 48ms
+       × is not taken up when, between the check and the write, the SMS was rejected 43ms
+       × is not taken up when, between the check and the write, the SMS text was deleted 45ms
+       × is not taken up when, between the check and the write, the merchant transaction was rejected 45ms
+       × is not taken up when, between the check and the write, the owner chose Manual 47ms
+       × is not taken up when, between the check and the write, the processor stopped reading CBE pages 44ms
+       × is not taken up when, between the check and the write, another receipt is being retried 44ms
+       × is not taken up when, between the check and the write, another receipt was given up 44ms
+       × is not taken up when, between the check and the write, the owner’s permission is gone 44ms
+       × two recovery runs that chose different receipts take up one 48ms
+       × is not taken up when, between the check and the write, a reviewer reserved the SMS 54ms
+       × is not taken up when, between the check and the write, the SMS was used for a payment 49ms
+       × is not taken up when, between the check and the write, the SMS was linked to a credit, its status not yet changed 43ms
+       × is not taken up when, between the check and the write, the SMS was rejected 47ms
+       × is not taken up when, between the check and the write, the SMS text was deleted 45ms
+       × is not taken up when, between the check and the write, the merchant transaction was rejected 44ms
+       × is not taken up when, between the check and the write, the owner chose Manual 47ms
+       × is not taken up when, between the check and the write, the processor stopped reading CBE pages 46ms
+       × is not taken up when, between the check and the write, another receipt is being retried 45ms
+       × is not taken up when, between the check and the write, another receipt was given up 46ms
+       × is not taken up when, between the check and the write, the owner’s permission is gone 44ms
+       × two recovery runs that chose different receipts take up one 45ms
+     × one more try only: response_not_observed after 3 tries, then timeout 41ms
+     × one more try only: response_not_observed after 3 tries, then network 39ms
+     × one more try only: response_not_observed after 3 tries, then unavailable 47ms
+     × a processor that dies during the extra try: the next poll ends it; the late answer is refused 48ms
+     × a processor that dies during the extra try: the minute cron, with no processor ends it; the late answer is refused 40ms
+     × a processor that dies during the extra try: the minute cron, in Manual ends it; the late answer is refused 43ms
+     × the last ordinary try ends in Manual too; an earlier one is leased again as before 42ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 42 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected { id: 'mt_z6h67rymzhaw', …(33) } to deeply equal { id: 'mt_z6h67rymzhaw', …(33) }
+AssertionError: expected { id: 'mt_penuhbwggf96', …(33) } to deeply equal { id: 'mt_penuhbwggf96', …(33) }
+AssertionError: expected { id: 'mt_uxsrbthr3jry', …(33) } to deeply equal { id: 'mt_uxsrbthr3jry', …(33) }
+AssertionError: expected { id: 'mt_sbtvu3bizcp2', …(33) } to deeply equal { id: 'mt_sbtvu3bizcp2', …(33) }
+AssertionError: expected { id: 'mt_kjh24dfj645r', …(33) } to deeply equal { id: 'mt_kjh24dfj645r', …(33) }
+AssertionError: expected { id: 'mt_qhny949fwbm6', …(33) } to deeply equal { id: 'mt_qhny949fwbm6', …(33) }
+AssertionError: expected { id: 'mt_hktggm6gi7ar', …(33) } to deeply equal { id: 'mt_hktggm6gi7ar', …(33) }
+AssertionError: expected { id: 'mt_2kmp76akad77', …(33) } to deeply equal { id: 'mt_2kmp76akad77', …(33) }
+AssertionError: expected { id: 'mt_u6cuxvvzdhay', …(33) } to deeply equal { id: 'mt_u6cuxvvzdhay', …(33) }
+AssertionError: expected { id: 'mt_3fymxt5b89qd', …(33) } to deeply equal { id: 'mt_3fymxt5b89qd', …(33) }
+AssertionError: expected [ 'pending:1', 'pending:1' ] to deeply equal [ 'pending:1', 'failed:1' ]
+AssertionError: expected { id: 'mt_wwa92gt9j3j9', …(33) } to deeply equal { id: 'mt_wwa92gt9j3j9', …(33) }
+AssertionError: expected { id: 'mt_zra2b4itrque', …(33) } to deeply equal { id: 'mt_zra2b4itrque', …(33) }
+AssertionError: expected { id: 'mt_qxmtqt67zxik', …(33) } to deeply equal { id: 'mt_qxmtqt67zxik', …(33) }
+AssertionError: expected { id: 'mt_53uufdab8345', …(33) } to deeply equal { id: 'mt_53uufdab8345', …(33) }
+AssertionError: expected { id: 'mt_uef3zqv4b8dt', …(33) } to deeply equal { id: 'mt_uef3zqv4b8dt', …(33) }
+AssertionError: expected { id: 'mt_s8du3e5jfxsp', …(33) } to deeply equal { id: 'mt_s8du3e5jfxsp', …(33) }
+AssertionError: expected { id: 'mt_vqv9kengsfk2', …(33) } to deeply equal { id: 'mt_vqv9kengsfk2', …(33) }
+AssertionError: expected { id: 'mt_q88b9dzubr5a', …(33) } to deeply equal { id: 'mt_q88b9dzubr5a', …(33) }
+AssertionError: expected { id: 'mt_umecr2n4a5yb', …(33) } to deeply equal { id: 'mt_umecr2n4a5yb', …(33) }
+AssertionError: expected { id: 'mt_ufw36z8vkmfk', …(33) } to deeply equal { id: 'mt_ufw36z8vkmfk', …(33) }
+AssertionError: expected { id: 'mt_p56hynk74u7q', …(33) } to deeply equal { id: 'mt_p56hynk74u7q', …(33) }
+AssertionError: expected [ 'pending:3', 'pending:3' ] to deeply equal [ 'pending:3', 'failed:3' ]
+AssertionError: expected { id: 'mt_r3qeyykh3wfx', …(33) } to deeply equal { id: 'mt_r3qeyykh3wfx', …(33) }
+AssertionError: expected { id: 'mt_k3q8hd6mg653', …(33) } to deeply equal { id: 'mt_k3q8hd6mg653', …(33) }
+AssertionError: expected { id: 'mt_fyskjgyji3s5', …(33) } to deeply equal { id: 'mt_fyskjgyji3s5', …(33) }
+AssertionError: expected { id: 'mt_hmmjgw9xztfr', …(33) } to deeply equal { id: 'mt_hmmjgw9xztfr', …(33) }
+AssertionError: expected { id: 'mt_edykaau28y2d', …(33) } to deeply equal { id: 'mt_edykaau28y2d', …(33) }
+AssertionError: expected { id: 'mt_fc5g88s9vjdm', …(33) } to deeply equal { id: 'mt_fc5g88s9vjdm', …(33) }
+AssertionError: expected { id: 'mt_hjptw5keqve4', …(33) } to deeply equal { id: 'mt_hjptw5keqve4', …(33) }
+AssertionError: expected { id: 'mt_xzq4etqnutxp', …(33) } to deeply equal { id: 'mt_xzq4etqnutxp', …(33) }
+AssertionError: expected { id: 'mt_4ervrrmkc9fy', …(33) } to deeply equal { id: 'mt_4ervrrmkc9fy', …(33) }
+AssertionError: expected { id: 'mt_5f9r5czqn76c', …(33) } to deeply equal { id: 'mt_5f9r5czqn76c', …(33) }
+AssertionError: expected { id: 'mt_ehqh87ucenju', …(33) } to deeply equal { id: 'mt_ehqh87ucenju', …(33) }
+AssertionError: expected [ 'pending:9', 'pending:9' ] to deeply equal [ 'pending:9', 'failed:9' ]
+AssertionError: expected { id: 'mt_f655uqesne6u', …(33) } to match object { enrichment_status: 'failed', …(2) }
+AssertionError: expected { id: 'mt_k7mxgpydqzqn', …(33) } to match object { enrichment_status: 'failed', …(2) }
+AssertionError: expected { id: 'mt_z6pjw6qv8asz', …(33) } to match object { enrichment_status: 'failed', …(2) }
+AssertionError: expected 200 to be 204 // Object.is equality
+AssertionError: expected { id: 'mt_cwa2e67f2c94', …(33) } to match object { enrichment_status: 'failed', …(4) }
+AssertionError: expected { id: 'mt_hk65vfzgmqag', …(33) } to match object { enrichment_status: 'failed', …(4) }
+AssertionError: expected [ 'processing:9', 'processing:1' ] to deeply equal [ 'failed:9', 'processing:1' ]
+      Tests  42 failed | 37 passed (79)
