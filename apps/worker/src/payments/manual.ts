@@ -399,6 +399,8 @@ export async function grantCheck(env: Env, claim: Claim) {
       .all<LinkedSms>()
   ).results;
   const rival = await db.prepare(`SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND status IN ('pending', 'review') AND id <> ?`).bind(ref, claim.id).first();
+  // Ended claims of other customers warn, they do not block: otherwise anybody could freeze a genuine payment by sending its reference once.
+  const contested = await db.prepare(`SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND enrollment_id <> ?`).bind(ref, claim.enrollment_id).first();
 
   const ours = (account: string | null) => !account || accounts.some((a) => account.endsWith(a));
   const amount = (minor: number | null) => (minor === null || minor === fee ? null : minor < fee ? ('insufficient_amount' as const) : ('overpayment' as const));
@@ -432,6 +434,7 @@ export async function grantCheck(env: Env, claim: Claim) {
   const seenAt = official?.transaction_at ?? credit?.occurred_at ?? sms?.occurred_at;
   const opened = Date.parse(claim.enrollment_created_at) - CLOCK_SKEW_MS;
   const warnings = [
+    ...(contested ? ['claimed_by_another_customer'] : []),
     ...(basis === 'attestation' ? ['no_merchant_evidence'] : []),
     ...receiptEvidenceReasons(fee, read || claim.receipt_status ? { amountMinor: read?.amountMinor, totalMinor: read?.totalMinor, status: claim.receipt_status } : null),
     ...(claim.receipt_reference && normalizeReference(claim.receipt_reference) !== ref ? ['receipt_reference_differs'] : []),

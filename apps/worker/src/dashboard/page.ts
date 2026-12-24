@@ -851,6 +851,7 @@ async function wsOpen(id) {
 }
 // ---- MC-039A: Grant / Deny ----
 const WARN_L = {
+  claimed_by_another_customer: 'Another customer also submitted this reference. Make sure who made this payment before you grant.',
   no_merchant_evidence: 'No merchant SMS or bank record is tied to this reference. This does not prove that the payment failed: check the official receipt or the merchant statement yourself.',
   receipt_principal_mismatch: 'The amount read from the customer\'s receipt differs from the enrollment fee.',
   receipt_total_out_of_tolerance: 'The total read from the customer\'s receipt does not fit the enrollment fee.',

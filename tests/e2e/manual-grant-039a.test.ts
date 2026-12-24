@@ -444,7 +444,10 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     expect([rival.route, rival.status, rival.review_reason]).toEqual(['auto', 'rejected', 'competing_claim']); // still no first-come approval
     expect([last(u).id, last(u).status, rejections(claimId)]).toEqual([claimId, 'pending', { notice: 0, audit: 0 }]);
     expect(n(`audit_log WHERE subject LIKE ? AND action = 'claim_auto_rejected'`, `%${claimId}%`)).toBe(0);
+    // The reviewer is told, on the case and in the confirmation, and the audit keeps it.
+    expect(((await dash(rev, 'GET', `/cbe/claims/${claimId}`)).json as { evidence: object }).evidence).toMatchObject({ blocked: null, warnings: ['claimed_by_another_customer'] });
     expect((await grant(claimId)).json).toMatchObject({ ok: true, basis: 'merchant_credit' });
+    expect(auditOf('manual_access_granted', claimId)).toMatchObject({ warnings: ['claimed_by_another_customer'] });
     expect(money()).toEqual(ONCE);
     expect((await submit(other, FT)).review_reason).toBe('credit_allocated'); // a used payment is not reused
   });
