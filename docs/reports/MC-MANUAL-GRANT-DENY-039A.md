@@ -1,6 +1,6 @@
 # MC-039A: Grant / Deny manual payment verification
 
-Branch `feat/mc-manual-grant-deny-039a`. Release commit `f918f9c56f86` (`22b9ca2` feature, `8e10d7b`, `b36fe5d` and `ade99be` guards, `0590769` and `f918f9c` second independent review, `a660b14` layout), built on `6896b90`. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
+Branch `feat/mc-manual-grant-deny-039a`. **Release commit: `f3d1ec1923f4`**, built on `6896b90`. It replaces every earlier 039A commit. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
 
 ## What a grant records
 
@@ -19,14 +19,17 @@ An official receipt that the system reads *after* such a grant is tied to it whe
 
 ## Guards inside the write (independent review, MC-038 section 16.2)
 
-The reviewer's hold and the disabled buttons are only the early answer. Each deciding batch checks again, in the database, and writes everything or nothing:
+The reviewer's hold and the disabled buttons are only the early answer. Every decision starts with its audit row, the only statement that carries the checks, by the database's own clock. Every other statement depends on that row. So the checks are answered once, before the decision changes anything itself, and the decision is written whole or not at all.
 
-| Operation | Checked in the batch |
+| Decision | Checked as it is written |
 |---|---|
-| Grant: credit, SMS, allocation, access, invitation, audit | case open, still this reviewer's, no rival claim, no SMS tied to the case that contradicts it (also one that arrived since), bank record still the one the check read; plus the existing allocation guard |
-| Deny, Escalate: decision, audit, notice, alert | case open, still this reviewer's |
+| Grant | case open and this reviewer's hold still running; no rival claim; bank record still the one the check read; no SMS tied to **or reserved for** the case that contradicts it, also one that arrived or was reserved since; the SMS it uses is unused, from an active phone, and its reservation still runs; plus the existing allocation guard |
+| Advanced form (Verify payment) | case open and hold running; its SMS unused, from an active phone, not held by another reviewer; plus the existing allocation guard |
+| Deny, Escalate | case open and hold running |
 | `/reject` command | claim open |
 | Rejection notice already queued | at sending: dropped if the payment has been approved since |
+
+When something changed meanwhile, a grant looks once more. That second look never takes the case again and never falls back from an SMS to the reviewer's word alone.
 
 Limit: a message Telegram is already sending in the same moment cannot be recalled.
 
@@ -43,11 +46,23 @@ Each defect was first reproduced by a failing test, then corrected.
 
 Where a manual grant shows as such: `allocations.method = manual`, audit `manual_access_granted`, credit template `human_attestation` (in `/claim` and `/diagnose`), and `approval` in `/export`. The database needs one credit row per allocation; for a grant without evidence that row holds no SMS, account or bank data.
 
+## Final closure review (039A-FINAL)
+
+Findings 1 to 3 were first reproduced by failing tests: on `f918f9c` each of these grants went through.
+
+| Finding | Now |
+|---|---|
+| 1. A contradicting SMS without a reference, reserved after the check | Refused with its reason; no allocation, credit, access, invitation or grant audit |
+| 2. The hold ends between the check and the write | Grant, Deny, Escalate and the Advanced form write nothing ("Take this case first"); pressing again works |
+| 3. The SMS in use: phone revoked, reservation released, lapsed or moved to another case | Refused ("This SMS is not available"), never turned into a grant without evidence |
+
+Not changed: no field to fill in, automatic matching, duplicate protection. The Advanced form now also writes an audit row, `manual_payment_verified`.
+
 ## Tests
 
-Full suite on `f918f9c56f86`: **1,513 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
+`npm run verify` on `f3d1ec1923f4`: **1,518 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
 
-29 new tests in `tests/e2e/manual-grant-039a.test.ts` cover every mandatory scenario of the work order. The races use a barrier that stops one operation just before its write: Grant/Grant, Grant/Deny in both orders, Grant and Deny against automatic verification, a lost hold, a rival claim, a bank record that changes, five presses by two reviewers. 34 guards were removed one at a time. One removal was missed at first and got its own test; now every removal fails a test.
+34 new tests in `tests/e2e/manual-grant-039a.test.ts` cover every mandatory scenario of the work order. The races use a barrier that stops one operation just before its write: Grant/Grant, Grant/Deny in both orders, Grant and Deny against automatic verification, a lost hold, a rival claim, a bank record that changes, five presses by two reviewers. 44 guards were removed one at a time. Two removals were missed at first and got their own test; now every removal fails a test.
 
 Changed existing tests: two desk test files open the Advanced form first; the PDF route test expects the PDF instead of "404"; the denial-message test lists the new reasons; the MC-038 barrier moved to a shared helper.
 
