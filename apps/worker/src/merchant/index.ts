@@ -9,10 +9,10 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
-import { alertAdmins, auditStmt, clock, config, getSetting, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
+import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
 import { ATTESTED_TEMPLATE } from '../payments/manual.ts';
-import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK, RETRY_GIVEN_UP_BEFORE } from '../payments/cbe-mode.ts';
+import { cbeFallback, FAILURES_FOR_FALLBACK, RETRY_GIVEN_UP_BEFORE } from '../payments/cbe-mode.ts';
 import { runOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -35,6 +35,8 @@ const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
  * and the manual fallback still come within minutes. A genuinely unsupported document (no notObserved) stays final at once.
  */
 export const NOT_OBSERVED_ATTEMPTS = 3;
+/** 040-closure: `last_error` of a receipt that is in its one extra try (requeueEnrichment). Whatever that try answers, or if it never does, it is the last. */
+const FINAL_RETRY = 'final_retry';
 const ERRORS = ['host_not_allowed', 'redirect_not_allowed', 'private_destination', 'too_many_redirects', 'timeout', 'unavailable', 'network', 'http_error', 'too_large', 'unsupported', 'unreadable', 'internal'] as const;
 
 /**
@@ -55,37 +57,46 @@ export async function enrichmentStmt(db: D1Database, c: { candidateId: string; d
     .bind(randomId('mt_'), c.deviceId, c.candidateId, c.sender, c.receivedAt, await sha256Hex(url), now, now, now, c.purgeAfter, c.candidateId);
 }
 
+/** A processor that died holding the last allowed lease (the ninth, or the one extra try): the work fails to manual review. */
+async function endExpiredLeases(db: D1Database) {
+  const now = nowIso();
+  const ended = `enrichment_status = 'processing' AND lease_expires_at < ? AND (attempts >= ? OR last_error = ?)`;
+  await db.batch([
+    db.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_receipt_failed', id, json_object('error', 'lease_expired', 'attempts', attempts) FROM merchant_transactions WHERE ${ended}`).bind(now, now, ENRICHMENT_MAX_ATTEMPTS, FINAL_RETRY),
+    db.prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', last_error = 'lease_expired', lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE ${ended}`).bind(now, now, ENRICHMENT_MAX_ATTEMPTS, FINAL_RETRY),
+  ]);
+}
+
 /**
  * MC-PRODUCTION-FINALIZATION-014: queues the official receipt of a retained, still pending CBE SMS that has no merchant
  * transaction yet (captured before enrichment was deployed, or before its link form was recognised). The same statement as at
  * capture, so it stays idempotent (one transaction per SMS, one per receipt link). Cron, every tick.
  */
 export async function requeueEnrichment(env: Env): Promise<number> {
+  await endExpiredLeases(env.DB); // here too: the lease route does it only when a processor asks and Manual is off
   // 039: a browser retrieval given up as 'unsupported' after one try, before notObserved existed (in browser_json that code meant nothing
   // else), gets the tries it would have now, while its SMS is still unused. One receipt at a time and never within an hour of a final
   // failure, so that old receipts cannot add up to the manual fallback.
   // 040: a receipt that used up its tries without an answer (the bank's V2 page, which the processor did not know) gets ONE more, and only
-  // after the owner chose Automatic again since it was given up. The attempt count is the bound: it is not reset, so the next failure is final.
-  const cbe = await cbeReadiness(env);
-  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying) {
-    const now = nowIso();
-    const before = (await manualCbeOn(env)) ? null : await getSetting(env.DB, RETRY_GIVEN_UP_BEFORE);
-    const m = await env.DB.prepare(
-      `SELECT m.id, m.last_error, m.attempts FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id
-       WHERE m.enrichment_status = 'failed' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL
-         AND ((m.last_error = 'unsupported' AND m.attempts < ?)
-           OR (m.updated_at < ? AND (s.reserved_until IS NULL OR s.reserved_until <= ?)
-             AND ((m.last_error = 'response_not_observed' AND m.attempts = ?) OR (m.last_error = 'timeout' AND m.attempts = ?))))
-       ORDER BY m.created_at DESC LIMIT 1`,
-    )
-      .bind(NOT_OBSERVED_ATTEMPTS, before, now, NOT_OBSERVED_ATTEMPTS, ENRICHMENT_MAX_ATTEMPTS)
-      .first<{ id: string; last_error: string; attempts: number }>();
-    if (m)
-      await env.DB.batch([
-        env.DB.prepare(`UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id = ? AND enrichment_status = 'failed' AND attempts = ?`).bind(now, now, m.id, m.attempts),
-        env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_receipt_requeued', ?, ? WHERE changes() = 1`).bind(now, m.id, JSON.stringify({ error: m.last_error, attempts: m.attempts })),
-      ]);
-  }
+  // after the owner chose Automatic again since it was given up. Its count is not reset; FINAL_RETRY makes the next failure final.
+  // 040-closure: chosen, audited and queued in one transaction, from what is true at that moment; nothing is read before it.
+  const now = nowIso();
+  const recoverable = `FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id
+     WHERE m.enrichment_status = 'failed' AND m.verification_status = 'pending' AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL
+       AND (s.reserved_until IS NULL OR s.reserved_until <= ?)
+       AND ((m.last_error = 'unsupported' AND m.attempts < ?)
+         OR (m.updated_at < (SELECT value FROM settings WHERE key = ?)
+           AND ((m.last_error = 'response_not_observed' AND m.attempts = ?) OR (m.last_error = 'timeout' AND m.attempts = ?))))
+       AND EXISTS (SELECT 1 FROM settings WHERE key = 'receipt_processor_cbe' AND value = 'browser_json')
+       AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'manual_cbe' AND value = 'on')
+       AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE enrichment_status IN ('pending', 'processing') AND last_error IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE enrichment_status = 'failed' AND updated_at > ? AND coalesce(last_error, '') NOT IN ('sms_unavailable', 'sms_already_used'))
+     ORDER BY m.created_at DESC, m.id LIMIT 1`;
+  const binds = [now, NOT_OBSERVED_ATTEMPTS, RETRY_GIVEN_UP_BEFORE, NOT_OBSERVED_ATTEMPTS, ENRICHMENT_MAX_ATTEMPTS, new Date(clock.now() - 3600_000).toISOString()];
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, 'system', 'merchant_receipt_requeued', m.id, json_object('error', m.last_error, 'attempts', m.attempts) ${recoverable}`).bind(now, ...binds),
+    env.DB.prepare(`UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ?, last_error = CASE last_error WHEN 'unsupported' THEN last_error ELSE ? END WHERE id = (SELECT m.id ${recoverable})`).bind(now, now, FINAL_RETRY, ...binds),
+  ]);
   // MC-LIVE-CORRECTIONS-021: with Mistral SMS extraction only a candidate whose link the model identified and the Worker verified
   // (extraction done, no receipt_link_* doubt) may be queued; a candidate still waiting for extraction is not.
   const mistral = config(env).smsExtraction === 'mistral' ? `AND extraction_status = 'done' AND coalesce(review_reason, '') NOT LIKE '%receipt_link_%'` : '';
@@ -144,6 +155,7 @@ interface LeasedRow {
   sms_candidate_id: string;
   sms_received_at: string;
   attempts: number;
+  last_error: string | null;
   body: string | null;
   sms_status: string | null;
 }
@@ -154,7 +166,7 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
   const release = `lease_token = NULL, lease_expires_at = NULL, updated_at = ?`;
   const mine = `WHERE id = ? AND enrichment_status = 'processing' AND lease_token = ?`;
   if (!r.ok) {
-    const retry = row.attempts < (RETRYABLE.has(r.error) ? ENRICHMENT_MAX_ATTEMPTS : r.notObserved ? NOT_OBSERVED_ATTEMPTS : 1);
+    const retry = row.last_error !== FINAL_RETRY && row.attempts < (RETRYABLE.has(r.error) ? ENRICHMENT_MAX_ATTEMPTS : r.notObserved ? NOT_OBSERVED_ATTEMPTS : 1);
     const error = r.notObserved ? 'response_not_observed' : r.error;
     const next = new Date(clock.now() + (ENRICHMENT_RETRY_MS[row.attempts - 1] ?? ENRICHMENT_RETRY_MS[1])).toISOString();
     const u = await db.prepare(`UPDATE merchant_transactions SET enrichment_status = ?, next_attempt_at = ?, last_error = ?, ${release} ${mine}`).bind(retry ? 'pending' : 'failed', retry ? next : now, error, now, row.id, lease).run();
@@ -296,11 +308,7 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
     if (await manualCbeOn(c.env)) return c.body(null, 204);
     const db = c.env.DB;
     const now = nowIso();
-    // A processor that died holding the last allowed lease: the work fails to manual review.
-    await db
-      .prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', last_error = 'lease_expired', lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE enrichment_status = 'processing' AND lease_expires_at < ? AND attempts >= ?`)
-      .bind(now, now, ENRICHMENT_MAX_ATTEMPTS)
-      .run();
+    await endExpiredLeases(db);
     const due = `((enrichment_status = 'pending' AND next_attempt_at <= ?) OR (enrichment_status = 'processing' AND lease_expires_at < ? AND attempts < ?))`;
     for (let i = 0; i < 5; i++) {
       const job = await db
@@ -339,7 +347,7 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
     if (!body.success) return c.json({ error: 'invalid_result' }, 400);
     const lease = c.req.header('x-receipt-lease') ?? '';
     const row = await c.env.DB.prepare(
-      `SELECT m.id, m.provider, m.sms_candidate_id, m.sms_received_at, m.attempts, s.body, s.verification_status AS sms_status
+      `SELECT m.id, m.provider, m.sms_candidate_id, m.sms_received_at, m.attempts, m.last_error, s.body, s.verification_status AS sms_status
        FROM merchant_transactions m LEFT JOIN sms_candidates s ON s.id = m.sms_candidate_id
        WHERE m.id = ? AND m.enrichment_status = 'processing' AND m.lease_token = ? AND m.lease_expires_at > ?`,
     )

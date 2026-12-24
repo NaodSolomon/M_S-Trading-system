@@ -7,6 +7,7 @@ import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
 import { submitClaim } from '../../apps/worker/src/enrollment/service.ts';
 import { app } from '../../apps/worker/src/index.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
+import { requeueEnrichment } from '../../apps/worker/src/merchant/index.ts';
 import { cbeModeState, requestCbeMode } from '../../apps/worker/src/payments/cbe-mode.ts';
 import { createEnrichmentWorker, type Detail } from '../../services/receipt-processor/cbe-receipt.mjs';
 import { cbeSms, FT, receiptV2, transactionDetail, VAT_RECEIPT_NO } from '../fixtures/cbe-enrichment.ts';
@@ -222,8 +223,10 @@ describe('040 C: a V2 receipt and the payment it proves', () => {
   });
 });
 
+const giveUp = (id: string, error: string, attempts: number) => db.raw.prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', attempts = ?, last_error = ?, updated_at = ? WHERE id = ?`).run(attempts, error, new Date(clock.now()).toISOString(), id);
+const states = (rows: { id: string }[]) => rows.map((m) => `${tx(m.id).enrichment_status as string}:${tx(m.id).attempts as number}`);
+
 describe('040: recovery of the receipts given up before', () => {
-  const giveUp = (id: string, error: string, attempts: number) => db.raw.prepare(`UPDATE merchant_transactions SET enrichment_status = 'failed', attempts = ?, last_error = ?, updated_at = ? WHERE id = ?`).run(attempts, error, new Date(clock.now()).toISOString(), id);
   /** The live state: three receipts given up within the hour, CBE in manual fallback. */
   async function incident() {
     const all = [];
@@ -238,7 +241,6 @@ describe('040: recovery of the receipts given up before', () => {
     expect(await cbeModeState(env)).toMatchObject({ effective: 'manual', hold: 'retrieval_failures' });
     return all;
   }
-  const states = (rows: { id: string }[]) => rows.map((m) => `${tx(m.id).enrichment_status as string}:${tx(m.id).attempts as number}`);
 
   it('40. nothing leaves the manual fallback by itself, and no receipt is taken up again while it lasts', async () => {
     const rows = await incident();
@@ -333,5 +335,175 @@ describe('040: recovery of the receipts given up before', () => {
     await retrieve({ ok: true, data: transactionDetail() });
     expect((await claim('7940000030', FT, 300000)).outcome).toBe('approved');
     expect(money()).toEqual(ONCE);
+  });
+});
+
+describe('040-closure: recovery is decided at the moment of the write, gives one more try, and always ends', () => {
+  const poll = (cbe = 'browser_json') => api('/receipts/jobs/lease', { method: 'POST', headers: { 'x-cbe-retrieval': cbe } });
+  const lease = () => api('/receipts/enrichment/lease', { method: 'POST' });
+  const requeued = () => n(`audit_log WHERE action = 'merchant_receipt_requeued'`);
+  /** The owner chooses Automatic again (nothing is recovered yet: no cron tick). */
+  async function automaticAgain(ms = 2 * HOUR) {
+    at(ms);
+    await poll();
+    expect((await requestCbeMode(env, 'tg:test', 'automatic')).state.effective).toBe('automatic');
+    at(ms + 1000);
+  }
+  const consume = (m: { sms_candidate_id: string }) => {
+    db.raw.prepare(`INSERT INTO incoming_credits (id, source, provider, reference_norm, amount_minor, currency, occurred_at, received_at) VALUES ('k_used', 'manual_statement', 'cbe', 'FT26SYNUSED1', 315000, 'ETB', ?, ?)`).run(new Date(T0).toISOString(), new Date(T0).toISOString());
+    db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = 'k_used' WHERE id = ?`).run(m.sms_candidate_id);
+  };
+  const KINDS = [['unsupported', 1], ['response_not_observed', 3], ['timeout', 9]] as const;
+  type Between = (m: { id: string; sms_candidate_id: string }, other: { id: string }, claimId: string) => unknown;
+  const CHANGES: [string, Between][] = [
+    ['a reviewer reserved the SMS', async (m, _o, claimId) => {
+      expect((await dash(REV, 'POST', `/cbe/claims/${claimId}/lease`, { action: 'take' })).status).toBe(200);
+      expect((await dash(REV, 'POST', `/cbe/sms/${m.sms_candidate_id}/reserve`, { claimId, action: 'reserve' })).status).toBe(200);
+    }],
+    ['the SMS was used for a payment', (m) => consume(m)],
+    ['the SMS was linked to a credit, its status not yet changed', (m) => { consume(m); db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'pending' WHERE id = ?`).run(m.sms_candidate_id); }],
+    ['the SMS was rejected', (m) => db.raw.prepare(`UPDATE sms_candidates SET verification_status = 'rejected' WHERE id = ?`).run(m.sms_candidate_id)],
+    ['the SMS text was deleted', (m) => db.raw.prepare(`UPDATE sms_candidates SET body = NULL WHERE id = ?`).run(m.sms_candidate_id)],
+    ['the merchant transaction was rejected', (m) => db.raw.prepare(`UPDATE merchant_transactions SET verification_status = 'rejected' WHERE id = ?`).run(m.id)],
+    ['the owner chose Manual', () => requestCbeMode(env, 'tg:test', 'manual')],
+    ['the processor stopped reading CBE pages', () => db.raw.prepare(`UPDATE settings SET value = 'off' WHERE key = 'receipt_processor_cbe'`).run()],
+    ['another receipt is being retried', (_m, o) => db.raw.prepare(`UPDATE merchant_transactions SET enrichment_status = 'pending', last_error = 'timeout', next_attempt_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`).run(o.id)],
+    ['another receipt was given up', (_m, o) => giveUp(o.id, 'unreadable', 1)],
+    ['the owner’s permission is gone', () => db.raw.prepare(`DELETE FROM settings WHERE key = 'cbe_retry_given_up_before'`).run()],
+  ];
+  async function given(error: string, attempts: number) {
+    await requestCbeMode(env, 'tg:test', 'manual');
+    const c = await claim('7940000040');
+    const other = await sms();
+    giveUp(other.id, 'unreadable', 1);
+    const m = await sms();
+    giveUp(m.id, error, attempts);
+    await automaticAgain();
+    return { m, other, c };
+  }
+
+  describe.each(KINDS)('%s after %i tries', (error, attempts) => {
+    it.each(CHANGES.filter(([name]) => error !== 'unsupported' || !name.includes('permission')))('is not taken up when, between the check and the write, %s', async (_name, change) => {
+      const { m, other, c } = await given(error, attempts);
+      const p = pausedAt(env, /UPDATE merchant_transactions SET enrichment_status = 'pending'/);
+      const run = requeueEnrichment(p.env);
+      await p.reached;
+      await change(m, other, c.claimId);
+      const before = tx(m.id);
+      p.release();
+      await run;
+      expect(tx(m.id)).toEqual(before);
+      expect(tx(m.id)).toMatchObject({ enrichment_status: 'failed', attempts });
+      expect(requeued()).toBe(0);
+    });
+
+    it('is taken up, and audited once with its old error, when nothing changed', async () => {
+      const { m } = await given(error, attempts);
+      await Promise.all([requeueEnrichment(env), requeueEnrichment(env)]);
+      expect(tx(m.id)).toMatchObject({ enrichment_status: 'pending', attempts });
+      expect(requeued()).toBe(1);
+      expect(JSON.parse(q<{ detail: string }>(`SELECT detail FROM audit_log WHERE action = 'merchant_receipt_requeued'`).detail)).toEqual({ error, attempts });
+    });
+
+    it('two recovery runs that chose different receipts take up one', async () => {
+      const { m } = await given(error, attempts);
+      at(0);
+      const older = await sms();
+      giveUp(older.id, error, attempts);
+      db.raw.prepare(`UPDATE merchant_transactions SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?`).run(older.id);
+      at(2 * HOUR + 1000);
+      const p = pausedAt(env, /UPDATE merchant_transactions SET enrichment_status = 'pending'/);
+      const first = requeueEnrichment(p.env); // chose the newer
+      await p.reached;
+      const mark = (status: string) => db.raw.prepare(`UPDATE sms_candidates SET verification_status = ? WHERE id = ?`).run(status, m.sms_candidate_id);
+      mark('rejected');
+      await requeueEnrichment(env); // chooses the older
+      mark('pending');
+      p.release();
+      await first;
+      expect(states([older, m])).toEqual([`pending:${attempts}`, `failed:${attempts}`]);
+      expect(requeued()).toBe(1);
+    });
+  });
+
+  it('a reviewer’s open case keeps its SMS: the receipt stays with them, and Grant works as before', async () => {
+    const { m, c } = await given('response_not_observed', 3);
+    await CHANGES[0]![1](m, m, c.claimId);
+    await tick();
+    expect(states([m])).toEqual(['failed:3']);
+    expect(q(`SELECT status, route FROM payment_claims WHERE id = ?`, c.claimId)).toEqual({ status: 'pending', route: 'manual' });
+    expect((await dash(REV, 'POST', `/cbe/claims/${c.claimId}/grant`, { confirmed: true })).json).toMatchObject({ ok: true });
+    at(3 * HOUR + 5000);
+    await tick();
+    expect(states([m])).toEqual(['failed:3']);
+    expect(money()).toEqual(ONCE);
+  });
+
+  const failures: [string, Detail][] = [['response_not_observed', notAsked], ['timeout', timedOut], ['network', { ok: false, error: 'network' } as Detail], ['unavailable', { ok: false, error: 'unavailable' } as Detail]];
+  /** Days of ticks, the owner choosing Automatic again and again: how often the bank is asked. */
+  async function askedAgain(from: number) {
+    let asked = 0;
+    for (let h = 1; h <= 100; h += 3) {
+      at(from + h * HOUR);
+      await poll();
+      if (h % 2) await requestCbeMode(env, 'tg:test', 'automatic');
+      await tick();
+      if ((await retrieve(timedOut)) === 'done') asked++;
+    }
+    return asked;
+  }
+
+  it.each(KINDS.slice(1).flatMap(([was, attempts]) => failures.map(([then, d]) => [was, attempts, then, d] as const)))('one more try only: %s after %i tries, then %s', async (was, attempts, then, d) => {
+    const m = await sms();
+    giveUp(m.id, was, attempts);
+    await automaticAgain();
+    await tick();
+    expect(await retrieve(d)).toBe('done');
+    expect(tx(m.id)).toMatchObject({ enrichment_status: 'failed', attempts: attempts + 1, last_error: then });
+    expect(await askedAgain(2 * HOUR)).toBe(0);
+    expect(tx(m.id)).toMatchObject({ enrichment_status: 'failed', attempts: attempts + 1 });
+    expect(requeued()).toBe(1);
+    expect(n(`audit_log WHERE action = 'merchant_receipt_failed'`)).toBe(1);
+  }, 20_000);
+
+  it.each([
+    ['the next poll', async () => expect((await lease()).status).toBe(204)],
+    ['the minute cron, with no processor', () => runScheduled(env, '* * * * *')],
+    ['the minute cron, in Manual', async () => { await requestCbeMode(env, 'tg:test', 'manual'); await runScheduled(env, '* * * * *'); }],
+  ])('a processor that dies during the extra try: %s ends it; the late answer is refused', async (_name, ends) => {
+    const m = await sms();
+    giveUp(m.id, 'response_not_observed', 3);
+    await automaticAgain();
+    await tick();
+    const job = (await (await lease()).json()) as { id: string; lease: string };
+    at(2 * HOUR + 1000 + 3 * 60_000 - 1000);
+    await poll();
+    await runScheduled(env, '* * * * *');
+    expect(states([m])).toEqual(['processing:4']); // still its lease
+    at(2 * HOUR + 1000 + 3 * 60_000 + 1000);
+    await ends();
+    expect(tx(m.id)).toMatchObject({ enrichment_status: 'failed', attempts: 4, last_error: 'lease_expired', lease_token: null, lease_expires_at: null });
+    const late = await api(`/receipts/enrichment/${job.id}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease }, body: JSON.stringify({ ok: false, error: 'timeout' }) });
+    expect(late.status).toBe(409);
+    expect(await askedAgain(2 * HOUR)).toBe(0);
+    expect(states([m])).toEqual(['failed:4']);
+    expect(n(`audit_log WHERE action = 'merchant_receipt_failed' AND subject = '${m.id}'`)).toBe(1);
+    expect(money()).toEqual(NOTHING);
+  }, 20_000);
+
+  it('the last ordinary try ends in Manual too; an earlier one is leased again as before', async () => {
+    const [last, early] = [await sms(), await sms()];
+    db.raw.prepare(`UPDATE merchant_transactions SET attempts = 8, last_error = 'timeout' WHERE id = ?`).run(last.id);
+    await lease();
+    await lease();
+    expect(states([last, early])).toEqual(['processing:9', 'processing:1']);
+    await requestCbeMode(env, 'tg:test', 'manual');
+    at(4 * 60_000);
+    await runScheduled(env, '* * * * *');
+    expect(states([last, early])).toEqual(['failed:9', 'processing:1']);
+    await poll();
+    await requestCbeMode(env, 'tg:test', 'automatic');
+    expect(await retrieve(answer())).toBe('done');
+    expect(tx(early.id)).toMatchObject({ enrichment_status: 'enriched', attempts: 2, last_error: null });
   });
 });
