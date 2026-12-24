@@ -7,6 +7,7 @@ import { app } from '../../apps/worker/src/index.ts';
 import { ATTEMPT_DEADLINE_MS, clock, type Env } from '../../apps/worker/src/core.ts';
 import { createLoginCode } from '../../apps/worker/src/dashboard/auth.ts';
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
+import { CLAIM_LEASE_MS } from '../../apps/worker/src/payments/manual.ts';
 import { expireClaimAttempts, onCreditRecorded, rejectClaim, tryMatchClaim } from '../../apps/worker/src/payments/index.ts';
 import { BUTTONS, t } from '../../apps/worker/src/telegram/messages.ts';
 import { createEnrichmentWorker, type Detail } from '../../services/receipt-processor/cbe-receipt.mjs';
@@ -576,6 +577,137 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     smsRow(`reference_norm = ?`, FT(99));
     expect((await grant(c.id, rev)).json).toMatchObject({ ok: true });
     expect([money(), n(`audit_log WHERE action = 'manual_access_granted'`)]).toEqual([ONCE, 1]);
+  });
+
+  describe('039A-FINAL: the deciding write holds only with a valid hold and valid SMS, judged once by the database clock', () => {
+    const verify = (id: string, smsCandidateId: string, ref: string, on: Env = env) =>
+      dash(rev, 'POST', `/cbe/claims/${id}/verify`, { smsCandidateId, reference: ref, amount: '3,150.00', currency: 'ETB', receiverSuffix: '2065', statusWord: 'Completed', transactionAt: new Date(clock.now()).toISOString(), evidenceSource: 'sms_and_official_receipt', confirmIndependent: true }, on);
+    const lease = (id: string, action: string, cookie = rev) => dash(cookie, 'POST', `/cbe/claims/${id}/lease`, { action });
+    const reserve = async (id: string, smsId = lastSms(), cookie = rev) => expect((await dash(cookie, 'POST', `/cbe/sms/${smsId}/reserve`, { claimId: id, action: 'reserve' })).status).toBe(200);
+    /** Everything any decision leaves behind. */
+    const traces = () => [money(), n('incoming_credits'), n('sms_candidates WHERE credit_id IS NOT NULL'), n('manual_verifications'), n('outbox WHERE dedupe_key LIKE ? OR dedupe_key LIKE ?', 'rejected:%', 'alert:manual-escalated:%'),
+      n(`audit_log WHERE action IN ('manual_access_granted', 'manual_payment_verified', 'manual_claim_rejected', 'manual_case_escalated', 'payment_allocated')`)];
+    const NO_TRACE = [NOTHING, 0, 0, 0, 0, 0];
+    const race = async (re: RegExp, act: (on: Env) => Promise<{ json: unknown }>, meanwhile: () => unknown) => {
+      const B = pausedAt(env, re);
+      const late = act(B.env);
+      await B.reached;
+      await meanwhile();
+      B.release();
+      return (await late).json;
+    };
+
+    it('a contradictory SMS without a reference is reserved for the case after the check: refused, nothing is written', async () => {
+      await manualMode();
+      const c = await customer('7939400701', FT);
+      await sms({ amount: '3,000.00' });
+      expect(q(`SELECT reference_norm FROM sms_candidates`)).toEqual({ reference_norm: null });
+      expect(await race(ALLOCATE, (on) => grant(c.id, rev, on), () => reserve(c.id))).toEqual({ error: 'insufficient_amount' });
+      expect(traces()).toEqual(NO_TRACE);
+      expect(last('7939400701').status).toBe('pending');
+
+      const d = await customer('7939400702', 'FT26SYN0702A'); // the right amount, but its own receipt shows another payment
+      await sms();
+      official('FT26SYN0995Z');
+      expect(await race(ALLOCATE, (on) => grant(d.id, rev, on), () => reserve(d.id))).toEqual({ error: 'reference_mismatch' });
+      expect(traces()).toEqual(NO_TRACE);
+    });
+
+    it('the grant’s own steps do not disturb its check: the reserved SMS is used up, every other reservation of the case is released', async () => {
+      await manualMode();
+      const c = await customer('7939400703', FT);
+      await lease(c.id, 'take');
+      await sms();
+      const used = lastSms();
+      db.raw.prepare(`UPDATE sms_candidates SET reference_norm = ? WHERE id = ?`).run(FT, used);
+      await reserve(c.id);
+      await sms();
+      await reserve(c.id);
+      expect((await grant(c.id)).json).toMatchObject({ ok: true, basis: 'merchant_sms' });
+      expect([money(), n('sms_candidates WHERE credit_id IS NOT NULL'), n('sms_candidates WHERE reserved_for IS NOT NULL')]).toEqual([ONCE, 1, 0]);
+      expect(auditOf('manual_access_granted', c.id)).toMatchObject({ smsCandidateId: used });
+    });
+
+    it('the hold expires before the write: Grant, Deny, Escalate and the Advanced form write nothing; pressing again works', async () => {
+      await manualMode();
+      const c = await customer('7939400704', FT);
+      await sms();
+      const id = lastSms();
+      let now = 0;
+      const expire = () => at((now += CLAIM_LEASE_MS + S));
+      for (const [name, re, act] of [
+        ['grant', ALLOCATE, (on) => grant(c.id, rev, on)],
+        ['deny', REJECT, (on) => deny(c.id, 'suspicious_receipt', {}, rev, on)],
+        ['escalate', /manual_state = 'escalated'/, (on) => dash(rev, 'POST', `/cbe/claims/${c.id}/escalate`, { note: 'not sure' }, on)],
+        ['advanced', ALLOCATE, (on) => verify(c.id, id, FT, on)],
+      ] as [string, RegExp, (on: Env) => Promise<{ json: unknown }>][]) {
+        await lease(c.id, 'take');
+        expect([name, await race(re, act, expire)]).toEqual([name, { error: 'lease_required' }]);
+        expect([name, traces(), last('7939400704').status]).toEqual([name, NO_TRACE, 'pending']);
+      }
+      expect((await grant(c.id)).status).toBe(200);
+      expect(money()).toEqual(ONCE);
+    });
+
+    it('the hold expires while the decision is being written: the decision is whole, never half of it', async () => {
+      await manualMode();
+      const [a, b] = [await customer('7939400705', FT), await customer('7939400706', 'FT26SYN0706A')];
+      const decided = () => n(`audit_log WHERE action IN ('manual_access_granted', 'manual_claim_rejected')`);
+      let before = 0;
+      db.raw.function('unixepoch', () => Math.floor(clock.now() / 1000) + (decided() > before ? 3600 : 0)); // an hour passes after the first statement
+      expect((await grant(a.id)).status).toBe(200);
+      expect([money(), n('incoming_credits'), n(`audit_log WHERE action = 'payment_allocated'`)]).toEqual([ONCE, 1, 1]);
+      before = decided();
+      expect((await deny(b.id, 'suspicious_receipt')).status).toBe(200);
+      expect([last('7939400706').status, rejections(b.id)]).toEqual(['rejected', { notice: 1, audit: 1 }]);
+    });
+
+    it('the SMS the grant uses must still be usable at the write: revoked phone, released or lapsed reservation, held for another case', async () => {
+      await manualMode();
+      const [c, other, rev2] = [await customer('7939400707', FT), await customer('7939400708', 'FT26SYN0708A'), await session(REV2)];
+      await lease(other.id, 'take', rev2);
+      await sms();
+      const id = lastSms();
+      const set = (sql: string, table = 'sms_candidates') => db.raw.prepare(`UPDATE ${table} SET ${sql}`).run();
+      const elsewhere = `reserved_by = 'tg:${REV2}', reserved_for = '${other.id}', reserved_until = '${new Date(clock.now() + 60 * S).toISOString()}'`;
+      const cases: [string, () => unknown][] = [
+        ['revoked', () => set(`status = 'revoked'`, 'devices')],
+        ['released', () => dash(rev, 'POST', `/cbe/sms/${id}/reserve`, { claimId: c.id, action: 'release' })],
+        ['lapsed', () => set(`reserved_until = '${new Date(clock.now() - S).toISOString()}'`)],
+        ['held for another case', () => set(elsewhere)],
+      ];
+      for (const [name, change] of cases) {
+        set(`status = 'active'`, 'devices');
+        set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
+        await lease(c.id, 'take');
+        await reserve(c.id, id);
+        // Never quietly turned into a grant on the reviewer's word alone.
+        expect([name, await race(ALLOCATE, (on) => grant(c.id, rev, on), change)]).toEqual([name, { error: 'sms_not_available' }]);
+        expect([name, traces()]).toEqual([name, NO_TRACE]);
+      }
+      // An SMS that carries the reference needs no reservation, but it must not be held for another case, before or at the write.
+      set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL, reference_norm = '${FT}'`);
+      expect(await race(ALLOCATE, (on) => grant(c.id, rev, on), () => set(elsewhere))).toEqual({ error: 'sms_not_available' });
+      expect((await grant(c.id)).json).toEqual({ error: 'sms_not_available' });
+      // The Advanced form: the same.
+      for (const change of [() => set(`status = 'revoked'`, 'devices'), () => set(elsewhere)]) {
+        set(`status = 'active'`, 'devices');
+        set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
+        expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), change)).toEqual({ error: 'allocation_refused' });
+      }
+      expect(traces()).toEqual(NO_TRACE);
+      set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
+      const k = credit('FT26SYN0994Z', { status: 'allocated' }); // the SMS pays for somebody else meanwhile: never twice
+      const used = () => set(`verification_status = 'accepted', credit_id = '${k}'`);
+      expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), used)).toEqual({ error: 'allocation_refused' });
+      set(`verification_status = 'pending', credit_id = NULL, reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
+      expect(await race(ALLOCATE, (on) => grant(c.id, rev, on), used)).toEqual({ error: 'sms_already_used' });
+      expect([money(), n('incoming_credits'), n('manual_verifications')]).toEqual([NOTHING, 1, 0]);
+      set(`verification_status = 'pending', credit_id = NULL`);
+      db.raw.prepare(`DELETE FROM incoming_credits`).run();
+      expect((await verify(c.id, id, FT)).json).toMatchObject({ ok: true });
+      expect([money(), n('manual_verifications'), n('sms_candidates WHERE credit_id IS NOT NULL'), auditOf('manual_payment_verified', c.id)]).toMatchObject([ONCE, 1, 1, { smsCandidateId: id, evidenceSource: 'sms_and_official_receipt' }]);
+    });
   });
 
   it('a rejection notice still waiting to be sent is dropped once the payment is approved, whoever queued it; without approval it is sent', async () => {

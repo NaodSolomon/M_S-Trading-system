@@ -190,11 +190,35 @@ async function holdsLease(env: Env, actor: string, claimId: string) {
   return !!(await env.DB.prepare(`SELECT 1 FROM payment_claims WHERE id = ? AND route = 'manual' AND status IN ('pending', 'review') AND assigned_to = ? AND lease_expires_at > ?`).bind(claimId, actor, nowIso()).first());
 }
 
+/** A lease or reservation still runs, by the database's own clock at the moment the statement executes. */
+const RUNS = (until: string) => `unixepoch(${until}) > unixepoch()`;
+/** MC-039A: the case is still open and this reviewer's hold on it still runs. The lease read before the write is only the early answer. */
+const stillMine = (claimId: string, actor: string): Guard => ({ sql: `EXISTS (SELECT 1 FROM payment_claims WHERE id = ? AND route = 'manual' AND status IN ('pending', 'review') AND assigned_to = ? AND ${RUNS('lease_expires_at')})`, binds: [claimId, actor] });
+/** The SMS a decision is about to use: still unused, from an active phone, and not reserved against this decision. */
+const smsUsable = (smsId: string, reservation: Guard): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM sms_candidates s JOIN devices d ON d.id = s.device_id WHERE s.id = ? AND s.verification_status = 'pending' AND s.credit_id IS NULL AND d.status = 'active' AND (${reservation.sql}))`,
+  binds: [smsId, ...reservation.binds],
+});
+const allOf = (...g: Guard[]): Guard => ({ sql: g.map((x) => x.sql).join(' AND '), binds: g.flatMap((x) => x.binds) });
+const NO_ONE_HOLDS = `(s.reserved_for IS NULL OR NOT ${RUNS('s.reserved_until')})`;
+
 /**
- * MC-039A: the case is still open and still this reviewer's, checked inside the deciding batch (as MC-038 does for automatic decisions):
- * the lease read before it is only the early answer. Statements with this guard go BEFORE the UPDATE that ends or releases the case.
+ * 039A-FINAL: a reviewer's decision starts with its audit row, the only statement that carries the checks (`when`). Every other statement
+ * of the batch depends on that row (`decided`). So the checks are answered once, before the batch changes anything itself, and a hold
+ * that ends between two statements cannot leave half a decision.
  */
-const stillMine = (claimId: string, actor: string): Guard => ({ sql: `EXISTS (SELECT 1 FROM payment_claims WHERE id = ? AND route = 'manual' AND status IN ('pending', 'review') AND assigned_to = ?)`, binds: [claimId, actor] });
+function decide(db: D1Database, actor: string, action: string, claimId: string, detail: Record<string, unknown>, when: Guard) {
+  const decisionId = randomId('d_');
+  return {
+    record: auditStmt(db, actor, action, claimId, { ...detail, decisionId }, when),
+    decided: { sql: `EXISTS (SELECT 1 FROM audit_log WHERE actor = ? AND action = ? AND subject = ? AND json_extract(detail, '$.decisionId') = ?)`, binds: [actor, action, claimId, decisionId] } as Guard,
+  };
+}
+/** Why a decision wrote nothing: the reviewer's own hold ended, or the case moved on. */
+async function lostHold(env: Env, actor: string, claimId: string) {
+  const c = await loadClaim(env.DB, claimId);
+  return c && ['pending', 'review'].includes(c.status) && c.assigned_to === actor && !(await holdsLease(env, actor, claimId)) ? ('lease_required' as const) : ('not_open' as const);
+}
 
 /** A short reservation of one available SMS for the case the reviewer holds. Consumed or disputed SMS cannot be reserved. */
 export async function reserveSms(env: Env, actor: string, smsId: string, claimId: string) {
@@ -229,17 +253,16 @@ export interface VerifyInput {
   note?: string;
 }
 
-/** The credit a reviewer's decision records. With an SMS: only while it is still unused when the batch runs; if not, no credit exists and the allocation guard aborts the batch. */
-function creditStmt(db: D1Database, k: { creditId: string; sms: { id: string; device_id: string } | null; ref: string; amountMinor: number; account: string | null; template: string; occurredAt: string; actor: string }, when: Guard = { sql: '1', binds: [] }) {
-  const smsGuard = k.sms ? ` AND EXISTS (SELECT 1 FROM sms_candidates WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL)` : '';
+/** The credit a reviewer's decision records. */
+function creditStmt(db: D1Database, k: { creditId: string; sms: { id: string; device_id: string } | null; ref: string; amountMinor: number; account: string | null; template: string; occurredAt: string; actor: string }, when: Guard) {
   return db
     .prepare(
       `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, template_id, occurred_at, received_at, recorded_by, channel)
-       SELECT ?, ?, ?, ?, 'cbe', ?, ?, 'ETB', ?, ?, ?, ?, ?, ? WHERE ${when.sql}${smsGuard}`,
+       SELECT ?, ?, ?, ?, 'cbe', ?, ?, 'ETB', ?, ?, ?, ?, ?, ? WHERE ${when.sql}`,
     )
-    .bind(k.creditId, k.sms ? 'device' : 'manual_statement', k.sms?.device_id ?? null, k.sms ? `manual:${k.sms.id}` : null, k.ref, k.amountMinor, k.account, k.template, k.occurredAt, nowIso(), k.actor, k.sms ? 'sms' : null, ...when.binds, ...(k.sms ? [k.sms.id] : []));
+    .bind(k.creditId, k.sms ? 'device' : 'manual_statement', k.sms?.device_id ?? null, k.sms ? `manual:${k.sms.id}` : null, k.ref, k.amountMinor, k.account, k.template, k.occurredAt, nowIso(), k.actor, k.sms ? 'sms' : null, ...when.binds);
 }
-const useSmsStmt = (db: D1Database, creditId: string, smsId: string, when: Guard = { sql: '1', binds: [] }) =>
+const useSmsStmt = (db: D1Database, creditId: string, smsId: string, when: Guard) =>
   db.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ?, reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL AND ${when.sql}`).bind(creditId, smsId, ...when.binds);
 
 type VerifyError =
@@ -312,22 +335,25 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   } else if (!existing) return { error: 'sms_required' };
 
   const creditId = existing?.id ?? randomId('k_');
-  const before: D1PreparedStatement[] = [];
-  if (!existing) before.push(creditStmt(db, { creditId, sms, ref, amountMinor: v.amountMinor, account: v.receiverSuffix, template: 'manual_cbe_review', occurredAt: new Date(at).toISOString(), actor }));
-  if (sms) before.push(useSmsStmt(db, creditId, sms.id));
+  const ok = allOf(stillMine(claimId, actor), ...(sms ? [smsUsable(sms.id, { sql: `${NO_ONE_HOLDS} OR s.reserved_by = ?`, binds: [actor] })] : []));
+  const { record, decided } = decide(db, actor, 'manual_payment_verified', claimId, { creditId, smsCandidateId: sms?.id ?? null, evidenceSource: v.evidenceSource }, ok);
+  const before: D1PreparedStatement[] = [record];
+  if (!existing) before.push(creditStmt(db, { creditId, sms, ref, amountMinor: v.amountMinor, account: v.receiverSuffix, template: 'manual_cbe_review', occurredAt: new Date(at).toISOString(), actor }, decided));
+  if (sms) before.push(useSmsStmt(db, creditId, sms.id, decided));
   before.push(
     db
       .prepare(
         `INSERT INTO manual_verifications (id, claim_id, sms_candidate_id, credit_id, reviewer, reference_norm, amount_minor, currency, receiver_suffix, status_word, transaction_at, evidence_source, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ? WHERE ${decided.sql}`,
       )
-      .bind(randomId('mv_'), claimId, sms?.id ?? null, creditId, actor, ref, v.amountMinor, v.receiverSuffix, v.statusWord.trim().toLowerCase(), new Date(at).toISOString(), v.evidenceSource, (v.note ?? '').slice(0, 500) || null, now),
-    db.prepare(`UPDATE payment_claims SET assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`).bind(now, claimId),
-    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL`).bind(claimId),
+      .bind(randomId('mv_'), claimId, sms?.id ?? null, creditId, actor, ref, v.amountMinor, v.receiverSuffix, v.statusWord.trim().toLowerCase(), new Date(at).toISOString(), v.evidenceSource, (v.note ?? '').slice(0, 500) || null, now, ...decided.binds),
+    db.prepare(`UPDATE payment_claims SET assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND ${decided.sql}`).bind(now, claimId, ...decided.binds),
+    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL AND ${decided.sql}`).bind(claimId, ...decided.binds),
   );
   try {
-    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `manual CBE review (${v.evidenceSource}): independent evidence confirmed by ${actor}`, statementVerified: true }, before);
-    return r ? { ok: true, allocationId: r.allocationId } : { error: 'allocation_refused' };
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `manual CBE review (${v.evidenceSource}): independent evidence confirmed by ${actor}`, statementVerified: true }, before, decided);
+    if (r) return { ok: true, allocationId: r.allocationId };
+    return { error: (await lostHold(env, actor, claimId)) === 'lease_required' ? 'lease_required' : 'allocation_refused' };
   } catch (e) {
     const m = (e as Error).message;
     if (m === WRONG_RECIPIENT || m === UNKNOWN_RECIPIENT) return { error: 'wrong_receiving_account' };
@@ -349,14 +375,14 @@ export async function rejectManual(env: Env, actor: string, claimId: string, cod
   if (code === 'payment_not_found' && opts.sourceHealthy !== true) return { error: 'source_check_required' as const };
   const now = nowIso();
   const view = manualDecisionView([code]) ?? manualRejectView(code);
-  const mine = stillMine(claimId, actor); // audit and customer notice only if this batch is the one that decides the claim
+  const { record, decided } = decide(db, actor, code === 'resubmission_requested' ? 'manual_resubmission_requested' : 'manual_claim_rejected', claimId, { code, note: (opts.note ?? '').slice(0, 500) || undefined, sourceHealthy: opts.sourceHealthy }, stillMine(claimId, actor));
   const r = await db.batch([
-    auditStmt(db, actor, code === 'resubmission_requested' ? 'manual_resubmission_requested' : 'manual_claim_rejected', claimId, { code, note: (opts.note ?? '').slice(0, 500) || undefined, sourceHealthy: opts.sourceHealthy }, mine),
-    queueRejectionNotice(db, claim.telegram_user_id, claimId, view ?? 'claim_rejected', mine),
-    db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ?, assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND ${mine.sql}`).bind(code, now, actor, now, claimId, ...mine.binds),
-    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND reserved_by = ? AND credit_id IS NULL`).bind(claimId, actor),
+    record,
+    queueRejectionNotice(db, claim.telegram_user_id, claimId, view ?? 'claim_rejected', decided),
+    db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ?, assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND ${decided.sql}`).bind(code, now, actor, now, claimId, ...decided.binds),
+    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND reserved_by = ? AND credit_id IS NULL AND ${decided.sql}`).bind(claimId, actor, ...decided.binds),
   ]);
-  return r[2]!.meta.changes === 1 ? { ok: true as const } : { error: 'not_open' as const };
+  return r[0]!.meta.changes === 1 ? { ok: true as const } : { error: await lostHold(env, actor, claimId) };
 }
 
 // ---- MC-039A: one-click Grant / Deny, and reopening a payment that timed out ----
@@ -368,7 +394,7 @@ export const LAST_MERCHANT_CREDIT = `SELECT max(received_at) v FROM incoming_cre
 
 type Claim = NonNullable<Awaited<ReturnType<typeof loadClaim>>>;
 interface LinkedSms {
-  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number; official_reference: string | null; official_verdict: string | null; device_active: number;
+  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number; official_reference: string | null; official_verdict: string | null; device_active: number; elsewhere: number;
 }
 interface OfficialReceipt {
   id: string; sms_candidate_id: string; amount_minor: number | null; receiver_suffix: string | null; status_word: string | null; transaction_at: string | null; verification_status: string; review_reason: string | null; snap: string;
@@ -393,9 +419,10 @@ export async function grantCheck(env: Env, claim: Claim) {
   const linked = (
     await db
       .prepare(`SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, s.direction, s.verification_status, s.credit_id, ${exact} AS exact,
-                  coalesce(m.reference_norm, s.reference_norm) AS official_reference, m.verification_status AS official_verdict, d.status = 'active' AS device_active
+                  coalesce(m.reference_norm, s.reference_norm) AS official_reference, m.verification_status AS official_verdict, d.status = 'active' AS device_active,
+                  coalesce(s.reserved_for <> ? AND s.reserved_until > ?, 0) AS elsewhere
                 FROM sms_candidates s JOIN devices d ON d.id = s.device_id LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id WHERE s.provider = 'cbe' AND (${exact} OR (s.reserved_for = ? AND s.reserved_until > ?)) LIMIT 10`)
-      .bind(...tie, ...tie, claim.id, nowIso())
+      .bind(...tie, claim.id, nowIso(), ...tie, claim.id, nowIso())
       .all<LinkedSms>()
   ).results;
   const rival = await db.prepare(`SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND status IN ('pending', 'review') AND id <> ?`).bind(ref, claim.id).first();
@@ -418,6 +445,7 @@ export async function grantCheck(env: Env, claim: Claim) {
       if (s.official_reference && s.official_reference !== ref) return 'reference_mismatch' as const; // reserved for this case, but its own receipt shows another payment
       if (s.credit_id && s.credit_id !== credit?.id) return 'sms_already_used' as const;
       if (s.verification_status === 'rejected' || s.direction === 'outgoing') return 'evidence_disputed' as const;
+      if (!credit && s.elsewhere) return 'sms_not_available' as const; // another reviewer is using it for another case right now
     }
     if (official && official.verification_status !== 'corroborated' && official.status_word && !SUCCESS.has(official.status_word.toLowerCase())) return 'failed_payment' as const;
     if ([official?.verification_status, ...linked.map((s) => s.official_verdict)].some((v) => v && ['conflict', 'ineligible', 'rejected'].includes(v))) return 'evidence_disputed' as const;
@@ -458,10 +486,11 @@ export async function smsReceipts(env: Env, ids: string[]) {
 }
 
 /** Why a case cannot be decided by this reviewer now; null = this reviewer holds it (taken here if it was free). */
-async function hold(env: Env, actor: string, claim: Claim | null) {
+async function hold(env: Env, actor: string, claim: Claim | null, take = true) {
   if (claim?.enrollment_status === 'paid') return 'already_paid' as const;
   if (!claim || !['pending', 'review'].includes(claim.status) || claim.enrollment_status !== 'pending_payment') return 'not_open' as const;
   if (claim.route !== 'manual') return 'not_manual' as const;
+  if (!take) return (await holdsLease(env, actor, claim.id)) ? null : claim.assigned_to === actor ? ('lease_required' as const) : ('held_by_another_reviewer_or_closed' as const);
   const t = await takeCase(env, actor, claim.id);
   return 'error' in t ? ('held_by_another_reviewer_or_closed' as const) : null;
 }
@@ -474,32 +503,39 @@ async function hold(env: Env, actor: string, claim: Claim | null) {
  */
 export async function grantManual(env: Env, actor: string, claimId: string) {
   const r = await grantOnce(env, actor, claimId);
+  if (!('changed' in r)) return r;
   // A merchant credit or another decision landed between the check and the write: nothing was written, so look at what is true now, once.
-  return 'error' in r && r.error === 'allocation_refused' ? grantOnce(env, actor, claimId) : r;
+  const again = await grantOnce(env, actor, claimId, r.changed);
+  return 'changed' in again ? { error: 'allocation_refused' as const } : again;
 }
-async function grantOnce(env: Env, actor: string, claimId: string) {
+/** `earlier`: the evidence the first look was based on. The second look never takes the case again and never falls back from evidence to the reviewer's word. */
+async function grantOnce(env: Env, actor: string, claimId: string, earlier?: 'merchant_credit' | 'merchant_sms' | 'attestation') {
   const db = env.DB;
   const claim = await loadClaim(db, claimId);
-  const held = await hold(env, actor, claim);
+  const held = await hold(env, actor, claim, !earlier);
   if (held) return { error: held };
   const c = claim!;
   const g = await grantCheck(env, c);
   if (g.blocked) return { error: g.blocked };
+  if (earlier && earlier !== 'attestation' && g.basis === 'attestation') return { error: 'sms_not_available' as const };
   const now = nowIso();
   const creditId = g.credit?.id ?? randomId('k_');
-  // The checks another person or the phone can overturn meanwhile, again inside the batch: my open case, no rival for the reference, the
-  // official receipt of this reference exactly as it was read above, and no SMS tied to the case (those read above, or one that arrived since)
-  // that would block it. The SMS part reads only what this batch leaves true, because every statement below repeats it. If false, every statement below writes nothing. The credit and the money: the allocation guard.
-  const mine = stillMine(claimId, actor);
-  const ok: Guard = {
-    sql: `${mine.sql} AND NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
+  // Everything another person or the phone can overturn meanwhile, checked again as the batch starts (decide): my running hold, no rival
+  // for the reference, the official receipt exactly as read above, no SMS tied to the case (read above, arrived or reserved since) that
+  // would block it, and the SMS this grant uses still usable. The credit and the money: the allocation guard.
+  const ok = allOf(
+    stillMine(claimId, actor),
+    {
+      sql: `NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
       AND coalesce((SELECT ${SNAP} FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?), '') = ?
       AND NOT EXISTS (SELECT 1 FROM sms_candidates s LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
-        WHERE s.provider = 'cbe' AND (s.id IN (SELECT value FROM json_each(?)) OR s.reference_norm = ? OR s.credit_id = ?)
+        WHERE s.provider = 'cbe' AND (s.id IN (SELECT value FROM json_each(?)) OR s.reference_norm = ? OR s.credit_id = ? OR (s.reserved_for = ? AND ${RUNS('s.reserved_until')}))
           AND (s.amount_minor <> ? OR s.direction = 'outgoing' OR s.verification_status = 'rejected' OR s.credit_id <> ? OR coalesce(m.reference_norm, s.reference_norm) <> ?
             OR m.verification_status IN ('conflict', 'ineligible', 'rejected') OR (s.account_ref <> '' AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE s.account_ref LIKE '%' || value))))`,
-    binds: [...mine.binds, c.reference_norm, claimId, c.reference_norm, g.official?.snap ?? '', JSON.stringify(g.linked.map((s) => s.id)), c.reference_norm, creditId, c.price_minor, creditId, c.reference_norm, JSON.stringify(g.accounts)],
-  };
+      binds: [c.reference_norm, claimId, c.reference_norm, g.official?.snap ?? '', JSON.stringify(g.linked.map((s) => s.id)), c.reference_norm, creditId, claimId, c.price_minor, creditId, c.reference_norm, JSON.stringify(g.accounts)],
+    },
+    ...(g.sms ? [smsUsable(g.sms.id, { sql: `(s.reserved_for = ? AND ${RUNS('s.reserved_until')})${g.sms.exact ? ` OR ${NO_ONE_HOLDS}` : ''}`, binds: [claimId] })] : []),
+  );
   const evidence = {
     approvalSource: 'human_verification',
     basis: g.basis,
@@ -511,17 +547,18 @@ async function grantOnce(env: Env, actor: string, claimId: string) {
     receiptJobId: c.receipt_job_id,
     warnings: g.warnings,
   };
+  const { record, decided } = decide(db, actor, 'manual_access_granted', claimId, evidence, ok);
   const before = [
-    ...(g.credit ? [] : [creditStmt(db, { creditId, sms: g.sms, ref: c.reference_norm, amountMinor: c.price_minor, account: g.sms ? g.account : null, template: g.sms ? 'manual_cbe_review' : ATTESTED_TEMPLATE, occurredAt: g.sms ? (g.official?.transaction_at ?? g.sms.occurred_at) : now, actor }, ok)]),
-    ...(g.sms ? [useSmsStmt(db, creditId, g.sms.id, ok)] : []),
-    auditStmt(db, actor, 'manual_access_granted', claimId, evidence, ok),
-    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL AND ${ok.sql}`).bind(claimId, ...ok.binds),
+    record,
+    ...(g.credit ? [] : [creditStmt(db, { creditId, sms: g.sms, ref: c.reference_norm, amountMinor: c.price_minor, account: g.sms ? g.account : null, template: g.sms ? 'manual_cbe_review' : ATTESTED_TEMPLATE, occurredAt: g.sms ? (g.official?.transaction_at ?? g.sms.occurred_at) : now, actor }, decided)]),
+    ...(g.sms ? [useSmsStmt(db, creditId, g.sms.id, decided)] : []),
+    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL AND ${decided.sql}`).bind(claimId, ...decided.binds),
   ];
   try {
-    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `human verification (${g.basis}): correct payment in the designated account confirmed by ${actor}`, statementVerified: true }, before, ok);
-    return r ? { ok: true as const, allocationId: r.allocationId, basis: g.basis } : { error: 'allocation_refused' as const };
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `human verification (${g.basis}): correct payment in the designated account confirmed by ${actor}`, statementVerified: true }, before, decided);
+    return r ? { ok: true as const, allocationId: r.allocationId, basis: g.basis } : { changed: g.basis };
   } catch (e) {
-    return { error: (e as Error).message === WRONG_RECIPIENT ? ('wrong_receiving_account' as const) : ('allocation_refused' as const) };
+    return (e as Error).message === WRONG_RECIPIENT ? { error: 'wrong_receiving_account' as const } : { changed: g.basis };
   }
 }
 
@@ -574,17 +611,14 @@ export async function reopenCase(env: Env, actor: string, claimId: string) {
 export async function escalateManual(env: Env, actor: string, claimId: string, note: string) {
   const db = env.DB;
   if (!(await holdsLease(env, actor, claimId))) return { error: 'lease_required' as const }; // the holder escalates; nobody clears another's lease
-  const mine = stillMine(claimId, actor);
-  const effects = [
-    auditStmt(db, actor, 'manual_case_escalated', claimId, { note: note.slice(0, 500) }, mine),
-    ...alertAdmins(db, env, `manual-escalated:${claimId}`, `Manual CBE case ${claimId} was escalated by ${actor}. Open the dashboard Support section.`, mine),
-  ];
+  const { record, decided } = decide(db, actor, 'manual_case_escalated', claimId, { note: note.slice(0, 500) }, stillMine(claimId, actor));
   const r = await db.batch([
-    ...effects,
-    db.prepare(`UPDATE payment_claims SET manual_state = 'escalated', assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND ${mine.sql}`).bind(nowIso(), claimId, ...mine.binds),
-    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND reserved_by = ? AND credit_id IS NULL`).bind(claimId, actor),
+    record,
+    ...alertAdmins(db, env, `manual-escalated:${claimId}`, `Manual CBE case ${claimId} was escalated by ${actor}. Open the dashboard Support section.`, decided),
+    db.prepare(`UPDATE payment_claims SET manual_state = 'escalated', assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND ${decided.sql}`).bind(nowIso(), claimId, ...decided.binds),
+    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND reserved_by = ? AND credit_id IS NULL AND ${decided.sql}`).bind(claimId, actor, ...decided.binds),
   ]);
-  return r[effects.length]!.meta.changes === 1 ? { ok: true as const } : { error: 'not_open' as const };
+  return r[0]!.meta.changes === 1 ? { ok: true as const } : { error: await lostHold(env, actor, claimId) };
 }
 
 /** Cron: one deduplicated internal alert per case that waited 5 minutes (no customer message, no timer decision). */

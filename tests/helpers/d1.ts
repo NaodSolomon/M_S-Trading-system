@@ -4,6 +4,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { clock } from '../../apps/worker/src/core.ts';
 
 export const D1_MAX_COMPOUND_TERMS = 5;
 type Value = string | number | null | boolean;
@@ -44,6 +45,8 @@ class Stmt {
 export function createD1(): D1Database & { raw: DatabaseSync } {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
+  // "Now" inside the database (unixepoch() without arguments) follows the test clock; unixepoch(text) stays SQLite's own.
+  db.function('unixepoch', () => Math.floor(clock.now() / 1000));
   const api = {
     raw: db,
     prepare: (sql: string) => {
