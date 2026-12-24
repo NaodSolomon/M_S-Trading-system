@@ -1,6 +1,6 @@
 # MC-039A: Grant / Deny manual payment verification
 
-Branch `feat/mc-manual-grant-deny-039a`. Release commit `b36fe5d` (`22b9ca2` feature, `8e10d7b` and `b36fe5d` guards, `a660b14` layout), built on `6896b90`. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
+Branch `feat/mc-manual-grant-deny-039a`. Release commit `ade99be` (`22b9ca2` feature, `8e10d7b`, `b36fe5d` and `ade99be` guards, `a660b14` layout), built on `6896b90`. Not deployed, not pushed. Deployment, rollback and acceptance: [runbook](../runbooks/manual-grant-deny-039a.md).
 
 ## What a grant records
 
@@ -23,7 +23,7 @@ The reviewer's hold and the disabled buttons are only the early answer. Each dec
 
 | Operation | Checked in the batch |
 |---|---|
-| Grant: credit, SMS, allocation, access, invitation, audit | case open, still this reviewer's, no rival claim, SMS not read as another payment or disputed, bank record still the one the check read; plus the existing allocation guard |
+| Grant: credit, SMS, allocation, access, invitation, audit | case open, still this reviewer's, no rival claim, no SMS tied to the case that contradicts it (also one that arrived since), bank record still the one the check read; plus the existing allocation guard |
 | Deny, Escalate: decision, audit, notice, alert | case open, still this reviewer's |
 | `/reject` command | claim open |
 | Rejection notice already queued | at sending: dropped if the payment has been approved since |
@@ -32,9 +32,9 @@ Limit: a message Telegram is already sending in the same moment cannot be recall
 
 ## Tests
 
-Full suite on `b36fe5d`: **1,508 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
+Full suite on `ade99be`: **1,509 passed, 2 skipped (as before), 0 failed** (MC-039: 1,481). Secrets, localization, lint, types and build pass. The deployment was rehearsed with the staging configuration, without deploying.
 
-27 new tests in `tests/e2e/manual-grant-039a.test.ts` cover every mandatory scenario of the work order. The races use a barrier that stops one operation just before its write: Grant/Grant, Grant/Deny in both orders, Grant and Deny against automatic verification, a lost hold, a rival claim, a bank record that changes, five presses by two reviewers. 22 guards were removed one at a time. One removal was missed at first and got its own test; now every removal fails a test.
+28 new tests in `tests/e2e/manual-grant-039a.test.ts` cover every mandatory scenario of the work order. The races use a barrier that stops one operation just before its write: Grant/Grant, Grant/Deny in both orders, Grant and Deny against automatic verification, a lost hold, a rival claim, a bank record that changes, five presses by two reviewers. 29 guards were removed one at a time. One removal was missed at first and got its own test; now every removal fails a test.
 
 Changed existing tests: two desk test files open the Advanced form first; the PDF route test expects the PDF instead of "404"; the denial-message test lists the new reasons; the MC-038 barrier moved to a shared helper.
 
