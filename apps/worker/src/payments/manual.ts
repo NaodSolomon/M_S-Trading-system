@@ -230,17 +230,17 @@ export interface VerifyInput {
 }
 
 /** The credit a reviewer's decision records. With an SMS: only while it is still unused when the batch runs; if not, no credit exists and the allocation guard aborts the batch. */
-function creditStmt(db: D1Database, k: { creditId: string; sms: { id: string; device_id: string } | null; ref: string; amountMinor: number; account: string | null; template: string; occurredAt: string; actor: string }) {
-  const smsGuard = k.sms ? `WHERE EXISTS (SELECT 1 FROM sms_candidates WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL)` : '';
+function creditStmt(db: D1Database, k: { creditId: string; sms: { id: string; device_id: string } | null; ref: string; amountMinor: number; account: string | null; template: string; occurredAt: string; actor: string }, when: Guard = { sql: '1', binds: [] }) {
+  const smsGuard = k.sms ? ` AND EXISTS (SELECT 1 FROM sms_candidates WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL)` : '';
   return db
     .prepare(
       `INSERT INTO incoming_credits (id, source, device_id, event_id, provider, reference_norm, amount_minor, currency, account_ref, template_id, occurred_at, received_at, recorded_by, channel)
-       SELECT ?, ?, ?, ?, 'cbe', ?, ?, 'ETB', ?, ?, ?, ?, ?, ? ${smsGuard}`,
+       SELECT ?, ?, ?, ?, 'cbe', ?, ?, 'ETB', ?, ?, ?, ?, ?, ? WHERE ${when.sql}${smsGuard}`,
     )
-    .bind(k.creditId, k.sms ? 'device' : 'manual_statement', k.sms?.device_id ?? null, k.sms ? `manual:${k.sms.id}` : null, k.ref, k.amountMinor, k.account, k.template, k.occurredAt, nowIso(), k.actor, k.sms ? 'sms' : null, ...(k.sms ? [k.sms.id] : []));
+    .bind(k.creditId, k.sms ? 'device' : 'manual_statement', k.sms?.device_id ?? null, k.sms ? `manual:${k.sms.id}` : null, k.ref, k.amountMinor, k.account, k.template, k.occurredAt, nowIso(), k.actor, k.sms ? 'sms' : null, ...when.binds, ...(k.sms ? [k.sms.id] : []));
 }
-const useSmsStmt = (db: D1Database, creditId: string, smsId: string) =>
-  db.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ?, reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL`).bind(creditId, smsId);
+const useSmsStmt = (db: D1Database, creditId: string, smsId: string, when: Guard = { sql: '1', binds: [] }) =>
+  db.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ?, reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL AND ${when.sql}`).bind(creditId, smsId, ...when.binds);
 
 type VerifyError =
   | 'not_open' | 'not_manual' | 'already_paid' | 'lease_required' | 'reference_invalid' | 'reference_mismatch' | 'insufficient_amount' | 'overpayment'
@@ -366,7 +366,7 @@ export const ATTESTED_TEMPLATE = 'human_attestation';
 
 type Claim = NonNullable<Awaited<ReturnType<typeof loadClaim>>>;
 interface LinkedSms {
-  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number;
+  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number; official_reference: string | null; device_active: number;
 }
 interface OfficialReceipt {
   id: string; sms_candidate_id: string; amount_minor: number | null; receiver_suffix: string | null; status_word: string | null; transaction_at: string | null; verification_status: string; review_reason: string | null;
@@ -388,7 +388,9 @@ export async function grantCheck(env: Env, claim: Claim) {
   const tie = [ref, official?.sms_candidate_id ?? '', credit?.id ?? ''];
   const linked = (
     await db
-      .prepare(`SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, s.direction, s.verification_status, s.credit_id, ${exact} AS exact FROM sms_candidates s WHERE s.provider = 'cbe' AND (${exact} OR (s.reserved_for = ? AND s.reserved_until > ?)) LIMIT 10`)
+      .prepare(`SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, s.direction, s.verification_status, s.credit_id, ${exact} AS exact,
+                  coalesce(m.reference_norm, s.reference_norm) AS official_reference, d.status = 'active' AS device_active
+                FROM sms_candidates s JOIN devices d ON d.id = s.device_id LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id WHERE s.provider = 'cbe' AND (${exact} OR (s.reserved_for = ? AND s.reserved_until > ?)) LIMIT 10`)
       .bind(...tie, ...tie, claim.id, nowIso())
       .all<LinkedSms>()
   ).results;
@@ -407,6 +409,7 @@ export async function grantCheck(env: Env, claim: Claim) {
       if (!ours(account)) return 'wrong_receiving_account' as const;
     }
     for (const s of linked) {
+      if (s.official_reference && s.official_reference !== ref) return 'reference_mismatch' as const; // reserved for this case, but its own receipt shows another payment
       if (s.credit_id && s.credit_id !== credit?.id) return 'sms_already_used' as const;
       if (s.verification_status === 'rejected' || s.direction === 'outgoing') return 'evidence_disputed' as const;
     }
@@ -415,7 +418,7 @@ export async function grantCheck(env: Env, claim: Claim) {
     if (rival) return 'competing_claim' as const;
     return null;
   };
-  const free = credit ? [] : linked.filter((s) => s.verification_status === 'pending' && !s.credit_id && s.amount_minor !== null);
+  const free = credit ? [] : linked.filter((s) => s.verification_status === 'pending' && !s.credit_id && s.amount_minor !== null && s.device_active); // a revoked phone proves nothing (as in verifyManual)
   const reserved = free.filter((s) => !s.exact);
   const sms = free.find((s) => s.exact) ?? (reserved.length === 1 ? reserved[0]! : null); // several reserved: none of them is "the" SMS
   const basis = credit ? ('merchant_credit' as const) : sms ? ('merchant_sms' as const) : ('attestation' as const);
@@ -477,6 +480,14 @@ async function grantOnce(env: Env, actor: string, claimId: string) {
   if (g.blocked) return { error: g.blocked };
   const now = nowIso();
   const creditId = g.credit?.id ?? randomId('k_');
+  // The checks another person or the phone can overturn meanwhile, again inside the batch: my open case, no rival for the reference, the
+  // SMS's receipt not read as another payment. If false, every statement below writes nothing. The credit and the money: the allocation guard.
+  const mine = stillMine(claimId, actor);
+  const ok: Guard = {
+    sql: `${mine.sql} AND NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
+      AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE sms_candidate_id = ? AND reference_norm <> ?)`,
+    binds: [...mine.binds, c.reference_norm, claimId, g.sms?.id ?? '', c.reference_norm],
+  };
   const evidence = {
     approvalSource: 'human_verification',
     basis: g.basis,
@@ -489,14 +500,13 @@ async function grantOnce(env: Env, actor: string, claimId: string) {
     warnings: g.warnings,
   };
   const before = [
-    ...(g.credit ? [] : [creditStmt(db, { creditId, sms: g.sms, ref: c.reference_norm, amountMinor: c.price_minor, account: g.sms ? g.account : null, template: g.sms ? 'manual_cbe_review' : ATTESTED_TEMPLATE, occurredAt: g.sms ? (g.official?.transaction_at ?? g.sms.occurred_at) : now, actor })]),
-    ...(g.sms ? [useSmsStmt(db, creditId, g.sms.id)] : []),
-    auditStmt(db, actor, 'manual_access_granted', claimId, evidence),
-    db.prepare(`UPDATE payment_claims SET assigned_to = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`).bind(now, claimId),
-    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL`).bind(claimId),
+    ...(g.credit ? [] : [creditStmt(db, { creditId, sms: g.sms, ref: c.reference_norm, amountMinor: c.price_minor, account: g.sms ? g.account : null, template: g.sms ? 'manual_cbe_review' : ATTESTED_TEMPLATE, occurredAt: g.sms ? (g.official?.transaction_at ?? g.sms.occurred_at) : now, actor }, ok)]),
+    ...(g.sms ? [useSmsStmt(db, creditId, g.sms.id, ok)] : []),
+    auditStmt(db, actor, 'manual_access_granted', claimId, evidence, ok),
+    db.prepare(`UPDATE sms_candidates SET reserved_by = NULL, reserved_for = NULL, reserved_until = NULL WHERE reserved_for = ? AND credit_id IS NULL AND ${ok.sql}`).bind(claimId, ...ok.binds),
   ];
   try {
-    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `human verification (${g.basis}): correct payment in the designated account confirmed by ${actor}`, statementVerified: true }, before);
+    const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `human verification (${g.basis}): correct payment in the designated account confirmed by ${actor}`, statementVerified: true }, before, ok);
     return r ? { ok: true as const, allocationId: r.allocationId, basis: g.basis } : { error: 'allocation_refused' as const };
   } catch (e) {
     return { error: (e as Error).message === WRONG_RECIPIENT ? ('wrong_receiving_account' as const) : ('allocation_refused' as const) };

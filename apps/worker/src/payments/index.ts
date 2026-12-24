@@ -91,6 +91,7 @@ export async function allocate(
   env: Env,
   a: { claimId: string; creditId: string; method: 'auto' | 'manual'; actor: string; reason: string; statementVerified?: boolean },
   before: D1PreparedStatement[] = [],
+  when?: Guard, // MC-039A: decides inside the batch; false = no allocation, so nothing below happens. `before` must carry the same guard.
 ) {
   const db = env.DB;
   // WO-163: a credit recorded on an account that is not a configured receiving account is a wrong-recipient payment.
@@ -125,9 +126,9 @@ export async function allocate(
     db
       .prepare(
         `INSERT INTO allocations (id, credit_id, claim_id, enrollment_id, method, actor, reason, created_at)
-         SELECT ?, ?, id, enrollment_id, ?, ?, ?, ? FROM payment_claims WHERE id = ?`,
+         SELECT ?, ?, id, enrollment_id, ?, ?, ?, ? FROM payment_claims WHERE id = ?${when ? ` AND ${when.sql}` : ''}`,
       )
-      .bind(allocationId, a.creditId, a.method, a.actor, reason, now, a.claimId),
+      .bind(allocationId, a.creditId, a.method, a.actor, reason, now, a.claimId, ...(when?.binds ?? [])),
     db.prepare(`UPDATE incoming_credits SET status = 'allocated' WHERE id = ? AND ${has}`).bind(a.creditId, allocationId),
     db
       .prepare(`UPDATE payment_claims SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND ${has}`)

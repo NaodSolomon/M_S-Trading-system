@@ -183,6 +183,24 @@ describe('039A: Grant Access', () => {
     expect(money()).toEqual(NOTHING);
   });
 
+  it('a reserved SMS whose official receipt shows another payment blocks the grant; an SMS of a revoked phone is not used as evidence', async () => {
+    await manualMode();
+    await sms();
+    official('FT26SYN0999Z', { verdict: 'incomplete' });
+    const c = await customer('7939400022', FT);
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    const reserve = () => dash(rev, 'POST', `/cbe/sms/${lastSms()}/reserve`, { claimId: c.id, action: 'reserve' });
+    await reserve();
+    expect((await grant(c.id)).json).toEqual({ error: 'reference_mismatch' });
+    expect(money()).toEqual(NOTHING);
+    db.raw.prepare(`UPDATE sms_candidates SET reserved_until = NULL`).run();
+    await sms();
+    await reserve();
+    db.raw.prepare(`UPDATE devices SET status = 'revoked'`).run();
+    expect((await grant(c.id)).json).toMatchObject({ basis: 'attestation' });
+    expect(n(`sms_candidates WHERE credit_id IS NOT NULL`)).toBe(0);
+  });
+
   it('only a signed-in reviewer or owner can grant, deny or reopen', async () => {
     await manualMode();
     const c = await customer('7939400031', FT);
@@ -444,6 +462,45 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     expect((await grant(b.id)).status).toBe(200);
     B.release();
     expect([(await late).json, n(`audit_log WHERE action = 'manual_case_escalated'`), n(`outbox WHERE dedupe_key LIKE 'alert:manual-escalated:%'`)]).toEqual([{ error: 'not_open' }, 0, 0]);
+  });
+
+  it('checked again inside the write: another reviewer took the case, a rival claimed the reference, or the SMS turned out to be another payment', async () => {
+    await manualMode();
+    const [owner, rev2] = [await session(OWNER), await session(REV2)];
+    const untouched = () => [money(), n('incoming_credits'), n(`audit_log WHERE action = 'manual_access_granted'`), n(`sms_candidates WHERE credit_id IS NOT NULL`)];
+    const during = async (id: string, change: () => Promise<unknown>) => {
+      const B = pausedAt(env, ALLOCATE);
+      const late = grant(id, rev, B.env);
+      await B.reached;
+      await change();
+      B.release();
+      return (await late).json;
+    };
+    const a = await customer('7939400571', 'FT26SYN0571A');
+    expect(await during(a.id, async () => {
+      await dash(owner, 'POST', `/cbe/claims/${a.id}/lease`, { action: 'reassign' });
+      expect((await dash(rev2, 'POST', `/cbe/claims/${a.id}/lease`, { action: 'take' })).status).toBe(200);
+    })).toEqual({ error: 'held_by_another_reviewer_or_closed' });
+    expect(untouched()).toEqual([NOTHING, 0, 0, 0]);
+
+    const b = await customer('7939400572', 'FT26SYN0572A');
+    expect(await during(b.id, () => customer('7939400573', 'FT26SYN0572A'))).toEqual({ error: 'competing_claim' });
+    expect(untouched()).toEqual([NOTHING, 0, 0, 0]);
+
+    const d = await customer('7939400575', 'FT26SYN0575A'); // the merchant credit is already there: the allocation itself must refuse
+    const k = credit('FT26SYN0575A');
+    expect(await during(d.id, async () => {
+      await dash(owner, 'POST', `/cbe/claims/${d.id}/lease`, { action: 'reassign' });
+      await dash(rev2, 'POST', `/cbe/claims/${d.id}/lease`, { action: 'take' });
+    })).toEqual({ error: 'held_by_another_reviewer_or_closed' });
+    expect([untouched(), q(`SELECT status FROM incoming_credits WHERE id = ?`, k)]).toEqual([[NOTHING, 1, 0, 0], { status: 'available' }]);
+
+    await sms();
+    const c = await customer('7939400574', 'FT26SYN0574A');
+    await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+    await dash(rev, 'POST', `/cbe/sms/${lastSms()}/reserve`, { claimId: c.id, action: 'reserve' });
+    expect(await during(c.id, async () => official('FT26SYN0998Z'))).toEqual({ error: 'reference_mismatch' }); // the reviewer is told, instead of a grant on their word alone
+    expect(untouched()).toEqual([NOTHING, 1, 0, 0]);
   });
 
   it('a rejection notice still waiting to be sent is dropped once the payment is approved, whoever queued it; without approval it is sent', async () => {
