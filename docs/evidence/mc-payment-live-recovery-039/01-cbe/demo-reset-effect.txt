@@ -1,0 +1,10 @@
+  sms: {"acks":[{"eventId":"sms-039-000001","status":"accepted"}]}
+DEMO_RESET_ON_START=true | first claim, 2 min | [{"status":"rejected","review_reason":"verification_timeout","enrolled":"2026-12-11T09:00:00.000Z"}] | credits [] | bot: ⚠️ <b>Payment Verification Delayed</b>  We could not complet
+  retrieval at 90 min: done [{"enrichment_status":"enriched","verification_status":"corroborated","review_reason":"receipt_id_unresolved","last_error":null,"attempts":1}]
+DEMO_RESET_ON_START=true | /start at 90 min, same reference typed | [{"status":"rejected","review_reason":"outside_payment_window","enrolled":"2026-12-11T10:30:00.000Z"}] | credits [{"status":"available","amount_minor":315000}] | bot: ⚠️ We could not verify your payment details. Please submit t
+DEMO_RESET_ON_START=true | 2 min later | [{"status":"rejected","review_reason":"outside_payment_window","enrolled":"2026-12-11T10:30:00.000Z"}] | credits [{"status":"available","amount_minor":315000}] | bot: ⚠️ We could not verify your payment details. Please submit t
+  sms: {"acks":[{"eventId":"sms-039-000001","status":"accepted"}]}
+DEMO_RESET_ON_START=false | first claim, 2 min | [{"status":"rejected","review_reason":"verification_timeout","enrolled":"2026-12-11T09:00:00.000Z"}] | credits [] | bot: ⚠️ <b>Payment Verification Delayed</b>  We could not complet
+  retrieval at 90 min: done [{"enrichment_status":"enriched","verification_status":"corroborated","review_reason":"receipt_id_unresolved","last_error":null,"attempts":1}]
+DEMO_RESET_ON_START=false | /start at 90 min, same reference typed | [{"status":"approved","review_reason":null,"enrolled":"2026-12-11T09:00:00.000Z"}] | credits [{"status":"allocated","amount_minor":315000}] | bot: ✉️ Please send a screenshot or PDF of your payment receipt, 
+DEMO_RESET_ON_START=false | 2 min later | [{"status":"approved","review_reason":null,"enrolled":"2026-12-11T09:00:00.000Z"}] | credits [{"status":"allocated","amount_minor":315000}] | bot: 🎉 Your payment has been verified. Welcome to <b>2027 The El
