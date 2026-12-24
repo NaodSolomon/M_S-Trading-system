@@ -404,7 +404,7 @@ class MainActivity : Activity() {
         row("Uploads" + (if (prefs.pairedAt > 0) " (since this pairing)" else ""), "${prefs.stage("queued")} queued" + (if (prefs.stage("recovered") > 0) " (${prefs.stage("recovered")} of them found by inbox recovery)" else "") +
             " · ${prefs.stage("sent")} upload attempts · ${prefs.stage("accepted")} accepted by the server · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused")
         // Paired before 0.5.1: the totals above started with different app versions (seen on the merchant phone: 43 captured, 27 queued).
-        if (paired && prefs.pairedAt == 0L) row("About these totals", "This phone was paired before version 0.5.1. SMS totals count from that pairing, upload totals only from version 0.5.0, so they need not match each other.", INK2)
+        if (paired && prefs.pairedAt == 0L) row("About these totals", "This phone was paired before version 0.5.1. Its SMS totals can include an older pairing, and its upload totals count only from version 0.5.0, so they need not match each other.", INK2)
         row("Last server contact (status check)", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Last payment message received by server", if (prefs.lastAckAt == 0L) "None from this pairing" else "${rel(prefs.lastAckAt)} · ${abs(prefs.lastAckAt)}", if (prefs.lastAckAt == 0L) WARN else INK)
         lastVerified()?.let { row("Last verified payment", "${rel(it)} · ${abs(it)}") }

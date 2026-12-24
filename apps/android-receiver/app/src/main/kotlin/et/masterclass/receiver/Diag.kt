@@ -271,7 +271,7 @@ object DiagSnapshot {
         // 039: the running totals, in the words the "Counter meanings" list explains; the old template counters apart and named as such.
         val N = "E2. Payment message counters"
         val n = prefs::stage
-        add(N, "Counting since", if (prefs.pairedAt > 0) "this pairing, ${iso(prefs.pairedAt)}" else "SMS totals: a pairing before version 0.5.1; upload totals: version 0.5.0. They need not match each other.", if (prefs.pairedAt > 0) "INFO" else "WARN")
+        add(N, "Counting since", if (prefs.pairedAt > 0) "this pairing, ${iso(prefs.pairedAt)}" else "not recorded (paired before version 0.5.1). SMS totals can include an older pairing; upload totals count from version 0.5.0. They need not match each other.", if (prefs.pairedAt > 0) "INFO" else "WARN")
         add(N, "SMS seen", SmsCounters.seen(n))
         add(N, "Not forwarded", SmsCounters.notForwarded(n), if (n("ignCaptureOff") > 0) "WARN" else "INFO")
         add(N, "Found by inbox recovery", n("recovered"))
