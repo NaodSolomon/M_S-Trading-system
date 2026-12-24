@@ -54,6 +54,9 @@ class PaymentLogTest {
         assertEquals(listOf(null, null, 315_000L, 315_000L), rows.map { it.amountMinor })
         assertEquals("received before the owner's testing reset", rows[1].reason)
         assertNull(rows[2].reason)
+        // Captured before the sender list reached the phone: named by the server's report, blank (never guessed) without one.
+        val unnamed = listOf(e("b", Upload.ACCEPTED).copy(provider = ""), e("x", Upload.QUEUED).copy(provider = ""))
+        assertEquals(mapOf("b" to "telebirr", "x" to ""), PaymentLog.rows(unnamed, listOf(s("b", "awaiting")), setOf("x"), emptySet()).associate { it.id to it.provider })
     }
 
     @Test fun `the summary counts every listed message exactly once`() {

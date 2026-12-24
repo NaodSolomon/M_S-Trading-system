@@ -50,7 +50,8 @@ object PaymentLog {
         val known = phone.map { it.id }.toSet()
         return (phone.map { e ->
             val s = reported[e.id]
-            Row(e.id, e.provider, s?.atMs ?: e.atMs, s?.amountMinor, s?.reference, s?.let(::status) ?: status(e, queued, uploading), if (s == null) reasonWords(e.reason) else null, e.unclear, e.recovered)
+            // A message captured before the owner's sender list reached this phone has no provider here; the server knows it.
+            Row(e.id, e.provider.ifEmpty { s?.provider.orEmpty() }, s?.atMs ?: e.atMs, s?.amountMinor, s?.reference, s?.let(::status) ?: status(e, queued, uploading), if (s == null) reasonWords(e.reason) else null, e.unclear, e.recovered)
         } + server.filter { it.id !in known }.map { Row(it.id, it.provider, it.atMs, it.amountMinor, it.reference, status(it), null, unclear = false, recovered = false) })
             .sortedByDescending { it.atMs }
     }
