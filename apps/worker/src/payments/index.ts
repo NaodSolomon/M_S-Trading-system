@@ -307,11 +307,15 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
 /**
  * MC-FINAL-RELEASE-012 (WO-06): the absolute deadline counts from acceptance of the verification attempt. A claim the
  * receipt reader created inherits the receipt job's start, so reading and the evidence wait share one deadline (120 s). The
- * same file sent again later (a reused job) is a new attempt: then the claim's own time counts.
+ * same file sent again later (a reused job) is a new attempt: then the claim's own time counts. 039C: also when the first
+ * attempt ended early, inside its 120 s: only the job's first claim shares the job's clock.
  */
 async function attemptStart(db: D1Database, claim: { created_at: string; entry_method: string | null; receipt_job_id: string | null }) {
   if (claim.entry_method !== 'receipt' || !claim.receipt_job_id) return claim.created_at;
-  const job = await db.prepare('SELECT created_at FROM receipt_jobs WHERE id = ?').bind(claim.receipt_job_id).first<{ created_at: string }>();
+  const job = await db
+    .prepare('SELECT created_at FROM receipt_jobs j WHERE id = ? AND NOT EXISTS (SELECT 1 FROM payment_claims p WHERE p.receipt_job_id = j.id AND p.created_at < ?)')
+    .bind(claim.receipt_job_id, claim.created_at)
+    .first<{ created_at: string }>();
   return job && Date.parse(claim.created_at) - Date.parse(job.created_at) <= ATTEMPT_DEADLINE_MS ? job.created_at : claim.created_at;
 }
 
