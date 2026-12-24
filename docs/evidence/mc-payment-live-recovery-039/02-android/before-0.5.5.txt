@@ -1,0 +1,45 @@
+SHIPPED app 0.5.5-diagnostic (SHA-256 b3afcb4b...e470c4) on an Android 17 emulator, real Worker code (before 039B) over HTTPS, fictional data
+server SMS candidates: [('telebirr', 1000, 'accepted', 'credit'), ('telebirr', 315000, 'accepted', 'credit'), ('cbe', 315000, 'pending', 'no credit')]
+phone counters: {'received': 4, 'captured': 3, 'ambiguous': 1, 'queued': 4, 'sent': 4, 'accepted': 4}
+
+MAIN SCREEN
+  Last recognized payment message = 0 minutes ago · Dec 24, 2026 8:27 PM
+  Messages checked (this pairing) = 6 SMS seen · 0 recognized · 0 bank format not recognized · newest: other sender
+  Captured payment messages = 3 sent for review · 1 unclear (text kept on this phone; the admin is notified)
+  Uploads = 4 queued · 4 upload attempts · 4 accepted · 0 duplicate · 0 refused · last server receipt 0 minutes ago
+
+PAYMENT HISTORY (two genuine payments captured and accepted by the server)
+  Verified payments
+  Only payments the server has verified. Newest first. Messages waiting for review are not listed.
+  No verified payments yet. They appear here after the server verifies them and the phone syncs.
+
+/devices AS THE OWNER SEES IT
+  d_jynbdnb8fcub "Google sdk_gphone64_x86_64" [active]
+    last contact 2026-12-24 20:27 (Addis Ababa); last credit never
+    SMS permission granted, queue 0, app 0.5.5-diagnostic
+    messages seen 0 (ignored 0, unrecognised bank format 0, recognised 0); notifications recognised 0
+    capture OFF (merchant has not consented or withdrew consent); telebirr account link active
+    phone: not forwarded: other sender 0, not a payment 0, payment while capture off 0; captured 0, unclear 0; queued 0, upload attempts 0 (re-sends count again; not deliveries), acknowledged 0 (+0 duplicate, 0 refused), last ack never
+    server: accepted 4, duplicate 0, refused 0; last ack 2026-12-24 20:27 (Addis Ababa)
+
+customer claim with the Telebirr reference: approved | credit allocated
+PAYMENT HISTORY after the server verified and matched it, before the next 15-minute status check:
+  Verified payments
+  Only payments the server has verified. Newest first. Messages waiting for review are not listed.
+  No verified payments yet. They appear here after the server verifies them and the phone syncs.
+PAYMENT HISTORY after "Sync now":
+  Verified payments
+  Only payments the server has verified. Newest first. Messages waiting for review are not listed.
+  3,150.00 ETB · TELEBIRR
+  Ref QA39TB0001 · December 24, 2026 at 8:27 PM
+  Verified
+
+/devices after that status report (a Telebirr credit exists and is allocated to a customer):
+  d_jynbdnb8fcub "Google sdk_gphone64_x86_64" [active]
+    last contact 2026-12-24 20:28 (Addis Ababa); last credit never
+    SMS permission granted, queue 0, app 0.5.5-diagnostic
+    messages seen 6 (ignored 2, unrecognised bank format 0, recognised 0); notifications recognised 0
+    capture ready; telebirr account link active
+    phone: not forwarded: other sender 1, not a payment 1, payment while capture off 0; captured 3, unclear 1; queued 4, upload attempts 4 (re-sends count again; not deliveries), acknowledged 4 (+0 duplicate, 0 refused), last ack 2026-12-24 20:27 (Addis Ababa)
+    server: accepted 4, duplicate 0, refused 0; last ack 2026-12-24 20:27 (Addis Ababa)
+credits recorded from this phone: {'n': 2, 'newest': '2026-12-24T17:27:58.388Z'} | devices.last_credit_at: None

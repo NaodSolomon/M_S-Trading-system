@@ -1,0 +1,135 @@
+== 0.5.6 (d064d0a), Android 17, 14 s
+
+outage over; waiting messages uploaded after 0.6 s
+new payment SMS 1 after the outage reached the server after 0.4 s
+new payment SMS 2 after the outage reached the server after 0.7 s
+   21:17:50 work.scheduled history delayS=0 policy=APPEND_OR_REPLACE
+   21:17:51 work.start history queue=0 net=wifi/validated sinceScheduledMs=981
+   21:17:52 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:17:52 http http_2xx net=wifi/validated path=/device/payments
+   21:17:52 work.end ok queue=0
+   21:18:16 route captured
+   21:18:16 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:16 work.start sms queue=1 net=wifi/validated sinceScheduledMs=54
+   21:18:17 http http_500 net=wifi/validated path=/device/events
+   21:18:17 work.scheduled retry delayS=10 policy=REPLACE
+   21:18:17 work.end upload:http_500 queue=1
+   21:18:17 route captured
+   21:18:17 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:17 work.start sms queue=2 net=wifi/validated sinceScheduledMs=50
+   21:18:17 http http_500 net=wifi/validated path=/device/events
+   21:18:17 work.scheduled retry delayS=10 policy=REPLACE
+   21:18:17 work.end upload:http_500 queue=2
+   21:18:18 route captured
+   21:18:18 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:19 work.start sms queue=3 net=wifi/validated sinceScheduledMs=91
+   21:18:19 http http_500 net=wifi/validated path=/device/events
+   21:18:19 work.scheduled retry delayS=10 policy=REPLACE
+   21:18:19 work.end upload:http_500 queue=3
+   21:18:29 work.start retry queue=3 net=wifi/validated sinceScheduledMs=10027
+   21:18:29 http http_2xx net=wifi/validated path=/device/events
+   21:18:29 ack accepted
+   21:18:29 ack accepted
+   21:18:29 ack accepted
+   21:18:29 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:18:29 http http_2xx net=wifi/validated path=/device/payments
+   21:18:29 work.end ok queue=0
+   21:18:30 route captured
+   21:18:30 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:30 work.start sms queue=1 net=wifi/validated sinceScheduledMs=58
+   21:18:30 http http_2xx net=wifi/validated path=/device/events
+   21:18:30 ack accepted
+   21:18:30 http http_2xx net=wifi/validated path=/device/payments
+   21:18:30 work.end ok queue=0
+   21:18:30 route captured
+   21:18:30 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:30 work.start sms queue=1 net=wifi/validated sinceScheduledMs=51
+   21:18:30 http http_2xx net=wifi/validated path=/device/events
+   21:18:30 ack accepted
+   21:18:30 http http_2xx net=wifi/validated path=/device/payments
+   21:18:30 work.end ok queue=0
+
+== 0.5.6 (91b6b0e), Android 14, 14 s
+
+outage over; waiting messages uploaded after 20.7 s
+new payment SMS 1 after the outage reached the server after 0.6 s
+new payment SMS 2 after the outage reached the server after 0.4 s
+
+== 0.5.6 (d064d0a), Android 17, 45 s, nobody touches the phone: 133.2 s. "net=none": Android 15 and newer hold back the network of an app in the background
+
+arrived
+   21:18:45 route captured
+   21:18:45 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:18:45 work.start sms queue=1 net=wifi/validated sinceScheduledMs=54
+   21:18:45 http http_500 net=wifi/validated path=/device/events
+   21:18:45 work.scheduled retry delayS=10 policy=REPLACE
+   21:18:45 work.end upload:http_500 queue=1
+   21:18:55 work.start retry queue=1 net=wifi/validated sinceScheduledMs=10019
+   21:18:56 http http_500 net=wifi/validated path=/device/events
+   21:18:56 work.scheduled retry delayS=20 policy=APPEND_OR_REPLACE
+   21:18:56 http http_500 net=wifi/validated path=/device/heartbeat
+   21:18:56 work.end upload:http_500 queue=1
+   21:19:16 work.start retry queue=1 net=none sinceScheduledMs=20049
+   21:19:31 http timeout net=none path=/device/events
+   21:19:31 work.scheduled retry delayS=40 policy=APPEND_OR_REPLACE
+   21:19:32 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:19:32 http http_2xx net=wifi/validated path=/device/payments
+   21:19:32 work.end upload:timeout queue=1
+   21:20:12 work.start retry queue=1 net=none sinceScheduledMs=40588
+   21:20:27 http timeout net=none path=/device/events
+   21:20:27 work.scheduled retry delayS=60 policy=APPEND_OR_REPLACE
+   21:20:42 http server_unreachable net=none path=/device/heartbeat
+   21:20:42 work.end upload:timeout queue=1
+   21:21:42 work.start retry queue=1 net=none sinceScheduledMs=75101
+   21:21:42 http http_2xx net=none path=/device/events
+   21:21:42 ack accepted
+   21:21:42 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:21:42 http http_2xx net=wifi/validated path=/device/payments
+   21:21:42 work.end ok queue=0
+
+== 0.5.6 (91b6b0e), Android 17, 45 s: 22.5 s (this run did not need the new lines; two-uploads-dropped.txt does)
+
+arrived
+   21:27:47 route captured
+   21:27:47 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:27:48 work.start sms queue=1 net=wifi/validated sinceScheduledMs=282
+   21:27:48 http http_500 net=wifi/validated path=/device/events
+   21:27:48 work.scheduled retry delayS=10 policy=REPLACE
+   21:27:48 work.end upload:http_500 queue=1
+   21:27:58 work.start retry queue=1 net=wifi/validated sinceScheduledMs=10025
+   21:27:59 http http_500 net=wifi/validated path=/device/events
+   21:27:59 work.scheduled retry delayS=20 policy=APPEND_OR_REPLACE
+   21:27:59 http http_500 net=wifi/validated path=/device/heartbeat
+   21:27:59 work.end upload:http_500 queue=1
+   21:28:51 work.start retry queue=1 net=wifi/validated sinceScheduledMs=51995
+   21:28:51 http http_2xx net=wifi/validated path=/device/events
+   21:28:51 ack accepted
+   21:28:51 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:28:51 http http_2xx net=wifi/validated path=/device/payments
+   21:28:51 work.end ok queue=0
+
+== 0.5.6 (91b6b0e), Android 14, 45 s
+
+Android 14 | 45 s outage over; the waiting payment arrived 27.5 s later
+   21:44:13 route captured
+   21:44:13 work.scheduled sms delayS=0 policy=APPEND_OR_REPLACE
+   21:44:13 work.start sms queue=1 net=wifi/validated sinceScheduledMs=35
+   21:44:14 http http_500 net=wifi/validated path=/device/events
+   21:44:14 work.scheduled retry delayS=10 policy=REPLACE
+   21:44:14 work.end upload:http_500 queue=1
+   21:44:24 work.start retry queue=1 net=wifi/validated sinceScheduledMs=10021
+   21:44:24 http http_500 net=wifi/validated path=/device/events
+   21:44:24 work.scheduled retry delayS=20 policy=APPEND_OR_REPLACE
+   21:44:24 http http_500 net=wifi/validated path=/device/heartbeat
+   21:44:24 work.end upload:http_500 queue=1
+   21:44:44 work.start retry queue=1 net=wifi/validated sinceScheduledMs=20032
+   21:44:45 http http_500 net=wifi/validated path=/device/events
+   21:44:45 work.scheduled retry delayS=40 policy=APPEND_OR_REPLACE
+   21:44:45 http http_500 net=wifi/validated path=/device/heartbeat
+   21:44:45 work.end upload:http_500 queue=1
+   21:45:25 work.start retry queue=1 net=wifi/validated sinceScheduledMs=40044
+   21:45:25 http http_2xx net=wifi/validated path=/device/events
+   21:45:25 ack accepted
+   21:45:25 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:45:25 http http_2xx net=wifi/validated path=/device/payments
+   21:45:25 work.end ok queue=0

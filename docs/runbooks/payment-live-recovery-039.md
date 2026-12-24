@@ -2,9 +2,12 @@
 
 For the founder. Nothing here has been run against staging, the VPS, the bank or a phone. Each part can be deployed on its own.
 
-| Part | Commit | Component | Status |
+| Part | Commit (`$A` below) | Component | Status |
 |---|---|---|---|
 | A. CBE hotfix (contains MC-038) | `20696e8` | receipt processor (VPS) and Worker | ready to deploy |
+| B. Payment history and truthful counters (contains A, and the customer-retry fix 039C) | `98b3e93` | Worker, then the phone app 0.5.6 | ready to deploy |
+
+The receipt processor is the same in every commit of this table: build it once (A1).
 
 ## A. CBE hotfix
 
@@ -147,3 +150,56 @@ sudo --preserve-env=CBE_RECEIPT_LINK docker run --rm -e CBE_RECEIPT_LINK -e CBE_
   ms-trading/receipt-processor:browser-$V node scripts/cbe-browser-probe.mjs
 unset CBE_RECEIPT_LINK
 ```
+
+## B. Payment history and counters on the merchant phone
+
+No customer payment depends on this part. It shows what the phone did with each payment message, and removes one real delay: a new payment SMS waited behind old retries after a short internet failure.
+
+The two halves work alone. New app with the old Worker: messages are listed, but only as "Received by the server". Old app with the new Worker: works as before. No migration, no new permission.
+
+### B1. Worker first
+
+The same steps as A2 with `$A = "98b3e93"` (skip the testing-switch block if you have already done it) and `--outdir ..\..\dist\worker-staging-039b`. Check: `/devices` in the bot now shows a real "last merchant credit from this phone" and the phone's totals.
+
+### B2. Then the phone
+
+| File | `Masterclass-enrollment-039\apps\android-receiver\releases\MS-Trading-Payment-Receiver-v0.5.6-diagnostic.apk` |
+|---|---|
+| Size | 2,833,282 bytes |
+| SHA-256 | `d49475dcb37e4084405f4ef24c5a44d6d1e586149df0f4ff03894a425ad49b26` |
+| Version | 0.5.6-diagnostic, version code 11 (0.5.5 is 10) |
+| Signing certificate | the same as 0.5.5: SHA-256 `e359e7d5…4730c6` |
+
+**Never uninstall the app and never clear its data: that would delete the pairing.** If Android offers only that, or says "App not installed", stop and tell me.
+
+1. On the phone, open the app and take a photo of the main screen (device, totals, "Waiting to upload").
+2. Check the file on the PC: `Get-FileHash <file> -Algorithm SHA256`.
+3. Bring the file to the phone the way you did with 0.5.5, tap it and choose **Update**. Or by USB: `adb install -r <file>`.
+4. Open the app. It must show `v0.5.6-diagnostic`, `revision 98b3e93` and, under Device pairing, the same ending as before: `Paired · device …wph98b`.
+5. Tap **Sync now**, then **Payment history**. Earlier messages are there too: up to 200 that the server has from this phone, and what 0.5.5 itself recorded in about the last week.
+
+What the words and numbers mean: `docs/runbooks/payment-system-diagnostics.md`, section 3.
+
+### B3. Look at these once
+
+| Look at | Expected | Why |
+|---|---|---|
+| "About these totals" on the main screen | It says the phone was paired before 0.5.1 | Explains why captured (34) and queued (27) differ: 14 were captured under app 0.4.0, which had no upload counters |
+| **Uploads** on the main screen, "found by inbox recovery" | 5 (my inference from the reported totals; 0.5.5 counted it but never showed it) | With 5, the 27 queued messages are fully explained. Another number: tell me |
+| **The 3 refused messages** | Listed as "Refused by the server: received before the owner's testing reset" if they are at most about a week old, otherwise only counted. The refusal is final | If one was a real customer's payment, only the merchant statement shows it. Check the days before the reset by hand |
+| **The 9 unclear messages** | 7 of them date from app 0.4.0, which told nobody; for the later ones the administrator got a message | They have an amount but were not clearly an incoming payment. Compare those days with the merchant statement |
+| `/devices` in the bot | "not forwarded" split by reason | Send me that text if "payment while capture off" is not 0 |
+
+### B4. Way back
+
+- Phone: 0.5.5 can go back over 0.5.6 without losing the pairing, only by USB: `adb install -r -d <the 0.5.5 file>`. Tapping the 0.5.5 file does not work, because Android refuses an older version. Do not uninstall.
+- Worker: `npx wrangler rollback <the version written down before B1> --config $CFG`. The new app keeps working with it.
+
+### B5. Only the Samsung can show this
+
+Tested on Android 14 and 17 emulators with fictional messages. Still to be seen on the SM-M135FU with real ones:
+
+1. The update keeps the pairing, and the totals continue.
+2. A real Telebirr and a real CBE payment appear in the history within seconds, with the app closed and the screen off for an hour (Samsung's battery setting for the app: **Unrestricted**).
+3. Mobile data off, one payment, data on: the message goes out by itself.
+4. After restarting the phone, the next payment arrives without opening the app.

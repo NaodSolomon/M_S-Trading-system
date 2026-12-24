@@ -48,20 +48,56 @@ account numbers or tokens. Queries that would show a transaction reference say s
 | `outside_payment_window` | The merchant payment's time is not inside the enrollment's window: from 1 h before the enrollment was created (registration) to `PAYMENT_WINDOW_HOURS` (72) + 1 h after it. The window starts at registration, not at the payment | Support decision |
 | `auto_match_disabled` | Verification was switched off while the claim waited | `/automatch on`, the customer submits again |
 
-## 3. The phone: "SMS seen" is not "sent"
+## 3. The phone: what each word and number means (app 0.5.6 and later)
 
-On the phone, **Messages checked: N SMS seen** counts every SMS the phone received. A message is uploaded only when
-ALL of these hold, in this order:
+**Start with Payment history on the phone.** It lists every payment message the app captured, newest first, with how far it
+got. Opening it asks the server once for the current state. Only the server can make a line say "confirmed" or "verified".
 
-1. The app is version **0.4.0, production build** (bottom of the screen). Older builds upload nothing.
-2. The phone is paired and has synced at least once **after** pairing (tap **Sync now**): the list of authorized
-   senders (`CBE`, `127`) arrives in the server's reply. The capture row must name them.
-3. You gave **consent** in the app (the capture row says `On for CBE, 127`). Without consent, or before step 2, a
-   payment SMS is counted as "seen" and **dropped for good**: it is not queued and cannot be resent.
+| State on the phone | What is known | What to do |
+|---|---|---|
+| `Captured · waiting to upload`, `Uploading now` | Stored on the phone, not yet on the server | Check the phone's internet. It uploads by itself |
+| `Received by the server · awaiting verification` | The server has the message; for CBE the official receipt is not read yet. The amount shown is what the SMS says | Section 1, line 4, if it stays like this |
+| `Payment confirmed · no customer matched yet` | The money's evidence is recorded; no customer has claimed it | Nothing, or help the customer submit |
+| `Verified · matched to a customer` | A customer's payment was approved against it | Nothing |
+| `Unclear message · admin notified` | It has an amount but not clearly an incoming payment. The text stayed on the phone | Check the merchant statement |
+| `Already on the server (duplicate)` | The server already had it; nothing was counted twice | Nothing |
+| `Refused by the server: <reason>` | Final: the server will not take it again | Check the payment in the merchant statement |
+| `Not sent: <reason>` | It did not reach the server | **Recover missed payment messages**, then check the statement |
+| `Not accepted after review`, `Payment reversed` | A person declined it / the server recorded a reversal | Nothing |
+
+An empty list means that no payment message reached the app. Messages older than 60 days leave the list.
+
+**The totals.** They only grow, and start again with a new pairing. The same words are used on the phone, in the diagnostic
+export ("Counter meanings") and in `/devices`.
+
+| Total | Counts |
+|---|---|
+| SMS seen | Every SMS Android gave the app, from any sender = captured + unclear + not forwarded |
+| Payment messages captured | From an authorized sender (`CBE`, `127`), reads as an incoming payment, capture allowed |
+| Unclear | From an authorized sender, with an amount, but not clearly incoming |
+| Not forwarded | Other senders + not an incoming payment (codes, outgoing payments) + payments while capture was off |
+| Queued | Captured + unclear + found by inbox recovery, minus what could not be stored |
+| Upload attempts | Re-sends count again. **Not deliveries** |
+| Accepted / duplicate / refused | The server's answers. Accepted is a payment *candidate*, not a verified payment |
+| Waiting to upload | The queue right now, not a total |
+| Could not be stored | Queue full or a storage failure. Use **Recover missed payment messages** |
+| Legacy counters ("recognised", "notifications recognised") | Message templates inside old apps. None are installed, so **0 is normal** and says nothing about payments |
+
+A phone paired before app 0.5.1 (the merchant phone of December 2026) says so under "About these totals": its SMS totals
+can include an older pairing, and its upload totals began with app 0.5.0, so "captured" can be larger than "queued" without anything being lost.
+In `/devices`, "last merchant credit from this phone" is the newest credit recorded from its messages by any path.
+
+**Why a payment SMS is not captured.** All of these must hold, in this order:
+
+1. The app is a **production build** (bottom of the screen) and the SMS permission is granted.
+2. The phone is paired and has had contact with the server **after** pairing (**Sync now**): the list of authorized senders
+   (`CBE`, `127`) arrives in the server's reply. The capture row must name them.
+3. You gave **consent** in the app (the capture row says `On for CBE, 127`).
 4. The SMS is from one of those senders and reads as an incoming ETB payment.
+5. The message came as an SMS, not as a chat (RCS) message, and Samsung has not put the app to deep sleep.
 
-Then "Captured payment messages: N sent for review" increases. That number counts messages **queued** on the phone; they
-have reached the server only when "waiting" is 0 and `/diagnose` line 3 shows them.
+A missed payment SMS that is still in the phone's Messages inbox can be fetched with **Recover missed payment messages**:
+at most 7 days back, and only messages that arrived after you allowed capture (3).
 
 Pairing again creates a **new device** (new id). The old link to the telebirr account does not carry over: run
 `/associate` again for the new phone id. A phone that was offline keeps its pairing; a phone whose clock is more than

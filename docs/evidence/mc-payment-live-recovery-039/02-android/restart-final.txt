@@ -1,0 +1,10 @@
+0.5.6 (commit 98b3e93), Android 14: phone restarted while one payment was waiting.
+
+PASS  after a restart: pairing, consent, totals and the waiting payment are still there   [1 waiting]
+      certificate trusted again: /apex/com.android.conscrypt/cacerts/1e047dd7.0
+      emulator radio reconnected: True
+      the new SMS is in the phone's own inbox: True
+PASS  a payment SMS after the restart, app never opened: accepted   [1.3 s]
+PASS    and the payment that waited through the restart too   [2.6 s]
+PASS  the history kept every earlier message and shows the two new ones   [56 -> 58 rows]
+all passed

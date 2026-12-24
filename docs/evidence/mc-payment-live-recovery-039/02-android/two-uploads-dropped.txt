@@ -1,0 +1,38 @@
+Android 17. The first two uploads are cut off by the network, the status check gets through. final.apk = d064d0a, retry-fix.apk = 91b6b0e.
+
+== final.apk
+arrived 48.8 s after the SMS
+   21:30:18 route captured
+   21:30:18 work.scheduled sms delayS=0
+   21:30:18 work.start sms queue=1 net=wifi/validated
+   21:30:18 http io_interrupted net=wifi/validated path=/device/events
+   21:30:18 work.scheduled retry delayS=10
+   21:30:18 work.end upload:io_interrupted queue=1
+   21:30:28 work.start retry queue=1 net=wifi/validated
+   21:30:29 http io_interrupted net=wifi/validated path=/device/events
+   21:30:29 work.scheduled retry delayS=20
+   21:30:30 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:30:30 http http_2xx net=wifi/validated path=/device/payments
+   21:30:30 work.end upload:io_interrupted queue=1
+   21:31:05 work.start retry queue=1 net=wifi/validated
+   21:31:05 http http_2xx net=wifi/validated path=/device/events
+   21:31:05 ack accepted
+   21:31:05 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:31:05 http http_2xx net=wifi/validated path=/device/payments
+   21:31:05 work.end ok queue=0
+== retry-fix.apk
+arrived 12.4 s after the SMS
+   21:31:09 route captured
+   21:31:10 work.scheduled sms delayS=0
+   21:31:10 work.start sms queue=1 net=wifi/validated
+   21:31:10 http io_interrupted net=wifi/validated path=/device/events
+   21:31:10 work.scheduled retry delayS=10
+   21:31:10 work.end upload:io_interrupted queue=1
+   21:31:20 work.start retry queue=1 net=wifi/validated
+   21:31:20 http io_interrupted net=wifi/validated path=/device/events
+   21:31:20 work.scheduled retry delayS=20
+   21:31:21 http http_2xx net=wifi/validated path=/device/heartbeat
+   21:31:21 http http_2xx net=wifi/validated path=/device/payments
+   21:31:21 http http_2xx net=wifi/validated path=/device/events
+   21:31:21 ack accepted
+   21:31:21 work.end ok queue=0

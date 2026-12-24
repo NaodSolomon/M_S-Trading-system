@@ -1,0 +1,19 @@
+== /devices, Worker before 039B
+
+d_jynbdnb8fcub "Google sdk_gphone64_x86_64" [active]
+  last contact 2026-12-24 20:49 (Addis Ababa); last credit never
+  SMS permission granted, queue 0, app 0.5.5-diagnostic
+  messages seen 6 (ignored 2, unrecognised bank format 0, recognised 0); notifications recognised 0
+  capture ready; telebirr account link active
+  phone: not forwarded: other sender 1, not a payment 1, payment while capture off 0; captured 3, unclear 1; queued 4, upload attempts 4 (re-sends count again; not deliveries), acknowledged 4 (+0 duplicate, 0 refused), last ack 2026-12-24 20:27 (Addis Ababa)
+  server: accepted 5, duplicate 0, refused 0; last ack 2026-12-24 20:49 (Addis Ababa)
+
+== /devices, Worker of 039B, app 0.5.6
+
+d_jynbdnb8fcub "Google sdk_gphone64_x86_64" [active]
+  last contact 2026-12-24 20:52 (Addis Ababa); last merchant credit from this phone 2026-12-24 20:52 (Addis Ababa)
+  SMS permission granted, queue 0, app 0.5.6-diagnostic
+  capture ready; telebirr account link active
+  phone: 9 SMS seen = 6 payment messages captured + 1 unclear + 2 not forwarded (other sender 1, not a payment 1, payment while capture off 0)
+  phone uploads: queued 7, upload attempts 10 (re-sends count again; not deliveries), accepted 7, duplicate 0, refused 0, last upload the server took 2026-12-24 20:50 (Addis Ababa)
+  server: accepted 12, duplicate 0, refused 0; last ack 2026-12-24 20:52 (Addis Ababa)

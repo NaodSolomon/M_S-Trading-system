@@ -1,0 +1,453 @@
+M_S Trading Payment Receiver · DIAGNOSTIC REPORT
+Version 0.5.6-diagnostic (code 11) · revision 98b3e93 · exported 2026-12-24T19:02:55.158841Z
+Contains no SMS text, references, account numbers or keys. Facts are recorded events; suggestions are labelled.
+
+== A. Device and application ==
+[WARN] Build: DIAGNOSTIC 0.5.6-diagnostic (code 11) · revision 98b3e93
+[INFO] Device: unknown Android SDK built for x86_64 (emu64x)
+[INFO] Android: 14 (API 34) · security patch 2023-09-05
+[INFO] Firmware: sdk_phone64_x86_64-userdebug 14 UE1A.230829.036.A1 11228894 test-keys · 11228894
+[INFO] Samsung One UI: not a Samsung build, or not readable
+[OK] Device pairing: paired · device …k8pun7 · before version 0.5.1 (date not recorded)
+[INFO] Uptime: device 9 min · this process 46 s · session p5396-498
+[OK] Clock: now 2026-12-24T19:02:54.658962Z · zone Africa/Nairobi · server correction 0 s · automatic time true
+[OK] Storage free: 5563 MB
+[OK] Memory: 1578 MB available · low memory false
+
+== B. Permissions and system settings ==
+[INFO] Battery: 100% · charging
+[OK] Power saving mode: off
+[INFO] Device idle (Doze) now: false
+[WARN] Battery optimization exemption: optimized (Android may delay background work)
+[OK] Background restriction: not restricted
+[OK] App standby bucket: exempted
+[OK] Receive SMS permission: granted
+[OK] Read SMS permission (inbox check and recovery only): granted
+[INFO] Notification permission: not used by this app
+[MANUAL] Samsung 'Sleeping apps' / 'Deep sleeping apps': Requires manual verification: Settings › Battery › Background usage limits
+[MANUAL] Samsung 'Put unused apps to sleep': Requires manual verification: same screen
+[MANUAL] Samsung app battery setting: Requires manual verification: App info › Battery › Unrestricted
+
+== G. Network ==
+[OK] Network now: wifi/validated
+[OK] Background data: allowed (Data Saver off)
+[INFO] Server: 10.0.2.2
+[INFO] Last successful server contact: 2026-12-24T19:02:34.599Z
+[INFO] Last successful payment message upload: 2026-12-24T19:01:45.260Z
+[OK] Last server refusal: none
+
+== C. SMS capture configuration ==
+[OK] Authorized senders (from the server): 127, CBE
+[INFO] Sender list last updated: 2026-12-24T19:02:34.458Z
+[OK] Capture consent: on since 2026-12-24T19:02:44.312Z
+[OK] Merchant account links (this pairing): telebirr
+[INFO] Last live SMS stage: ignCaptureOff
+
+== E. Local queue ==
+[OK] Waiting items: 0 of 2000
+[INFO] Queue key: present
+[OK] Dropped (queue full or storage failure): 0
+
+== E2. Payment message counters ==
+[WARN] Counting since: not recorded (paired before version 0.5.1). SMS totals can include an older pairing; upload totals count from version 0.5.0. They need not match each other.
+[INFO] SMS seen: 57 = 39 payment messages captured + 4 unclear + 14 not forwarded
+[WARN] Not forwarded: 14 = 4 from other senders + 6 not an incoming payment + 3 payments while capture was off + 1 ignored before version 0.5.0 (reason not recorded)
+[INFO] Found by inbox recovery: 11
+[INFO] Queued for upload: 50
+[INFO] Upload attempts: 72
+[WARN] Server answers: accepted 38 · duplicate 6 · refused 3
+[INFO] Batches without a full answer: 3
+[BAD] Left the queue without reaching the server: unreadable 0 · older than 30 days 0 · capture turned off 3
+[OK] Requests refused: signature or clock 0 · format 0
+[INFO] Payment history on this phone (last 60 days): queued 0 · accepted 38 · duplicate 6 · rejected 3 (before_test_reset 3) · not_sent 1 (withdrawn 1)
+[INFO] Payment history with the server's report: 40 confirmed by the server · 4 with the server, not confirmed yet · 3 refused · 1 not sent
+[INFO] Legacy counters (old on-phone templates, none installed): recognized 0 · format not recognized 0 · notifications 0. Zero is normal here.
+
+== J. Diagnostic history ==
+[OK] Journal: 1357 events · 1 day files · 302 KB · oldest 2026-12-24T18:37:42.320Z · overflow deletions 0 · write failures 0
+[INFO] Recording since: 2026-12-24T18:37:42.317Z
+
+== F. Background work ==
+[INFO] now: SUCCEEDED · attempts 1 · id 03136914 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 046ad092 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 0abec950 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 0dc7e82b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 137ee9a7 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 139b9019 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 149df1d2 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 1c7f923e · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 21b3166b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 2bea454a · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 30bf2587 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 326f020f · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 3be63cf0 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 419a26bb · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 477ecf14 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 495a4325 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 4a20b57b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 4c1cf7bd · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 56340cc4 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 5d7254c4 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 5fc7cf1d · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 60aabf64 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 692a9a3b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 6f37cad0 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 78a3a7c0 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 7dd85757 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 887eeac8 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 9175848b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 93604155 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 93e9b2cc · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 94cf465d · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 955546e7 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 9790b43a · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 9b9fa124 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id 9ef43e74 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id a0cb791f · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id a1df572c · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id a2e8f21b · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id a4f051fa · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id ac1ece18 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id b6af8f60 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id b8a3cde9 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id b9b88399 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 2 · id ba673f08 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id bb33729f · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id bce95474 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id be8ba88f · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id c6085b89 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id cdf53482 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id ce10b3b1 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id d783c5c9 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id d8ec7dee · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id e278c9d3 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id e3866c33 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id e49f4c5f · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id f544ffa9 · needs network=CONNECTED
+[INFO] now: SUCCEEDED · attempts 1 · id fe630b60 · needs network=CONNECTED
+[INFO] sync: SUCCEEDED · attempts 1 · id b0f283dc · needs network=CONNECTED
+[INFO] heartbeat: ENQUEUED · attempts 0 · id b904f23f · needs network=CONNECTED · next 2026-12-24T19:09:28.859Z
+
+== Recent events (newest last, at most 300) ==
+2026-12-24T19:00:04.264Z live queue.duplicate info new tmy1xf124-2 sms-5bb1b255
+2026-12-24T19:00:04.283Z queue.encrypt ok tmy1xf124-2 sms-5bb1b255
+2026-12-24T19:00:04.289Z queue.write ok queued tmy1xf124-2 sms-5bb1b255 queueSize=1
+2026-12-24T19:00:04.291Z worker work.scheduled ok sms tmy1xf124-2 workId=a2e8f21b-64cf-4788-993e-1a4245bd5b90,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:04.293Z live receiver.done ok tmy1xf124-2
+2026-12-24T19:00:04.371Z worker work.start info sms w-a2e8f21b workId=a2e8f21b-64cf-4788-993e-1a4245bd5b90,heartbeat=false,queue=1,net=wifi/validated,sinceScheduledMs=79
+2026-12-24T19:00:04.391Z worker upload.sent ok batch=1 w-a2e8f21b sms-5bb1b255
+2026-12-24T19:00:04.943Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:00:04.950Z worker ack ok accepted w-a2e8f21b sms-5bb1b255 removedFromQueue=1
+2026-12-24T19:00:04.976Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:00:04.990Z worker work.end ok ok w-a2e8f21b queue=0,failures=0
+2026-12-24T19:00:05.310Z app app.foreground info
+2026-12-24T19:00:12.058Z worker work.scheduled ok history workId=ac1ece18-5a78-493c-8e2a-3bfd1521c013,delayS=0,heartbeat=true,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:12.214Z worker work.start info history w-ac1ece18 workId=ac1ece18-5a78-493c-8e2a-3bfd1521c013,heartbeat=true,queue=0,net=wifi/validated,sinceScheduledMs=160
+2026-12-24T19:00:12.808Z network http ok http_2xx path=/device/heartbeat,signed=true,net=wifi/validated
+2026-12-24T19:00:12.862Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:00:12.928Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:00:12.961Z worker work.end ok ok w-ac1ece18 queue=0,failures=0
+2026-12-24T19:00:18.933Z app app.background info
+2026-12-24T19:00:19.045Z live sms.broadcast ok SMS_RECEIVED tmy1xfch1-3
+2026-12-24T19:00:19.047Z live sms.decode ok tmy1xfch1-3 pdus=1
+2026-12-24T19:00:19.048Z live sms.assemble ok tmy1xfch1-3 parts=1,chars=35
+2026-12-24T19:00:19.052Z live sender.check skip sender_not_authorized tmy1xfch1-3 shape=numeric:10,listSize=2
+2026-12-24T19:00:19.056Z live receiver.done ok tmy1xfch1-3
+2026-12-24T19:00:20.046Z live sms.broadcast ok SMS_RECEIVED tmy1xfd8t-4
+2026-12-24T19:00:20.050Z live sms.decode ok tmy1xfd8t-4 pdus=1
+2026-12-24T19:00:20.051Z live sms.assemble ok tmy1xfd8t-4 parts=1,chars=81
+2026-12-24T19:00:20.053Z live sender.check ok authorized tmy1xfd8t-4 sms-f70192a0 sender=CBE,rawDiffers=false
+2026-12-24T19:00:20.058Z live consent.check ok consent_on tmy1xfd8t-4 sms-f70192a0
+2026-12-24T19:00:20.060Z live parse info Ignored tmy1xfd8t-4 sms-f70192a0
+2026-12-24T19:00:20.062Z live screen info REJECTED tmy1xfd8t-4 sms-f70192a0 amount=1,incoming=0,outgoing=0,securityWord=1,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:20.075Z live route skip ignNotPayment tmy1xfd8t-4 sms-f70192a0 action=NONE
+2026-12-24T19:00:20.087Z live receiver.done ok tmy1xfd8t-4
+2026-12-24T19:00:21.143Z live sms.broadcast ok SMS_RECEIVED tmy1xfe3b-5
+2026-12-24T19:00:21.146Z live sms.decode ok tmy1xfe3b-5 pdus=1
+2026-12-24T19:00:21.146Z live sms.assemble ok tmy1xfe3b-5 parts=1,chars=78
+2026-12-24T19:00:21.149Z live sender.check ok authorized tmy1xfe3b-5 sms-54db6315 sender=127,rawDiffers=false
+2026-12-24T19:00:21.150Z live consent.check ok consent_on tmy1xfe3b-5 sms-54db6315
+2026-12-24T19:00:21.151Z live parse info Ignored tmy1xfe3b-5 sms-54db6315
+2026-12-24T19:00:21.152Z live screen info REJECTED tmy1xfe3b-5 sms-54db6315 amount=1,incoming=0,outgoing=1,securityWord=0,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:21.153Z live route skip ignNotPayment tmy1xfe3b-5 sms-54db6315 action=NONE
+2026-12-24T19:00:21.155Z live receiver.done ok tmy1xfe3b-5
+2026-12-24T19:00:24.307Z app app.foreground info
+2026-12-24T19:00:28.795Z app app.background info
+2026-12-24T19:00:28.892Z live sms.broadcast ok SMS_RECEIVED tmy1xfk2k-6
+2026-12-24T19:00:28.895Z live sms.decode ok tmy1xfk2k-6 pdus=1
+2026-12-24T19:00:28.896Z live sms.assemble ok tmy1xfk2k-6 parts=1,chars=72
+2026-12-24T19:00:28.899Z live sender.check ok authorized tmy1xfk2k-6 sms-a194a6b8 sender=CBE,rawDiffers=false
+2026-12-24T19:00:28.901Z live consent.check ok consent_on tmy1xfk2k-6 sms-a194a6b8
+2026-12-24T19:00:28.902Z live parse info Ignored tmy1xfk2k-6 sms-a194a6b8
+2026-12-24T19:00:28.903Z live screen info AMBIGUOUS tmy1xfk2k-6 sms-a194a6b8 amount=1,incoming=0,outgoing=0,securityWord=0,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:28.904Z live route ok ambiguous tmy1xfk2k-6 sms-a194a6b8 action=NOTICE
+2026-12-24T19:00:28.906Z live event.id ok tmy1xfk2k-6 sms-a194a6b8
+2026-12-24T19:00:28.908Z live queue.duplicate info new tmy1xfk2k-6 sms-a194a6b8
+2026-12-24T19:00:28.941Z queue.encrypt ok tmy1xfk2k-6 sms-a194a6b8
+2026-12-24T19:00:28.949Z queue.write ok queued tmy1xfk2k-6 sms-a194a6b8 queueSize=1
+2026-12-24T19:00:28.956Z worker work.scheduled ok sms tmy1xfk2k-6 workId=e3866c33-8375-4f4b-b85e-189ff67ce4f5,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:28.958Z live receiver.done ok tmy1xfk2k-6
+2026-12-24T19:00:29.065Z worker work.start info sms w-e3866c33 workId=e3866c33-8375-4f4b-b85e-189ff67ce4f5,heartbeat=false,queue=1,net=wifi/validated,sinceScheduledMs=111
+2026-12-24T19:00:29.076Z worker upload.sent ok batch=1 w-e3866c33 sms-a194a6b8
+2026-12-24T19:00:29.627Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:00:29.634Z worker ack ok accepted w-e3866c33 sms-a194a6b8 removedFromQueue=1
+2026-12-24T19:00:29.666Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:00:29.682Z worker work.end ok ok w-e3866c33 queue=0,failures=0
+2026-12-24T19:00:29.818Z app app.foreground info
+2026-12-24T19:00:34.504Z app app.background info
+2026-12-24T19:00:37.301Z app process.start info pid=4543,bootCount=3,uptimeS=406,processAgeMs=455,version=0.5.6-diagnostic/11
+2026-12-24T19:00:37.339Z app process.exit info user_requested at=2026-12-24T19:00:35.438Z,status=0,importance=400,pssKB=48462,desc=_KILL BACKGROUND_ kill background
+2026-12-24T19:00:37.343Z live sms.broadcast ok SMS_RECEIVED tmy1xfqlb-1
+2026-12-24T19:00:37.346Z live sms.decode ok tmy1xfqlb-1 pdus=2
+2026-12-24T19:00:37.347Z live sms.assemble ok tmy1xfqlb-1 parts=2,chars=251
+2026-12-24T19:00:37.368Z live sender.check ok authorized tmy1xfqlb-1 sms-44618e4d sender=127,rawDiffers=false
+2026-12-24T19:00:37.369Z live consent.check ok consent_on tmy1xfqlb-1 sms-44618e4d
+2026-12-24T19:00:37.370Z live parse info Ignored tmy1xfqlb-1 sms-44618e4d
+2026-12-24T19:00:37.371Z live screen info CAPTURE tmy1xfqlb-1 sms-44618e4d amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:37.373Z live route ok captured tmy1xfqlb-1 sms-44618e4d action=RAW
+2026-12-24T19:00:37.374Z live event.id ok tmy1xfqlb-1 sms-44618e4d
+2026-12-24T19:00:37.377Z live queue.duplicate info new tmy1xfqlb-1 sms-44618e4d
+2026-12-24T19:00:37.419Z queue.encrypt ok tmy1xfqlb-1 sms-44618e4d
+2026-12-24T19:00:37.426Z queue.write ok queued tmy1xfqlb-1 sms-44618e4d queueSize=1
+2026-12-24T19:00:37.465Z worker work.scheduled ok sms tmy1xfqlb-1 workId=ce10b3b1-4e4f-4003-93bf-0eb328c60d22,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:37.466Z live receiver.done ok tmy1xfqlb-1
+2026-12-24T19:00:37.579Z worker work.start info sms w-ce10b3b1 workId=ce10b3b1-4e4f-4003-93bf-0eb328c60d22,heartbeat=false,queue=1,net=wifi/validated,sinceScheduledMs=141
+2026-12-24T19:00:37.598Z worker upload.sent ok batch=1 w-ce10b3b1 sms-44618e4d
+2026-12-24T19:00:38.169Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:00:38.178Z worker ack ok accepted w-ce10b3b1 sms-44618e4d removedFromQueue=1
+2026-12-24T19:00:38.204Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:00:38.214Z worker work.end ok ok w-ce10b3b1 queue=0,failures=0
+2026-12-24T19:00:40.584Z live sms.broadcast ok SMS_RECEIVED tmy1xft3c-2
+2026-12-24T19:00:40.589Z live sms.decode ok tmy1xft3c-2 pdus=2
+2026-12-24T19:00:40.594Z live sms.assemble ok tmy1xft3c-2 parts=2,chars=251
+2026-12-24T19:00:40.602Z live sender.check ok authorized tmy1xft3c-2 sms-1c71e8ff sender=127,rawDiffers=false
+2026-12-24T19:00:40.607Z live consent.check ok consent_on tmy1xft3c-2 sms-1c71e8ff
+2026-12-24T19:00:40.609Z live parse info Ignored tmy1xft3c-2 sms-1c71e8ff
+2026-12-24T19:00:40.611Z live screen info CAPTURE tmy1xft3c-2 sms-1c71e8ff amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:40.615Z live route ok captured tmy1xft3c-2 sms-1c71e8ff action=RAW
+2026-12-24T19:00:40.617Z live event.id ok tmy1xft3c-2 sms-1c71e8ff
+2026-12-24T19:00:40.619Z live queue.duplicate info new tmy1xft3c-2 sms-1c71e8ff
+2026-12-24T19:00:40.672Z queue.encrypt ok tmy1xft3c-2 sms-1c71e8ff
+2026-12-24T19:00:40.686Z queue.write ok queued tmy1xft3c-2 sms-1c71e8ff queueSize=1
+2026-12-24T19:00:40.697Z worker work.scheduled ok sms tmy1xft3c-2 workId=fe630b60-ff44-4754-b628-e6e7206def75,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:40.699Z live receiver.done ok tmy1xft3c-2
+2026-12-24T19:00:42.533Z app app.foreground info
+2026-12-24T19:00:47.379Z worker work.scheduled ok manual workId=5fc7cf1d-bf65-4c64-a6da-ba6cbea7d5f5,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:52.030Z app app.background info
+2026-12-24T19:00:53.076Z worker work.start info sms w-fe630b60 workId=fe630b60-ff44-4754-b628-e6e7206def75,heartbeat=false,queue=1,net=cellular/validated,sinceScheduledMs=12382
+2026-12-24T19:00:53.085Z worker upload.sent ok batch=1 w-fe630b60 sms-1c71e8ff
+2026-12-24T19:00:53.125Z network http ok http_2xx path=/device/events,signed=true,net=cellular/validated
+2026-12-24T19:00:53.132Z worker ack ok accepted w-fe630b60 sms-1c71e8ff removedFromQueue=1
+2026-12-24T19:00:53.157Z network http ok http_2xx path=/device/payments,signed=true,net=cellular/validated
+2026-12-24T19:00:53.167Z worker work.end ok ok w-fe630b60 queue=0,failures=0
+2026-12-24T19:00:53.234Z worker work.start info manual w-5fc7cf1d workId=5fc7cf1d-bf65-4c64-a6da-ba6cbea7d5f5,heartbeat=false,queue=0,net=cellular/validated,sinceScheduledMs=5855
+2026-12-24T19:00:53.237Z worker work.end ok ok w-5fc7cf1d queue=0,failures=0
+2026-12-24T19:00:54.314Z live sms.broadcast ok SMS_RECEIVED tmy1xg3oq-3
+2026-12-24T19:00:54.319Z live sms.decode ok tmy1xg3oq-3 pdus=2
+2026-12-24T19:00:54.322Z live sms.assemble ok tmy1xg3oq-3 parts=2,chars=251
+2026-12-24T19:00:54.327Z live sender.check ok authorized tmy1xg3oq-3 sms-528beb76 sender=127,rawDiffers=false
+2026-12-24T19:00:54.329Z live consent.check ok consent_on tmy1xg3oq-3 sms-528beb76
+2026-12-24T19:00:54.331Z live parse info Ignored tmy1xg3oq-3 sms-528beb76
+2026-12-24T19:00:54.333Z live screen info CAPTURE tmy1xg3oq-3 sms-528beb76 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:00:54.335Z live route ok captured tmy1xg3oq-3 sms-528beb76 action=RAW
+2026-12-24T19:00:54.337Z live event.id ok tmy1xg3oq-3 sms-528beb76
+2026-12-24T19:00:54.339Z live queue.duplicate info new tmy1xg3oq-3 sms-528beb76
+2026-12-24T19:00:54.361Z queue.encrypt ok tmy1xg3oq-3 sms-528beb76
+2026-12-24T19:00:54.368Z queue.write ok queued tmy1xg3oq-3 sms-528beb76 queueSize=1
+2026-12-24T19:00:54.371Z worker work.scheduled ok sms tmy1xg3oq-3 workId=5d7254c4-2fbd-4a22-8e56-a77c29b40f54,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:00:54.374Z live receiver.done ok tmy1xg3oq-3
+2026-12-24T19:00:54.469Z worker work.start info sms w-5d7254c4 workId=5d7254c4-2fbd-4a22-8e56-a77c29b40f54,heartbeat=false,queue=1,net=cellular/validated,sinceScheduledMs=99
+2026-12-24T19:00:54.481Z worker upload.sent ok batch=1 w-5d7254c4 sms-528beb76
+2026-12-24T19:00:54.529Z network http fail io_interrupted path=/device/events,signed=true,net=cellular/validated IOException_Sync.kt:91 _- EOFException
+2026-12-24T19:00:54.546Z worker work.scheduled ok retry workId=52333802-bad5-4fe7-a509-7412afce1cd5,delayS=10,heartbeat=true,policy=REPLACE,constraint=CONNECTED
+2026-12-24T19:00:54.548Z worker work.end fail upload:io_interrupted w-5d7254c4 queue=1,failures=1
+2026-12-24T19:01:04.568Z worker work.start info retry w-52333802 workId=52333802-bad5-4fe7-a509-7412afce1cd5,heartbeat=true,queue=1,net=wifi/validated,sinceScheduledMs=10029
+2026-12-24T19:01:04.575Z worker upload.sent ok batch=1 w-52333802 sms-528beb76
+2026-12-24T19:01:05.146Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:01:05.161Z worker ack ok duplicate w-52333802 sms-528beb76 removedFromQueue=1
+2026-12-24T19:01:05.194Z network http ok http_2xx path=/device/heartbeat,signed=true,net=wifi/validated
+2026-12-24T19:01:05.210Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:01:05.233Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:01:05.242Z worker work.end ok ok w-52333802 queue=0,failures=0
+2026-12-24T19:01:05.537Z app app.foreground info
+2026-12-24T19:01:10.367Z app app.background info
+2026-12-24T19:01:10.588Z live sms.broadcast ok SMS_RECEIVED tmy1xgg8r-4
+2026-12-24T19:01:10.591Z live sms.decode ok tmy1xgg8r-4 pdus=2
+2026-12-24T19:01:10.592Z live sms.assemble ok tmy1xgg8r-4 parts=2,chars=251
+2026-12-24T19:01:10.595Z live sender.check ok authorized tmy1xgg8r-4 sms-a6272301 sender=127,rawDiffers=false
+2026-12-24T19:01:10.597Z live consent.check ok consent_on tmy1xgg8r-4 sms-a6272301
+2026-12-24T19:01:10.597Z live parse info Ignored tmy1xgg8r-4 sms-a6272301
+2026-12-24T19:01:10.599Z live screen info CAPTURE tmy1xgg8r-4 sms-a6272301 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:10.600Z live route ok captured tmy1xgg8r-4 sms-a6272301 action=RAW
+2026-12-24T19:01:10.601Z live event.id ok tmy1xgg8r-4 sms-a6272301
+2026-12-24T19:01:10.603Z live queue.duplicate info new tmy1xgg8r-4 sms-a6272301
+2026-12-24T19:01:10.622Z queue.encrypt ok tmy1xgg8r-4 sms-a6272301
+2026-12-24T19:01:10.627Z queue.write ok queued tmy1xgg8r-4 sms-a6272301 queueSize=1
+2026-12-24T19:01:10.630Z worker work.scheduled ok sms tmy1xgg8r-4 workId=e49f4c5f-b105-4951-8dbf-695c4d675916,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:01:10.631Z live receiver.done ok tmy1xgg8r-4
+2026-12-24T19:01:10.706Z worker work.start info sms w-e49f4c5f workId=e49f4c5f-b105-4951-8dbf-695c4d675916,heartbeat=false,queue=1,net=wifi/validated,sinceScheduledMs=77
+2026-12-24T19:01:10.714Z worker upload.sent ok batch=1 w-e49f4c5f sms-a6272301
+2026-12-24T19:01:10.736Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:01:10.737Z worker ack fail missing_ack w-e49f4c5f sms-a6272301 keptInQueue=1
+2026-12-24T19:01:10.742Z worker work.scheduled ok retry workId=b0f283dc-3457-4b34-8240-fbe5c5cc46eb,delayS=10,heartbeat=true,policy=REPLACE,constraint=CONNECTED
+2026-12-24T19:01:10.774Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:01:10.785Z worker work.end ok ok w-e49f4c5f queue=1,failures=1
+2026-12-24T19:01:20.765Z worker work.start info retry w-b0f283dc workId=b0f283dc-3457-4b34-8240-fbe5c5cc46eb,heartbeat=true,queue=1,net=wifi/validated,sinceScheduledMs=10026
+2026-12-24T19:01:20.770Z worker upload.sent ok batch=1 w-b0f283dc sms-a6272301
+2026-12-24T19:01:21.303Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:01:21.308Z worker ack ok accepted w-b0f283dc sms-a6272301 removedFromQueue=1
+2026-12-24T19:01:21.328Z network http ok http_2xx path=/device/heartbeat,signed=true,net=wifi/validated
+2026-12-24T19:01:21.329Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:01:21.346Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:01:21.354Z worker work.end ok ok w-b0f283dc queue=0,failures=0
+2026-12-24T19:01:23.532Z live sms.broadcast ok SMS_RECEIVED tmy1xgq8c-5
+2026-12-24T19:01:23.534Z live sms.decode ok tmy1xgq8c-5 pdus=2
+2026-12-24T19:01:23.535Z live sms.assemble ok tmy1xgq8c-5 parts=2,chars=251
+2026-12-24T19:01:23.537Z live sender.check ok authorized tmy1xgq8c-5 sms-6106b2f6 sender=127,rawDiffers=false
+2026-12-24T19:01:23.538Z live consent.check ok consent_on tmy1xgq8c-5 sms-6106b2f6
+2026-12-24T19:01:23.538Z live parse info Ignored tmy1xgq8c-5 sms-6106b2f6
+2026-12-24T19:01:23.540Z live screen info CAPTURE tmy1xgq8c-5 sms-6106b2f6 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:23.540Z live route ok captured tmy1xgq8c-5 sms-6106b2f6 action=RAW
+2026-12-24T19:01:23.541Z live event.id ok tmy1xgq8c-5 sms-6106b2f6
+2026-12-24T19:01:23.542Z live queue.duplicate info new tmy1xgq8c-5 sms-6106b2f6
+2026-12-24T19:01:23.557Z queue.encrypt ok tmy1xgq8c-5 sms-6106b2f6
+2026-12-24T19:01:23.561Z queue.write ok queued tmy1xgq8c-5 sms-6106b2f6 queueSize=1
+2026-12-24T19:01:23.563Z worker work.scheduled ok sms tmy1xgq8c-5 workId=bce95474-a41e-4a60-96c8-c6fec0208f1e,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:01:23.565Z live receiver.done ok tmy1xgq8c-5
+2026-12-24T19:01:26.198Z worker work.start info sms w-bce95474 workId=bce95474-a41e-4a60-96c8-c6fec0208f1e,heartbeat=false,queue=1,net=cellular/validated,sinceScheduledMs=2635
+2026-12-24T19:01:26.225Z worker upload.sent ok batch=1 w-bce95474 sms-6106b2f6
+2026-12-24T19:01:26.266Z network http ok http_2xx path=/device/events,signed=true,net=cellular/validated
+2026-12-24T19:01:26.277Z worker ack fail rejected:before_test_reset w-bce95474 sms-6106b2f6 removedFromQueue=1
+2026-12-24T19:01:26.310Z network http ok http_2xx path=/device/payments,signed=true,net=cellular/validated
+2026-12-24T19:01:26.333Z worker work.end ok ok w-bce95474 queue=0,failures=0
+2026-12-24T19:01:27.236Z app app.foreground info
+2026-12-24T19:01:36.152Z app process.start info pid=5096,bootCount=3,uptimeS=465,processAgeMs=422,version=0.5.6-diagnostic/11
+2026-12-24T19:01:36.195Z app process.exit info user_requested at=2026-12-24T19:01:32.232Z,status=0,importance=100,pssKB=0,desc=_FORCE STOP_ stop et.masterclass.receiver due to from pid 5081
+2026-12-24T19:01:36.305Z app app.foreground info
+2026-12-24T19:01:44.079Z recovery sender.check ok authorized tmy1xh62u-1 sms-932f3e76 sender=CBE,rawDiffers=false
+2026-12-24T19:01:44.081Z recovery consent.check ok consent_on tmy1xh62u-1 sms-932f3e76
+2026-12-24T19:01:44.082Z recovery parse info Ignored tmy1xh62u-1 sms-932f3e76
+2026-12-24T19:01:44.083Z recovery screen info REJECTED tmy1xh62u-1 sms-932f3e76 amount=1,incoming=0,outgoing=0,securityWord=1,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.085Z recovery route skip ignNotPayment tmy1xh62u-1 sms-932f3e76 action=NONE
+2026-12-24T19:01:44.090Z recovery sender.check ok authorized tmy1xh63c-2 sms-1e95dba4 sender=127,rawDiffers=false
+2026-12-24T19:01:44.091Z recovery consent.check ok consent_on tmy1xh63c-2 sms-1e95dba4
+2026-12-24T19:01:44.092Z recovery parse info Ignored tmy1xh63c-2 sms-1e95dba4
+2026-12-24T19:01:44.093Z recovery screen info REJECTED tmy1xh63c-2 sms-1e95dba4 amount=1,incoming=0,outgoing=1,securityWord=0,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.094Z recovery route skip ignNotPayment tmy1xh63c-2 sms-1e95dba4 action=NONE
+2026-12-24T19:01:44.099Z recovery sender.check ok authorized tmy1xh63l-3 sms-3d17a881 sender=127,rawDiffers=false
+2026-12-24T19:01:44.101Z recovery consent.check ok consent_on tmy1xh63l-3 sms-3d17a881
+2026-12-24T19:01:44.102Z recovery parse info Ignored tmy1xh63l-3 sms-3d17a881
+2026-12-24T19:01:44.103Z recovery screen info CAPTURE tmy1xh63l-3 sms-3d17a881 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.104Z recovery route ok captured tmy1xh63l-3 sms-3d17a881 action=RAW
+2026-12-24T19:01:44.105Z recovery event.id ok tmy1xh63l-3 sms-3d17a881
+2026-12-24T19:01:44.106Z recovery queue.duplicate info new tmy1xh63l-3 sms-3d17a881
+2026-12-24T19:01:44.124Z queue.encrypt ok tmy1xh63l-3 sms-3d17a881
+2026-12-24T19:01:44.130Z queue.write ok queued tmy1xh63l-3 sms-3d17a881 queueSize=1
+2026-12-24T19:01:44.135Z recovery sender.check ok authorized tmy1xh64k-4 sms-78571356 sender=127,rawDiffers=false
+2026-12-24T19:01:44.136Z recovery consent.check ok consent_on tmy1xh64k-4 sms-78571356
+2026-12-24T19:01:44.138Z recovery parse info Ignored tmy1xh64k-4 sms-78571356
+2026-12-24T19:01:44.140Z recovery screen info CAPTURE tmy1xh64k-4 sms-78571356 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.141Z recovery route ok captured tmy1xh64k-4 sms-78571356 action=RAW
+2026-12-24T19:01:44.142Z recovery event.id ok tmy1xh64k-4 sms-78571356
+2026-12-24T19:01:44.143Z recovery queue.duplicate info new tmy1xh64k-4 sms-78571356
+2026-12-24T19:01:44.164Z queue.encrypt ok tmy1xh64k-4 sms-78571356
+2026-12-24T19:01:44.173Z queue.write ok queued tmy1xh64k-4 sms-78571356 queueSize=2
+2026-12-24T19:01:44.178Z recovery sender.check ok authorized tmy1xh65r-5 sms-f70192a0 sender=CBE,rawDiffers=false
+2026-12-24T19:01:44.181Z recovery consent.check ok consent_on tmy1xh65r-5 sms-f70192a0
+2026-12-24T19:01:44.182Z recovery parse info Ignored tmy1xh65r-5 sms-f70192a0
+2026-12-24T19:01:44.183Z recovery screen info REJECTED tmy1xh65r-5 sms-f70192a0 amount=1,incoming=0,outgoing=0,securityWord=1,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.184Z recovery route skip ignNotPayment tmy1xh65r-5 sms-f70192a0 action=NONE
+2026-12-24T19:01:44.189Z recovery sender.check ok authorized tmy1xh663-6 sms-54db6315 sender=127,rawDiffers=false
+2026-12-24T19:01:44.190Z recovery consent.check ok consent_on tmy1xh663-6 sms-54db6315
+2026-12-24T19:01:44.191Z recovery parse info Ignored tmy1xh663-6 sms-54db6315
+2026-12-24T19:01:44.193Z recovery screen info REJECTED tmy1xh663-6 sms-54db6315 amount=1,incoming=0,outgoing=1,securityWord=0,reference=0,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.194Z recovery route skip ignNotPayment tmy1xh663-6 sms-54db6315 action=NONE
+2026-12-24T19:01:44.199Z recovery sender.check ok authorized tmy1xh66c-7 sms-8d3ac786 sender=127,rawDiffers=false
+2026-12-24T19:01:44.201Z recovery consent.check ok consent_on tmy1xh66c-7 sms-8d3ac786
+2026-12-24T19:01:44.202Z recovery parse info Ignored tmy1xh66c-7 sms-8d3ac786
+2026-12-24T19:01:44.203Z recovery screen info CAPTURE tmy1xh66c-7 sms-8d3ac786 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:01:44.204Z recovery route ok captured tmy1xh66c-7 sms-8d3ac786 action=RAW
+2026-12-24T19:01:44.205Z recovery event.id ok tmy1xh66c-7 sms-8d3ac786
+2026-12-24T19:01:44.206Z recovery queue.duplicate info new tmy1xh66c-7 sms-8d3ac786
+2026-12-24T19:01:44.227Z queue.encrypt ok tmy1xh66c-7 sms-8d3ac786
+2026-12-24T19:01:44.238Z queue.write ok queued tmy1xh66c-7 sms-8d3ac786 queueSize=3
+2026-12-24T19:01:44.252Z worker work.scheduled ok recovery workId=a4f051fa-b8b1-469d-859a-379b35cf6ba3,delayS=0,heartbeat=true,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:01:44.535Z worker work.start info recovery w-a4f051fa workId=a4f051fa-b8b1-469d-859a-379b35cf6ba3,heartbeat=true,queue=3,net=wifi/validated,sinceScheduledMs=289
+2026-12-24T19:01:44.677Z worker upload.sent ok batch=3 w-a4f051fa sms-3d17a881
+2026-12-24T19:01:44.679Z worker upload.sent ok batch=3 w-a4f051fa sms-78571356
+2026-12-24T19:01:44.681Z worker upload.sent ok batch=3 w-a4f051fa sms-8d3ac786
+2026-12-24T19:01:45.258Z network http ok http_2xx path=/device/events,signed=true,net=wifi/validated
+2026-12-24T19:01:45.266Z worker ack ok accepted w-a4f051fa sms-3d17a881 removedFromQueue=1
+2026-12-24T19:01:45.272Z worker ack ok accepted w-a4f051fa sms-78571356 removedFromQueue=1
+2026-12-24T19:01:45.278Z worker ack ok accepted w-a4f051fa sms-8d3ac786 removedFromQueue=1
+2026-12-24T19:01:45.303Z network http ok http_2xx path=/device/heartbeat,signed=true,net=wifi/validated
+2026-12-24T19:01:45.306Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:01:45.330Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:01:45.341Z worker work.end ok ok w-a4f051fa queue=0,failures=0
+2026-12-24T19:02:02.382Z worker work.scheduled ok history workId=f544ffa9-37fc-4f28-a2ac-0e75270f7ff4,delayS=0,heartbeat=true,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:02:02.824Z worker work.start info history w-f544ffa9 workId=f544ffa9-37fc-4f28-a2ac-0e75270f7ff4,heartbeat=true,queue=0,net=wifi/validated,sinceScheduledMs=443
+2026-12-24T19:02:03.382Z network http ok http_2xx path=/device/heartbeat,signed=true,net=wifi/validated
+2026-12-24T19:02:03.384Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:02:03.408Z network http ok http_2xx path=/device/payments,signed=true,net=wifi/validated
+2026-12-24T19:02:03.419Z worker work.end ok ok w-f544ffa9 queue=0,failures=0
+2026-12-24T19:02:09.064Z app process.start info pid=5396,bootCount=3,uptimeS=498,processAgeMs=533,version=0.5.6-diagnostic/11
+2026-12-24T19:02:09.101Z app process.exit info user_requested at=2026-12-24T19:02:08.169Z,status=0,importance=100,pssKB=38255,desc=_FORCE STOP_ stop et.masterclass.receiver due to from pid 5386
+2026-12-24T19:02:09.153Z app app.foreground info
+2026-12-24T19:02:15.940Z app app.background info
+2026-12-24T19:02:17.206Z live sms.broadcast ok SMS_RECEIVED tmy1xhvna-1
+2026-12-24T19:02:17.210Z live sms.decode ok tmy1xhvna-1 pdus=2
+2026-12-24T19:02:17.211Z live sms.assemble ok tmy1xhvna-1 parts=2,chars=251
+2026-12-24T19:02:17.251Z live sender.check ok authorized tmy1xhvna-1 sms-b5d1f6af sender=127,rawDiffers=false
+2026-12-24T19:02:17.254Z live consent.check ok consent_on tmy1xhvna-1 sms-b5d1f6af
+2026-12-24T19:02:17.256Z live parse info Ignored tmy1xhvna-1 sms-b5d1f6af
+2026-12-24T19:02:17.259Z live screen info CAPTURE tmy1xhvna-1 sms-b5d1f6af amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:02:17.262Z live route ok captured tmy1xhvna-1 sms-b5d1f6af action=RAW
+2026-12-24T19:02:17.265Z live event.id ok tmy1xhvna-1 sms-b5d1f6af
+2026-12-24T19:02:17.268Z live queue.duplicate info new tmy1xhvna-1 sms-b5d1f6af
+2026-12-24T19:02:17.315Z queue.encrypt ok tmy1xhvna-1 sms-b5d1f6af
+2026-12-24T19:02:17.327Z queue.write ok queued tmy1xhvna-1 sms-b5d1f6af queueSize=1
+2026-12-24T19:02:17.390Z worker work.scheduled ok sms tmy1xhvna-1 workId=419a26bb-103f-4984-8af9-0018a1164a5a,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:02:17.393Z live receiver.done ok tmy1xhvna-1
+2026-12-24T19:02:17.844Z app app.foreground info
+2026-12-24T19:02:17.855Z worker work.scheduled ok manual workId=6f37cad0-6695-4e0e-9dcc-675d10b0ccc2,delayS=0,heartbeat=false,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:02:28.243Z live sms.broadcast ok SMS_RECEIVED tmy1xi45v-2
+2026-12-24T19:02:28.246Z live sms.decode ok tmy1xi45v-2 pdus=2
+2026-12-24T19:02:28.247Z live sms.assemble ok tmy1xi45v-2 parts=2,chars=251
+2026-12-24T19:02:28.249Z live sender.check ok authorized tmy1xi45v-2 sms-0e553f47 sender=127,rawDiffers=false
+2026-12-24T19:02:28.250Z live consent.check skip consent_off tmy1xi45v-2 sms-0e553f47
+2026-12-24T19:02:28.251Z live parse info Ignored tmy1xi45v-2 sms-0e553f47
+2026-12-24T19:02:28.253Z live screen info CAPTURE tmy1xi45v-2 sms-0e553f47 amount=1,incoming=1,outgoing=0,securityWord=0,reference=1,cbeReceiptLink=0,feedbackLink=0
+2026-12-24T19:02:28.254Z live route skip ignCaptureOff tmy1xi45v-2 sms-0e553f47 action=NONE
+2026-12-24T19:02:28.257Z live receiver.done ok tmy1xi45v-2
+2026-12-24T19:02:30.574Z worker work.start info sms w-419a26bb workId=419a26bb-103f-4984-8af9-0018a1164a5a,heartbeat=false,queue=0,net=cellular/validated,sinceScheduledMs=13219
+2026-12-24T19:02:30.580Z worker work.end ok ok w-419a26bb queue=0,failures=0
+2026-12-24T19:02:30.643Z worker work.start info manual w-6f37cad0 workId=6f37cad0-6695-4e0e-9dcc-675d10b0ccc2,heartbeat=false,queue=0,net=cellular/validated,sinceScheduledMs=12788
+2026-12-24T19:02:30.648Z worker work.end ok ok w-6f37cad0 queue=0,failures=0
+2026-12-24T19:02:32.926Z worker work.scheduled ok history workId=94cf465d-845d-4d29-acb2-62de4784ced3,delayS=0,heartbeat=true,policy=APPEND_OR_REPLACE,constraint=CONNECTED
+2026-12-24T19:02:33.943Z worker work.start info history w-94cf465d workId=94cf465d-845d-4d29-acb2-62de4784ced3,heartbeat=true,queue=0,net=cellular/validated,sinceScheduledMs=995
+2026-12-24T19:02:34.352Z network http ok http_2xx path=/device/heartbeat,signed=true,net=cellular/validated
+2026-12-24T19:02:34.458Z worker config.senders ok received senders=127+CBE,providers=127=telebirr+CBE=cbe,linked=telebirr
+2026-12-24T19:02:34.550Z network http ok http_2xx path=/device/payments,signed=true,net=cellular/validated
+2026-12-24T19:02:34.604Z worker work.end ok ok w-94cf465d queue=0,failures=0
+
+== Counter meanings ==
+- SMS seen: every SMS Android delivered to this app live, from any sender. Each one is counted in exactly one of: captured, unclear, not forwarded.
+- Payment messages captured: from an authorized sender, reads as an incoming payment, capture allowed. Queued for upload in full.
+- Unclear: from an authorized sender with an amount, but not clearly incoming. Only its time and provider are sent; the admin is asked to check.
+- Not forwarded: from another sender, not an incoming payment (for example a one-time code), or a payment while capture was off.
+- Found by inbox recovery: queued by Recover missed payment messages. Not part of SMS seen.
+- Queued for upload: captured + unclear + found by inbox recovery, minus what could not be stored.
+- Waiting items: the queue right now, not a total.
+- Upload attempts: a message counts once per request it was part of, so a re-send counts again. Not deliveries.
+- Accepted: the server has the message. It is a payment candidate, not a verified payment. Duplicate: the server already had it. Refused: the server will not take it; check the merchant statement.
+- Last successful server contact: any answered request. Last successful payment message upload: a message was accepted, or the server already had it.
+- Legacy counters: message templates inside older apps. None are installed, so they stay 0 while payments are captured normally.
+
+== Known limitations ==
+- Android does not tell an app about an SMS broadcast it never delivered: a missing trace (outcome B) is evidence of non-delivery or that the app could not run, not proof of which.
+- Samsung 'Sleeping apps', 'Deep sleeping apps' and per-app battery mode cannot be read through public APIs: check them manually.
+- WorkManager does not expose why Android delayed a job; only state, attempts, next run time and (Android 12+) a stop reason.
+- DNS, connection and TLS phases are not timed separately (HttpURLConnection); the whole request is timed and its failure classified.
+- Process exit reasons need Android 11+; a process killed before it could write leaves no trace of its own.
+- Messages received before this diagnostic build was installed have no trace (outcome H, not B).
+- Times are the phone clock (UTC) plus the monotonic time since boot; the server correction is shown separately.

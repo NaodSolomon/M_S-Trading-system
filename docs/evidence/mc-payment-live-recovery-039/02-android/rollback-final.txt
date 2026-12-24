@@ -1,0 +1,15 @@
+0.5.6 (commit 98b3e93) -> shipped 0.5.5 -> 0.5.6 again, Android 14.
+
+0.5.5 over 0.5.6 without the downgrade option: adb.exe: failed to install <the 0.5.5 file>
+with it (adb install -r -d): Success
+      versionCode=10 versionName=0.5.5-diagnostic firstInstallTime=2026-12-24 21:36:48
+PASS  back to 0.5.5 in place: pairing, consent and totals kept
+PASS  0.5.5 works again: a payment SMS is accepted
+the 14 s outage with shipped 0.5.5 on Android 14:
+outage over; waiting messages uploaded after 18.2 s
+new payment SMS 1 after the outage reached the server after 40.4 s
+new payment SMS 2 after the outage reached the server after 80.9 s
+0.5.6 again: Success versionCode=11 versionName=0.5.6-diagnostic firstInstallTime=2026-12-24 21:36:48
+PASS  updated again: pairing, consent and totals kept
+PASS  nothing left waiting, and the message received under 0.5.5 is in the history   [29 rows]
+all passed

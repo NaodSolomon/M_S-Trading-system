@@ -1,0 +1,6 @@
+20,000 queue files written while another thread reads the folder. inplace = written in place (0.5.5 and earlier); rename = written beside the folder, then renamed (0.5.6).
+
+inplace: captured 20000, uploaded 19854, discarded as unreadable 146
+rename: captured 20000, uploaded 20000, discarded as unreadable 0
+inplace: captured 20000, uploaded 19881, discarded as unreadable 119
+rename: captured 20000, uploaded 20000, discarded as unreadable 0

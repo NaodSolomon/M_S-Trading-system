@@ -1,0 +1,74 @@
+Shipped 0.5.5, Android 17: the server answers 500 for 14 s while three payment messages arrive.
+("None s": not within 75 s for the waiting ones, not within 130 s for a new one.)
+
+outage over; waiting messages uploaded after None s
+new payment SMS 1 after the outage reached the server after 1.3 s
+new payment SMS 2 after the outage reached the server after None s
+
+Shipped 0.5.5-diagnostic, its own journal around a 14 s server outage (server answers 500 from 21:10:36 to about 21:10:51). Times: phone clock, East Africa.
+21:10:36 payment SMS captured
+21:10:36 scheduled (sms), delay 0 s, behind everything already in the chain
+21:10:36 run starts (sms), 0 s after it was scheduled, queue 1, net wifi/validated
+21:10:37 request: http_500
+21:10:37 scheduled (retry), delay 10 s, behind everything already in the chain
+21:10:37 run ends: upload:http_500, queue 1
+21:10:37 payment SMS captured
+21:10:37 scheduled (sms), delay 0 s, behind everything already in the chain
+21:10:39 payment SMS captured
+21:10:39 scheduled (sms), delay 0 s, behind everything already in the chain
+21:10:47 run starts (retry), 10 s after it was scheduled, queue 3, net wifi/validated
+21:10:47 request: http_500
+21:10:47 scheduled (retry), delay 20 s, behind everything already in the chain
+21:10:47 run ends: upload:http_500, queue 3
+21:10:47 run starts (sms), 10 s after it was scheduled, queue 3, net wifi/validated
+21:10:47 request: http_500
+21:10:47 scheduled (retry), delay 40 s, behind everything already in the chain
+21:10:47 run ends: upload:http_500, queue 3
+21:10:47 run starts (sms), 8 s after it was scheduled, queue 3, net wifi/validated
+21:10:47 request: http_500
+21:10:47 scheduled (retry), delay 60 s, behind everything already in the chain
+21:10:47 run ends: upload:http_500, queue 3
+21:11:07 run starts (retry), 20 s after it was scheduled, queue 3, net none
+21:11:22 request: timeout
+21:11:23 scheduled (retry), delay 60 s, behind everything already in the chain
+21:11:23 run ends: upload:timeout, queue 3
+21:12:06 payment SMS captured
+21:12:06 scheduled (sms), delay 0 s, behind everything already in the chain
+21:12:06 run starts (retry), 78 s after it was scheduled, queue 4, net wifi/validated
+21:12:06 request: http_2xx
+21:12:06 server: accepted
+21:12:06 server: accepted
+21:12:06 server: accepted
+21:12:06 server: accepted
+21:12:06 run ends: ok, queue 0
+21:12:07 payment SMS captured
+21:12:07 scheduled (sms), delay 0 s, behind everything already in the chain
+21:13:06 run starts (retry), 139 s after it was scheduled, queue 1, net none
+21:13:27 request: server_unreachable
+21:13:27 scheduled (retry), delay 10 s, behind everything already in the chain
+21:13:27 run ends: upload:server_unreachable, queue 1
+21:14:27 run starts (retry), 184 s after it was scheduled, queue 1, net none
+21:14:33 payment SMS captured
+21:14:33 scheduled (sms), delay 0 s, behind everything already in the chain
+21:14:34 request: http_500
+21:14:34 scheduled (retry), delay 20 s, behind everything already in the chain
+21:14:34 run ends: upload:http_500, queue 2
+21:14:34 run starts (sms), 149 s after it was scheduled, queue 2, net wifi/validated
+21:14:38 scheduled (manual), delay 0 s, behind everything already in the chain
+21:14:39 run starts (manual), 1 s after it was scheduled, queue 2, net wifi/validated
+21:14:40 request: http_500
+21:14:40 scheduled (retry), delay 10 s, behind everything already in the chain
+21:14:40 run ends: upload:http_500, queue 2
+21:14:42 scheduled (history), delay 0 s, behind everything already in the chain
+21:14:42 run starts (history), 0 s after it was scheduled, queue 2, net wifi/validated
+21:14:42 request: http_500
+21:14:42 scheduled (retry), delay 10 s, behind everything already in the chain
+21:14:42 request: http_500
+21:14:42 run ends: upload:http_500, queue 2
+21:14:52 run starts (retry), 10 s after it was scheduled, queue 2, net wifi/validated
+21:14:53 request: http_2xx
+21:14:53 server: accepted
+21:14:53 server: accepted
+21:14:53 request: http_2xx
+21:14:53 request: http_2xx
+21:14:53 run ends: ok, queue 0

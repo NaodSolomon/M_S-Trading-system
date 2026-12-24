@@ -1,0 +1,71 @@
+Final file: commit 98b3e93, SHA-256 d49475dcb37e4084405f4ef24c5a44d6d1e586149df0f4ff03894a425ad49b26. Android 14 emulator, real Worker code over HTTPS, fictional messages.
+PASS  Telebirr SMS, app in the foreground: captured and accepted   [{'accepted': 1, 'captured': 1, 'queued': 1, 'received': 1, 'sent': 1}, 1.0 s to the server]
+PASS    in the history as confirmed, not as verified   [('3,150.00 ETB · TELEBIRR', 'Ref FG21CDB4C9 · December 24, 2026 at 9:59 PM', 'Payment confirmed · no customer matched yet')]
+      (foreground: 9 s)
+PASS  CBE SMS, app in the background: captured and accepted   [{'accepted': 1, 'captured': 1, 'queued': 1, 'received': 1, 'sent': 1}, 0.7 s to the server]
+PASS    listed as awaiting while its official receipt is unresolved   [('CBE · message says 3,150.00 ETB', 'December 24, 2026 at 10:00 PM', 'Received by the server · awaiting verification')]
+      receipt read; server says {'v': 'accepted', 'c': 'available', 'n': 1}
+PASS    this very message (newest row) turns to confirmed after its receipt   [('3,150.00 ETB · CBE', 'Ref FT9813881040 · December 24, 2026 at 10:00 PM', 'Payment confirmed · no customer matched yet')]
+      (background_cbe: 15 s)
+PASS  ordinary SMS, one-time code and outgoing payment: counted, never sent   [{'ignNotPayment': 2, 'ignSender': 1, 'ignored': 3, 'received': 3}]
+PASS    nothing of them in the history
+      (not_payments: 10 s)
+PASS  unclear message: only a notice leaves the phone, the history says so   [{'accepted': 1, 'ambiguous': 1, 'queued': 1, 'received': 1, 'sent': 1} ('CBE · unclear message', 'December 24, 2026 at 10:00 PM', 'Unclear message · admin notified')]
+      (unclear: 6 s)
+PASS  process dead: Android starts the app for the SMS and it is accepted   [{'accepted': 1, 'captured': 1, 'queued': 1, 'received': 1, 'sent': 1}, 0.8 s to the server]
+      (process_dead: 5 s)
+PASS  offline: stored, shown as waiting   [('TELEBIRR · payment message', 'December 24, 2026 at 10:00 PM', 'Captured · waiting to upload')]
+PASS    the main screen says the same   [{'Waiting to upload': '1 payment message', 'Payment messages (open Payment history for each one)': '34 confirmed by the server · 4 with the server, not confirmed yet · 1 waiting to upload · 2 refused · 1 not sent'}]
+PASS    back online: uploaded without opening the app   [1.5 s after the network returned; {'accepted': 1, 'captured': 1, 'queued': 1, 'received': 1, 'sent': 1}]
+      (offline: 15 s)
+PASS  reply lost: kept, sent again, answered "duplicate"; one message, one credit   [{'captured': 1, 'duplicate': 1, 'queued': 1, 'received': 1, 'sent': 2} ('3,150.00 ETB · TELEBIRR', 'Ref LR21CDB70B · December 24, 2026 at 10:00 PM', 'Payment confirmed · no customer matched yet')]
+      (lost_reply: 16 s)
+PASS  no acknowledgement: kept and sent again   [{'accepted': 1, 'captured': 1, 'queued': 1, 'received': 1, 'sent': 2, 'unacked': 1}]
+      (no_ack: 12 s)
+PASS  refused by the server: final, and said with its reason   [('TELEBIRR · payment message', 'December 24, 2026 at 10:01 PM', "Refused by the server: received before the owner's testing reset")]
+PASS    a refusal is not shown as a successful upload
+      (refused: 10 s)
+PASS  missed SMS (app stopped): found by inbox recovery and accepted   [{'accepted': 3, 'queued': 3, 'recovered': 3, 'sent': 3} Checked 25 messages from the authorized senders: 3 payments recovered and uploading, 0 unclear (admin notified, text kept on this phone), 18 already uploaded or waiting, 4 not incoming payments (not uploaded).]
+PASS    in the history like any other   [('3,150.00 ETB · TELEBIRR', 'Ref RC21CDB888 · December 24, 2026 at 10:01 PM', 'Payment confirmed · no customer matched yet')]
+PASS    its details say how it was found
+      (recovery: 30 s)
+PASS  application restart: the same history   [29 messages]
+      (restart: 13 s)
+PASS  capture turned off: the unsent message is deleted, and said   [{'captured': 1, 'ignCaptureOff': 1, 'ignored': 1, 'queued': 1, 'received': 2, 'withdrawn': 1} ('TELEBIRR · payment message', 'December 24, 2026 at 10:02 PM', 'Not sent: deleted when capture was turned off')]
+PASS    capture allowed again
+      (withdraw: 31 s)
+      57 = 39 payment messages captured + 4 unclear + 14 not forwarded · newest: payment while capture was off
+PASS  SMS seen adds up on the main screen   [[57, 39, 4, 14]]
+PASS  Not forwarded adds up   [14 = 4 from other senders + 6 not an incoming payment + 3 payments while capture was off + 1 ignored before version 0.5.0 (reason not recorded)]
+PASS  every queued message is accounted for   [{'accepted': 38, 'ambiguous': 4, 'captured': 39, 'duplicate': 6, 'ignCaptureOff': 3, 'ignNotPayment': 6, 'ignSender': 4, 'ignored': 14, 'queued': 50, 'received': 57, 'recovered': 11, 'rejected': 3, 'sent': 72, 'unacked': 3, 'withdrawn': 3}]
+PASS  captured + unclear + recovered = queued + 4 from before version 0.5.0
+PASS  no "recognized 0" on the main screen
+      (counters: 5 s)
+FAIL  diagnostic export: no text, amount, reference, payer or code in it   [['ms-receiver-diagnostic-2026-12-24T190254.txt', 'snapshot.json', 'events.jsonl'] ['3150']]
+== E2. Payment message counters ==
+[WARN] Counting since: not recorded (paired before version 0.5.1). SMS totals can include an older pairing; upload totals count from version 0.5.0. They need not match each other.
+[INFO] SMS seen: 57 = 39 payment messages captured + 4 unclear + 14 not forwarded
+[WARN] Not forwarded: 14 = 4 from other senders + 6 not an incoming payment + 3 payments while capture was off + 1 ignored before version 0.5.0 (reason not recorded)
+[INFO] Found by inbox recovery: 11
+[INFO] Queued for upload: 50
+[INFO] Upload attempts: 72
+[WARN] Server answers: accepted 38 · duplicate 6 · refused 3
+[INFO] Batches without a full answer: 3
+[BAD] Left the queue without reaching the server: unreadable 0 · older than 30 days 0 · capture turned off 3
+[OK] Requests refused: signature or clock 0 · format 0
+[INFO] Payment history on this phone (last 60 days): queued 0 · accepted 38 · duplicate 6 · rejected 3 (before_test_reset 3) · not_sent 1 (withdrawn 1)
+[INFO] Payment history with the server's report: 40 confirmed by the server · 4 with the server, not confirmed yet · 3 refused · 1 not sent
+[INFO] Legacy counters (old on-phone templates, none installed): recognized 0 · format not recognized 0 · notifications 0. Zero is normal here.
+PASS    the pairing line does not say "never"   [[OK] Device pairing: paired · device …k8pun7 · before version 0.5.1 (date not recorded)]
+PASS    counters and their meanings are in it
+      (export: 8 s)
+FAILED: diagnostic export: no text, amount, reference, payer or code in it
+
+Second look at the export check (same package, whole numbers instead of digit strings):
+The same package, second look: "3150" occurs only inside clock values ("up":731501 ... 731505, uptime in milliseconds).
+PASS  whole numbers and words: found [] | references compared: 77 found 0 | files ['ms-receiver-diagnostic-2026-12-24T190254.txt', 'snapshot.json', 'events.jsonl']
+
+The app restart once more, now reading the whole list (at the normal text size only 29 lines fit on the test display):
+PASS  application restart: the same history   [56 messages]
+      (restart: 13 s)
+all passed

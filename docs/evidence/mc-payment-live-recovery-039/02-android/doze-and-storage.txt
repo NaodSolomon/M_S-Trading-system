@@ -1,0 +1,13 @@
+0.5.6 (work in progress of 14e1307), Android 17.
+
+deep Doze: state IDLE; at the server after 1.1 s
+light Doze: state IDLE; at the server after 0.5 s
+restricted bucket: state 45; at the server after 0.5 s
+rare bucket: state 40; at the server after 0.6 s
+
+PASS  deep Doze (IDLE), process dead (True): accepted   [1.7 s]
+PASS  storage failure: said in the history, not silently lost   [('TELEBIRR · payment message', 'December 24, 2026 at 9:06 PM', 'Not sent: this phone could not store it; use Recover missed payment messages') {'captured': 1, 'received': 1} dropped 0->1]
+      main screen: ['Action required', '1 payment message could not be stored on this phone (queue full or storage failure). Tap Recover missed payment messages, and tell the admin.', 'Could not be stored']
+PASS    inbox recovery brings it back   [Checked 28 messages from the authorized senders: 3 payments recovered and uploading, 0 unclear (admin notified, text kept on this phone), 23 already uploaded or waiting, 2 not incoming payments (not uploaded).]
+PASS    one line in the history, now confirmed   [('3,150.00 ETB · TELEBIRR', 'Ref ST21CD3748 · December 24, 2026 at 9:06 PM', 'Payment confirmed · no customer matched yet')]
+all passed

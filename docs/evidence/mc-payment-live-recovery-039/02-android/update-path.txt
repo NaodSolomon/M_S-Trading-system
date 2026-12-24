@@ -1,0 +1,52 @@
+0.4.0 -> 0.5.5 -> 0.5.6 (commit 91b6b0e), Android 14, always in place.
+
+Success | Performing Streamed Install
+Success
+0.4.0 paired: d_7sfvxnk8pun7
+0.4.0: versionCode=4 versionName=0.4.0 firstInstallTime=2026-12-24 21:36:48 | 3 payments at the server: True | {'ambiguous': 1, 'captured': 3, 'ignored': 1, 'received': 5} | pairedAt None
+   (a: 54 s)
+Performing Streamed Install
+Success
+0.4.0 -> 0.5.5: versionCode=10 versionName=0.5.5-diagnostic firstInstallTime=2026-12-24 21:36:48 | kept: True
+0.5.5: at the server: True | {'accepted': 3, 'ambiguous': 1, 'captured': 6, 'ignored': 1, 'queued': 3, 'received': 8, 'sent': 3}
+0.5.5 history: ['Only payments the server has verified. Newest first. Messages waiting for review are not listed.', 'No verified payments yet. They appear here after the server verifies them and the phone syncs.']
+0.5.5 main: {'Messages checked': '8 SMS seen · 0 recognized · 0 bank format not recognized · newest: captured payment', 'Captured payment messages': '6 sent for review · 1 unclear (text kept on this phone; the admin is notified)', 'Uploads': '3 queued · 3 upload attempts · 3 accepted · 0 duplicate · 0 refused · last server receipt 0 minutes ago'}
+   (b: 15 s)
+Performing Streamed Install
+Success
+0.5.5 -> 0.5.6: versionCode=11 versionName=0.5.6-diagnostic firstInstallTime=2026-12-24 21:36:48
+PASS  pairing, key, server, consent and totals unchanged by the update   [{'device': 'd_7sfvxnk8pun7', 'pairedAt': None}]
+PASS  the waiting payment is still in the queue
+main:
+   Payment messages (open Payment history for each one) = 3 with the server, not confirmed yet · 1 waiting to upload
+   Last payment message captured = 0 minutes ago · Dec 24, 2026 9:37 PM
+   SMS seen by this app = 9 = 7 payment messages captured + 1 unclear + 1 not forwarded · newest: captured payment
+   Not forwarded = 1 = 0 from other senders + 0 not an incoming payment + 0 payments while capture was off + 1 ignored before version 0.5.0 (reason not recorded)
+   Uploads = 4 queued · 3 upload attempts · 3 accepted by the server · 0 duplicate · 0 refused
+   About these totals = This phone was paired before version 0.5.1. SMS totals count from that pairing, upload totals only from version 0.5.0, so they need not match each other.
+   Waiting to upload = 1 payment message
+history, server down:
+   Unknown provider · payment message | December 24, 2026 at 9:37 PM | Captured · waiting to upload
+   Unknown provider · payment message | December 24, 2026 at 9:37 PM | Received by the server
+   Unknown provider · payment message | December 24, 2026 at 9:37 PM | Received by the server
+   Unknown provider · payment message | December 24, 2026 at 9:37 PM | Received by the server
+PASS  server back: uploaded by itself   [7.8 s]
+history:
+   TELEBIRR · message says 3,150.00 ETB | Ref CW21CD813D · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   CBE · message says 3,150.00 ETB | December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   TELEBIRR · message says 3,150.00 ETB | Ref B121CD80C6 · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   TELEBIRR · message says 3,150.00 ETB | Ref B021CD80C6 · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   TELEBIRR · message says 3,150.00 ETB | Ref A221CD807A · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   TELEBIRR · message says 3,150.00 ETB | Ref A121CD807A · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   TELEBIRR · message says 3,150.00 ETB | Ref A021CD807A · December 24, 2026 at 9:37 PM | Received by the server · awaiting verification
+   (c: 26 s)
+/devices:
+d_7sfvxnk8pun7 "unknown Android SDK built for x86_64" [active]
+  last contact 2026-12-24 21:38 (Addis Ababa); last merchant credit from this phone never
+  SMS permission granted, queue 0, app 0.5.6-diagnostic
+  capture ready; telebirr account link none
+  phone: 9 SMS seen = 7 payment messages captured + 1 unclear + 1 not forwarded (other sender 0, not a payment 0, payment while capture off 0, reason not recorded 1)
+  phone uploads: queued 4, upload attempts 6 (re-sends count again; not deliveries), accepted 4, duplicate 0, refused 0, last upload the server took 2026-12-24 21:38 (Addis Ababa)
+  (this phone was paired before app 0.5.1: SMS totals and upload totals began at different times and need not match)
+  server: accepted 7, duplicate 0, refused 0; last ack 2026-12-24 21:38 (Addis Ababa)
+   (d: 0 s)

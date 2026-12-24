@@ -1,0 +1,6 @@
+0.5.6 (commit 91b6b0e), Android 14: the emulator stopped without a shutdown while one payment was waiting; run after its next cold start.
+
+PASS  after a power loss: pairing, consent and the waiting payment are still there   [1 waiting]
+PASS    and the totals still add up   [{'accepted': 19, 'ambiguous': 2, 'captured': 23, 'duplicate': 4, 'ignCaptureOff': 1, 'ignNotPayment': 2, 'ignSender': 2, 'ignored': 6, 'queued': 26, 'received': 31, 'recovered': 5, 'rejected': 1, 'sent': 45, 'unacked': 1, 'withdrawn': 1}]
+PASS    it went to the server without anybody opening the app   [56.2 s after the server was reachable again]
+all passed
