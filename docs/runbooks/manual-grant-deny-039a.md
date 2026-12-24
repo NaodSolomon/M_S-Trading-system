@@ -1,12 +1,12 @@
 # MC-039A runbook: Grant / Deny for manual CBE payments
 
-For the founder. Release commit: `ade99be`, built on MC-039 (`6896b90`). **Worker only**: no database migration, no VPS change, no new app, no new setting. Nothing here has been run against staging.
+For the founder. Release commit: `0590769ad40a`, built on MC-039 (`6896b90`). **Worker only**: no database migration, no VPS change, no new app, no new setting. Nothing here has been run against staging.
 
 ## 1. Deploy (PowerShell), after MC-039 is live
 
 ```powershell
 $Root = "C:\Users\naods\Documents\Projects\MS-Trading"; $Stg = "$Root\Masterclass-enrollment-cloud-staging"
-$G = "ade99be"; $CFG = "wrangler.staging.round2.jsonc"
+$G = "0590769ad40a"; $CFG = "wrangler.staging.round2.jsonc"
 cd "$Stg\apps\worker"
 git -C $Stg status --short --untracked-files=no          # must print nothing
 git -C $Stg merge-base --is-ancestor 6896b90 HEAD; $LASTEXITCODE            # must print 0: MC-039 is in the folder. If 1, finish the MC-039 runbook first
@@ -14,7 +14,7 @@ npx wrangler deployments list --config $CFG              # WRITE DOWN the curren
 git -C $Stg merge --ff-only $G                           # STOP if it is not a fast-forward
 git -C $Stg diff --name-only 6896b90 HEAD -- apps/worker/migrations services apps/android-receiver     # must print nothing
 npm ci --prefix $Stg                                     # about 30 s, "added 258 packages"
-npx wrangler deploy --dry-run --config $CFG              # expected about 1500 KiB / gzip 334 KiB, no error
+npx wrangler deploy --dry-run --config $CFG              # expected about 1501 KiB / gzip 334 KiB, no error
 npx wrangler deploy --config $CFG                        # the deployment
 ```
 
