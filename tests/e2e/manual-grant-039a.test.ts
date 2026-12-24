@@ -690,16 +690,16 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
       expect(await race(ALLOCATE, (on) => grant(c.id, rev, on), () => set(elsewhere))).toEqual({ error: 'sms_not_available' });
       expect((await grant(c.id)).json).toEqual({ error: 'sms_not_available' });
       // The Advanced form: the same.
-      for (const change of [() => set(`status = 'revoked'`, 'devices'), () => set(elsewhere)]) {
+      for (const [reason, change] of [['allocation_refused', () => set(`status = 'revoked'`, 'devices')], ['sms_not_available', () => set(elsewhere)]] as const) {
         set(`status = 'active'`, 'devices');
         set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
-        expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), change)).toEqual({ error: 'allocation_refused' });
+        expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), change)).toEqual({ error: reason });
       }
       expect(traces()).toEqual(NO_TRACE);
       set(`reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
       const k = credit('FT26SYN0994Z', { status: 'allocated' }); // the SMS pays for somebody else meanwhile: never twice
       const used = () => set(`verification_status = 'accepted', credit_id = '${k}'`);
-      expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), used)).toEqual({ error: 'allocation_refused' });
+      expect(await race(ALLOCATE, (on) => verify(c.id, id, FT, on), used)).toEqual({ error: 'sms_already_used' });
       set(`verification_status = 'pending', credit_id = NULL, reserved_by = NULL, reserved_for = NULL, reserved_until = NULL`);
       expect(await race(ALLOCATE, (on) => grant(c.id, rev, on), used)).toEqual({ error: 'sms_already_used' });
       expect([money(), n('incoming_credits'), n('manual_verifications')]).toEqual([NOTHING, 1, 0]);
@@ -709,14 +709,36 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
       expect([money(), n('manual_verifications'), n('sms_candidates WHERE credit_id IS NOT NULL'), auditOf('manual_payment_verified', c.id)]).toMatchObject([ONCE, 1, 1, { smsCandidateId: id, evidenceSource: 'sms_and_official_receipt' }]);
     });
 
+    it('the Advanced form refuses what Grant refuses: recorded evidence that contradicts what the reviewer typed', async () => {
+      await manualMode();
+      const cases: [string, (ref: string) => unknown][] = [
+        ['insufficient_amount', (ref) => official(ref, { amount: 300000, verdict: 'incomplete' })], // the bank's own receipt says 3,000
+        ['wrong_receiving_account', (ref) => official(ref, { receiver: '9999', verdict: 'incomplete' })],
+        ['failed_payment', (ref) => official(ref, { status: 'reversed', verdict: 'incomplete' })],
+        ['evidence_disputed', (ref) => official(ref, { verdict: 'ineligible' })],
+        ['reference_mismatch', () => official('FT26SYN0993Z')], // the selected SMS's receipt is another payment
+        ['evidence_disputed', () => db.raw.prepare(`UPDATE sms_candidates SET direction = 'outgoing' WHERE id = ?`).run(lastSms())],
+      ];
+      for (const [i, [reason, record]] of cases.entries()) {
+        const ref = `FT26SYN074${i}A`;
+        const c = await customer(`793940074${i}`, ref);
+        await lease(c.id, 'take');
+        await sms();
+        record(ref);
+        expect([i, (await verify(c.id, lastSms(), ref)).json]).toEqual([i, { error: reason }]);
+        expect([i, traces()]).toEqual([i, NO_TRACE]);
+      }
+    });
+
     it('the Advanced form checks the same at the write: a rival claim, a disputed or changed bank record, an SMS that turns out to be different', async () => {
       await manualMode();
       const cases: [string, (ref: string, u: string) => unknown][] = [
         ['competing_claim', (ref, u) => customer(u, ref)],
         ['evidence_disputed', (ref) => official(ref, { verdict: 'conflict' })],
-        ['allocation_refused', (ref) => official(ref, { amount: 300000, verdict: 'incomplete' })],
-        ['allocation_refused', () => db.raw.prepare(`UPDATE sms_candidates SET amount_minor = 300000 WHERE id = ?`).run(lastSms())],
-        ['allocation_refused', () => db.raw.prepare(`UPDATE sms_candidates SET account_ref = '9999' WHERE id = ?`).run(lastSms())],
+        ['insufficient_amount', (ref) => official(ref, { amount: 300000, verdict: 'incomplete' })],
+        ['insufficient_amount', () => db.raw.prepare(`UPDATE sms_candidates SET amount_minor = 300000 WHERE id = ?`).run(lastSms())],
+        ['reference_mismatch', () => official('FT26SYN0992Z')],
+        ['wrong_receiving_account', () => db.raw.prepare(`UPDATE sms_candidates SET account_ref = '9999' WHERE id = ?`).run(lastSms())],
       ];
       for (const [i, [reason, change]] of cases.entries()) {
         const ref = `FT26SYN072${i}A`;

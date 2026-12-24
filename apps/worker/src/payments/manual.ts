@@ -202,12 +202,6 @@ const smsUsable = (smsId: string, reservation: Guard): Guard => ({
 const allOf = (...g: Guard[]): Guard => ({ sql: g.map((x) => x.sql).join(' AND '), binds: g.flatMap((x) => x.binds) });
 /** Everything a decision reads of an official receipt, as one text: compared again inside the write. */
 const SNAP = `id || ':' || verification_status || ':' || coalesce(amount_minor, '') || ':' || coalesce(receiver_suffix, '') || ':' || coalesce(status_word, '')`;
-/** No other open claim for the reference, and its official receipt exactly as the check read it (`seen`, '' = none). Shared by Grant and the Advanced form. */
-const uncontested = (claimId: string, ref: string, seen: string): Guard => ({
-  sql: `NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
-      AND coalesce((SELECT ${SNAP} FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?), '') = ?`,
-  binds: [ref, claimId, ref, seen],
-});
 const NO_ONE_HOLDS = `(s.reserved_for IS NULL OR NOT ${RUNS('s.reserved_until')})`;
 
 /**
@@ -277,7 +271,7 @@ type VerifyError =
   | 'not_open' | 'not_manual' | 'already_paid' | 'lease_required' | 'reference_invalid' | 'reference_mismatch' | 'insufficient_amount' | 'overpayment'
   | 'currency' | 'wrong_receiving_account' | 'failed_payment' | 'outside_payment_window' | 'competing_claim' | 'transaction_already_used'
   | 'sms_required' | 'sms_not_available' | 'sms_amount_mismatch' | 'sms_account_mismatch' | 'sms_time_mismatch' | 'evidence_text_expired' | 'credit_mismatch'
-  | 'evidence_disputed' | 'allocation_refused';
+  | 'evidence_disputed' | 'allocation_refused' | NonNullable<Awaited<ReturnType<typeof grantCheck>>['blocked']>;
 
 /**
  * Verify payment. Every fact is the reviewer's reading of INDEPENDENT merchant evidence (the merchant SMS and the official receipt
@@ -307,14 +301,6 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   const at = Date.parse(v.transactionAt);
   const opened = Date.parse(claim.enrollment_created_at) - CLOCK_SKEW_MS;
   if (!Number.isFinite(at) || at < opened || at > opened + CLOCK_SKEW_MS + config(env).windowHours * 3600_000 || at > clock.now() + CLOCK_SKEW_MS) return { error: 'outside_payment_window' };
-  const contest = async () => {
-    const rival = await db.prepare(`SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND status IN ('pending', 'review') AND id <> ?`).bind(ref, claimId).first();
-    const official = await db.prepare(`SELECT verification_status, ${SNAP} AS snap FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?`).bind(ref).first<{ verification_status: string; snap: string }>();
-    const error = rival ? ('competing_claim' as const) : official && ['conflict', 'rejected'].includes(official.verification_status) ? ('evidence_disputed' as const) : null; // several customers claim one reference: escalate, never first-come
-    return { error, seen: official?.snap ?? '' };
-  };
-  const { error: contested, seen } = await contest();
-  if (contested) return { error: contested };
 
   const now = nowIso();
   const existing = await db.prepare(`SELECT id, status, amount_minor, account_ref FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ?`).bind(ref).first<{ id: string; status: string; amount_minor: number; account_ref: string | null }>();
@@ -348,16 +334,10 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   } else if (!existing) return { error: 'sms_required' };
 
   const creditId = existing?.id ?? randomId('k_');
-  const ok = allOf(
-    stillMine(claimId, actor),
-    uncontested(claimId, ref, seen),
-    ...(sms
-      ? [
-          smsUsable(sms.id, { sql: `${NO_ONE_HOLDS} OR s.reserved_by = ?`, binds: [actor] }),
-          { sql: `EXISTS (SELECT 1 FROM sms_candidates WHERE id = ? AND amount_minor IS ? AND account_ref IS ?)`, binds: [sms.id, sms.amount_minor, sms.account_ref] }, // as checked above
-        ]
-      : []),
-  );
+  // 039A-FINAL: what the merchant side recorded for this reference and this SMS overrules what the reviewer typed, exactly as for Grant.
+  const g = await grantCheck(env, claim, { sms: sms?.id ?? null });
+  if (g.blocked) return { error: g.blocked };
+  const ok = allOf(intact(actor, claim, g, creditId), ...(sms ? [smsUsable(sms.id, { sql: `${NO_ONE_HOLDS} OR s.reserved_for = ?`, binds: [claimId] })] : []));
   const { record, decided } = decide(db, actor, 'manual_payment_verified', claimId, { creditId, smsCandidateId: sms?.id ?? null, evidenceSource: v.evidenceSource }, ok);
   const before: D1PreparedStatement[] = [record];
   if (!existing) before.push(creditStmt(db, { creditId, sms, ref, amountMinor: v.amountMinor, account: v.receiverSuffix, template: 'manual_cbe_review', occurredAt: new Date(at).toISOString(), actor }, decided));
@@ -375,7 +355,7 @@ export async function verifyManual(env: Env, actor: string, claimId: string, v: 
   try {
     const r = await allocate(env, { claimId, creditId, method: 'manual', actor, reason: `manual CBE review (${v.evidenceSource}): independent evidence confirmed by ${actor}`, statementVerified: true }, before, decided);
     if (r) return { ok: true, allocationId: r.allocationId };
-    const why = (await contest()).error;
+    const why = (await grantCheck(env, claim, { sms: sms?.id ?? null })).blocked;
     return { error: why ?? ((await lostHold(env, actor, claimId)) === 'lease_required' ? 'lease_required' : 'allocation_refused') };
   } catch (e) {
     const m = (e as Error).message;
@@ -426,9 +406,9 @@ interface OfficialReceipt {
 /**
  * What the merchant side recorded for this case's exact reference, and whether it contradicts a grant. An SMS counts only when it is
  * tied to the reference (its own text, its official receipt, its credit) or a reviewer reserved it for this case: never because its
- * amount or time looks right. The customer's own receipt is untrusted: a difference there is a warning, never proof either way.
+ * amount or time looks right. `picked` (Advanced form): the SMS the reviewer selected counts instead of the reserved ones. The customer's own receipt is untrusted: a difference there is a warning, never proof either way.
  */
-export async function grantCheck(env: Env, claim: Claim) {
+export async function grantCheck(env: Env, claim: Claim, picked?: { sms: string | null }) {
   const db = env.DB;
   const ref = claim.reference_norm;
   const fee = claim.price_minor;
@@ -442,8 +422,8 @@ export async function grantCheck(env: Env, claim: Claim) {
       .prepare(`SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, s.direction, s.verification_status, s.credit_id, ${exact} AS exact,
                   coalesce(m.reference_norm, s.reference_norm) AS official_reference, m.verification_status AS official_verdict, d.status = 'active' AS device_active,
                   coalesce(s.reserved_for <> ? AND s.reserved_until > ?, 0) AS elsewhere
-                FROM sms_candidates s JOIN devices d ON d.id = s.device_id LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id WHERE s.provider = 'cbe' AND (${exact} OR (s.reserved_for = ? AND s.reserved_until > ?)) LIMIT 10`)
-      .bind(...tie, claim.id, nowIso(), ...tie, claim.id, nowIso())
+                FROM sms_candidates s JOIN devices d ON d.id = s.device_id LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id WHERE s.provider = 'cbe' AND (${exact} OR ${picked ? 's.id = ?' : '(s.reserved_for = ? AND s.reserved_until > ?)'}) LIMIT 10`)
+      .bind(...tie, claim.id, nowIso(), ...tie, ...(picked ? [picked.sms ?? ''] : [claim.id, nowIso()]))
       .all<LinkedSms>()
   ).results;
   const rival = await db.prepare(`SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND status IN ('pending', 'review') AND id <> ?`).bind(ref, claim.id).first();
@@ -491,8 +471,26 @@ export async function grantCheck(env: Env, claim: Claim) {
     ...(seenAt && (Date.parse(seenAt) < opened || Date.parse(seenAt) > opened + CLOCK_SKEW_MS + config(env).windowHours * 3600_000) ? ['outside_payment_window'] : []),
   ];
   const account = official?.receiver_suffix ?? accounts.find((a) => sms?.account_ref?.endsWith(a)) ?? null;
-  return { blocked: block(), basis, warnings, credit, official, linked, sms, account, accounts };
+  return { blocked: block(), basis, warnings, credit, official, linked, sms, account, accounts, picked: !!picked };
 }
+
+/**
+ * What grantCheck found, still true as the decision is written: my running hold, no rival for the reference, the official receipt exactly
+ * as read, and no SMS tied to the case (read by the check, or arrived or reserved since) that would block it. Shared by Grant and the Advanced form.
+ */
+const intact = (actor: string, c: Claim, g: Awaited<ReturnType<typeof grantCheck>>, creditId: string): Guard =>
+  allOf(
+    stillMine(c.id, actor),
+    {
+      sql: `NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
+      AND coalesce((SELECT ${SNAP} FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?), '') = ?
+      AND NOT EXISTS (SELECT 1 FROM sms_candidates s LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
+        WHERE s.provider = 'cbe' AND (s.id IN (SELECT value FROM json_each(?)) OR s.reference_norm = ? OR s.credit_id = ?${g.picked ? '' : ` OR (s.reserved_for = ? AND ${RUNS('s.reserved_until')})`})
+          AND (s.amount_minor <> ? OR s.direction = 'outgoing' OR s.verification_status = 'rejected' OR s.credit_id <> ? OR coalesce(m.reference_norm, s.reference_norm) <> ?
+            OR m.verification_status IN ('conflict', 'ineligible', 'rejected') OR (s.account_ref <> '' AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE s.account_ref LIKE '%' || value))))`,
+      binds: [c.reference_norm, c.id, c.reference_norm, g.official?.snap ?? '', JSON.stringify(g.linked.map((s) => s.id)), c.reference_norm, creditId, ...(g.picked ? [] : [c.id]), c.price_minor, creditId, c.reference_norm, JSON.stringify(g.accounts)],
+    },
+  );
 
 /** The official CBE link of each SMS (taken from the merchant's SMS text only, never from the customer) and what that receipt said, if it was read. */
 export async function smsReceipts(env: Env, ids: string[]) {
@@ -541,21 +539,8 @@ async function grantOnce(env: Env, actor: string, claimId: string, earlier?: 'me
   if (earlier && earlier !== 'attestation' && g.basis === 'attestation') return { error: 'sms_not_available' as const };
   const now = nowIso();
   const creditId = g.credit?.id ?? randomId('k_');
-  // Everything another person or the phone can overturn meanwhile, checked again as the batch starts (decide): my running hold, no rival
-  // for the reference, the official receipt exactly as read above, no SMS tied to the case (read above, arrived or reserved since) that
-  // would block it, and the SMS this grant uses still usable. The credit and the money: the allocation guard.
-  const ok = allOf(
-    stillMine(claimId, actor),
-    uncontested(claimId, c.reference_norm, g.official?.snap ?? ''),
-    {
-      sql: `NOT EXISTS (SELECT 1 FROM sms_candidates s LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
-        WHERE s.provider = 'cbe' AND (s.id IN (SELECT value FROM json_each(?)) OR s.reference_norm = ? OR s.credit_id = ? OR (s.reserved_for = ? AND ${RUNS('s.reserved_until')}))
-          AND (s.amount_minor <> ? OR s.direction = 'outgoing' OR s.verification_status = 'rejected' OR s.credit_id <> ? OR coalesce(m.reference_norm, s.reference_norm) <> ?
-            OR m.verification_status IN ('conflict', 'ineligible', 'rejected') OR (s.account_ref <> '' AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE s.account_ref LIKE '%' || value))))`,
-      binds: [JSON.stringify(g.linked.map((s) => s.id)), c.reference_norm, creditId, claimId, c.price_minor, creditId, c.reference_norm, JSON.stringify(g.accounts)],
-    },
-    ...(g.sms ? [smsUsable(g.sms.id, { sql: `(s.reserved_for = ? AND ${RUNS('s.reserved_until')})${g.sms.exact ? ` OR ${NO_ONE_HOLDS}` : ''}`, binds: [claimId] })] : []),
-  );
+  // Checked again as the batch starts (decide), with the SMS this grant uses still usable. The credit and the money: the allocation guard.
+  const ok = allOf(intact(actor, c, g, creditId), ...(g.sms ? [smsUsable(g.sms.id, { sql: `(s.reserved_for = ? AND ${RUNS('s.reserved_until')})${g.sms.exact ? ` OR ${NO_ONE_HOLDS}` : ''}`, binds: [claimId] })] : []));
   const evidence = {
     approvalSource: 'human_verification',
     basis: g.basis,
