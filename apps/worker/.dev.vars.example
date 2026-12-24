@@ -19,6 +19,8 @@ EMAIL_MODE=mock
 INFLUENCER_1_EMAIL=influencer1@example.invalid
 # Real delivery (production only, see docs/runbooks/email-production-configuration.md). Never set these locally:
 # EMAIL_MODE=resend, EMAIL_LIVE_ENABLED=true, EMAIL_FROM="M_S Trading <reports@your-verified-domain>", RESEND_API_KEY (Worker secret)
+# MC-039D: locally the influencer programme stays on, so the smoke test and the demos keep exercising it. Commercial deployments: "false".
+INFLUENCER_PROGRAM_ENABLED=true
 # Commercial names default to Kmoney (affiliate link) and Bertemios (questionnaire) (007C WO-209); override only if they change.
 # INFLUENCER_1_NAME=
 # INFLUENCER_2_NAME=

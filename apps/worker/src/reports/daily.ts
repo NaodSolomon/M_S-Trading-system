@@ -290,7 +290,8 @@ interface ReportRow {
 
 /** Delivers due reports. With delivery disabled nothing changes: rows stay queued and visible as pending. */
 export async function deliverDailyReports(env: Env, limit = 10): Promise<{ delivered: number; failed: number }> {
-  const transport = reportModeOf(config(env)) === 'daily' ? emailTransport(env) : null; // 016A: queued daily rows wait while the demonstration runs
+  const cfg = config(env);
+  const transport = cfg.influencerProgram && reportModeOf(cfg) === 'daily' ? emailTransport(env) : null; // 016A, 039D: queued daily rows wait while the demonstration runs or the programme is off
   if (!transport) return { delivered: 0, failed: 0 };
   const db = env.DB;
   const recipient = env.INFLUENCER_1_EMAIL?.trim();

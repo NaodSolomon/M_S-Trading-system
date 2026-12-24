@@ -38,6 +38,9 @@ export function makeEnv(overrides: Partial<Env> = {}) {
     // MC-INTEGRATED-RELEASE-022: PDF receipts ship OFF. The earlier PDF suites keep running with PDF explicitly enabled;
     // the shipped default (off: no download, no OCR, no claim) is tested in tests/e2e/integrated-022.test.ts.
     PDF_RECEIPT_ENABLED: 'true',
+    // MC-039D: the influencer programme ships OFF. The earlier suites keep testing the retained implementation with it on;
+    // the shipped default (off, or not set) is tested in tests/e2e/influencer-off-039.test.ts.
+    INFLUENCER_PROGRAM_ENABLED: 'true',
     ...overrides,
   };
   return { env, db: DB };

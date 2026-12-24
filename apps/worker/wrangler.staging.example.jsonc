@@ -40,6 +40,8 @@
     "MASTERCLASS_CHAT_ID": "",
     // The workers.dev origin of this Worker (dashboard sign-in links).
     "PUBLIC_BASE_URL": "https://ms-trading-enrollment-staging.REPLACE_WORKERS_SUBDOMAIN.workers.dev",
+    // MC-039D (founder decision): "true" brings back the questionnaire, referral links, influencer prices, commission and reports.
+    "INFLUENCER_PROGRAM_ENABLED": "false",
     "INFLUENCER_1_NAME": "Kmoney",
     "INFLUENCER_2_NAME": "Bertemios",
     "SUPPORT_CONTACT": "@M_STrading_MASTERCLASS, @M_STrading2",

@@ -11,6 +11,7 @@ Design: `docs/architecture/daily-influencer-reporting.md`.
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `INFLUENCER_PROGRAM_ENABLED` | off | must be `true`, or no report is generated or sent (MC-039D) |
 | `INFLUENCER_REPORT_ENABLED` | on | `false` stops generating new reports |
 | `EMAIL_MODE` | unset (disabled) | `mock`: simulated delivery, recorded as SIMULATED. `resend`: real delivery, but only when `EMAIL_LIVE_ENABLED=true`, `RESEND_API_KEY`, a real `EMAIL_FROM` and a non-placeholder `INFLUENCER_1_EMAIL` are all set; otherwise nothing is sent. Unset or anything else: nothing is delivered (fail closed) |
 | `INFLUENCER_1_EMAIL` | unset | the recipient. Unset: reports are generated and then marked skipped (`no_recipient_configured`) |

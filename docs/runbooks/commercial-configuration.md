@@ -29,6 +29,7 @@ Owner-operated. Nothing here was run. Every value marked **OWNER** is supplied b
 | `DEMO_RESET_ON_START` | `true` only during demonstrations | `false` (ignored in production anyway) | fixed |
 | `RECEIPT_PROCESSOR_TOKEN` (32+) | secret, same value on the processor | secret | OWNER |
 | Processor `MANAGED_OCR` (processor.env) | unset (local OCR only) | `mistral` **only** after the written privacy authorization (checks P1..P6 in `mistral-ocr-acceptance.md`), plus `MISTRAL_API_KEY` and the daily/monthly limits | OWNER decision |
+| `INFLUENCER_PROGRAM_ENABLED` | `false` | `false`; `true` only when the client works with an influencer again (`payment-live-recovery-039.md`, part C) | FOUNDER decision D-127 |
 | `INFLUENCER_1_NAME`, `INFLUENCER_2_NAME` | `Kmoney`, `Bertemios` | same | confirmed |
 | `INFLUENCER_1_EMAIL` | the founder's own address | `kennayoseph@gmail.com` (secret) | confirmed |
 | `EMAIL_TEST_RECIPIENT` | the founder's own address (only for a live email test) | **absent** | fixed |

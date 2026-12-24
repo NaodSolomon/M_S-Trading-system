@@ -32,8 +32,13 @@ export async function replayModeOf(env: Env, tgId: string): Promise<ReplayMode |
   // 034A: the owner's Testing tools reset uses the same reselect/replay states; both settings are off (and refused) in production.
   if (!cfg.demoReset && !cfg.testReset) return null; // setting off, missing, malformed or production: ordinary behaviour, whatever is left in settings
   const v = await getSetting(env.DB, replayKey(tgId));
+  // 039D: an unpaid enrollment agreed at a lower (influencer) price keeps it; the reset would register it again at the single price.
+  if (v === 'reselect' && !cfg.influencerProgram && (await agreedLowerPrice(env.DB, tgId))) return null;
   return v === 'reselect' || v === 'replay' ? v : null;
 }
+
+const agreedLowerPrice = (db: D1Database, tgId: string) =>
+  db.prepare('SELECT 1 FROM enrollments e JOIN participants p ON p.id = e.participant_id JOIN campaigns c ON c.id = e.campaign_id WHERE p.telegram_user_id = ? AND e.price_minor < c.direct_price_minor').bind(tgId).first();
 
 export function participantByTelegram(db: D1Database, tgId: string) {
   return db.prepare('SELECT id, telegram_user_id, acquisition_source, attribution_method, attribution_affiliate_id, language FROM participants WHERE telegram_user_id = ?').bind(tgId).first<ParticipantRow>();
@@ -46,7 +51,7 @@ export async function ensureParticipant(db: D1Database, tgId: string): Promise<P
 }
 
 /** Records a source only if none exists yet. Returns true if this call set it. */
-export async function recordFirstTouch(db: D1Database, participantId: string, source: SelfReportSource | 'influencer1', method: 'affiliate_link' | 'self_reported', affiliateId: string | null = null) {
+export async function recordFirstTouch(db: D1Database, participantId: string, source: SelfReportSource | 'influencer1', method: 'affiliate_link' | 'self_reported' | null, affiliateId: string | null = null) {
   const r = await db.batch([
     db
       .prepare(`UPDATE participants SET acquisition_source = ?, attribution_method = ?, attribution_affiliate_id = ?, source_selected_at = ? WHERE id = ? AND acquisition_source IS NULL`)
@@ -57,6 +62,9 @@ export async function recordFirstTouch(db: D1Database, participantId: string, so
 }
 
 export const categoryOfRow = (p: Pick<ParticipantRow, 'acquisition_source' | 'attribution_method'> | null): Category => categoryOf(p?.acquisition_source, p?.attribution_method);
+
+/** What a new registration is priced and attributed as. 039D: with the influencer programme off, M_S Trading for everyone; the participant's own record stays. */
+export const registrationCategory = (env: Env, p: Pick<ParticipantRow, 'acquisition_source' | 'attribution_method'>): Category => (config(env).influencerProgram ? categoryOfRow(p) : 'client_ads');
 
 export function priceOf(env: Env, camp: CampaignPrices, category: Category) {
   return priceForCategory(camp, category, config(env).discountCategories);

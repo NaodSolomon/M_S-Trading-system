@@ -387,6 +387,7 @@ function renderOperations(o) {
     kpi('Last simulated delivery', when(e.lastSimulatedDelivery), null, 'text'), kpi('Last real delivery', when(e.lastRealDelivery), null, 'text'), kpi('Reports needing attention', e.needsAttention), kpi('Queued reports', e.queued)));
   s.append(sec('Safety flags'), el('div', { class: 'panel status' },
     row('Payment flow', 'Customers can submit payment claims (registration is open independently)', pill(o.flags.paymentFlow ? 'On' : 'Off', o.flags.paymentFlow ? 'warn' : 'ok')),
+    row('Influencer program', 'Questionnaire, referral links, influencer price, commission and reports', pill(o.flags.influencerProgram ? 'On' : 'Off', 'neutral')),
     row('Test payment events', 'Messages from test senders', pill(o.flags.syntheticEventsAllowed ? 'Allowed (test)' : 'Refused', o.flags.syntheticEventsAllowed ? 'warn' : 'ok')),
     row('Automatic matching', 'CBE ' + (o.flags.autoMatch.cbe ? 'on' : 'off') + ' · Telebirr ' + (o.flags.autoMatch.telebirr ? 'on' : 'off'), pill(o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'On' : 'Off', o.flags.autoMatch.cbe || o.flags.autoMatch.telebirr ? 'warn' : 'ok')),
     row('Telegram mode', 'How the bot talks to Telegram', pill(o.flags.telegramMode, 'neutral'))));

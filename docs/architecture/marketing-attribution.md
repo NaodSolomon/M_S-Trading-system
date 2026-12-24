@@ -2,6 +2,15 @@
 
 Status: implemented and tested locally with synthetic data. MC-INTEGRATION-005A applied the owner's final decisions (D21–D24 in `docs/decisions/REGISTER.md`). This is an owner-requested change of rules (MC-CHG-001), not a defect fix: the MC-INTEGRATION-004 model followed the earlier requirements.
 
+## Programme switch (MC-039D, D-127): off since December 2026
+
+`INFLUENCER_PROGRAM_ENABLED` must be exactly `"true"`. Anything else, including not set, is off. The rest of this page describes the programme while it is on. While it is off:
+
+- There is no question and no influencer button. `/start ref_<CODE>` is an ordinary start. A button of an older questionnaire records nothing and leads to the offer.
+- Every new enrollment pays the direct price (3,150 ETB, shown against 3,300 ETB) with `pricing_basis = client_ads` and no affiliate. The participant is recorded as `client_ads` without a method, because nobody was asked.
+- No commission row and no influencer report is created, also not for enrollments made through a link before the switch.
+- Existing enrollments keep their agreed price. Sources, commissions and reports already recorded are not changed.
+
 ## Active sources (exactly three)
 
 | Category | How it is established | `acquisition_source` / `attribution_method` | Fee | Commission evidence |

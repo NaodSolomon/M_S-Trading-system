@@ -1,6 +1,6 @@
 // Telegram webhook: secret-authenticated, update_id-deduplicated. The bot never solicits payment.
 import type { Hono } from 'hono';
-import { audit, isTelegramUserId, outboxStmt, randomId, timingSafeEqual, type Env } from '../core.ts';
+import { audit, config, isTelegramUserId, outboxStmt, randomId, timingSafeEqual, type Env } from '../core.ts';
 import { commands, isAdmin, videoIdentifier } from '../admin/index.ts';
 import { syncAdminMenu } from '../admin/menu.ts';
 import { handleJoinRequest, type JoinRequest } from '../access/index.ts';
@@ -112,7 +112,8 @@ async function handleCallback(env: Env, cb: NonNullable<Update['callback_query']
   const from = String(cb.from.id);
   const who = { id: from, name: nameOf(cb.from) };
   const privateOwn = cb.message?.chat.type === 'private' && String(cb.message.chat.id) === from && !cb.from.is_bot;
-  const data = cb.data ?? '';
+  // 039D: an answer to a questionnaire sent before the influencer programme was switched off records nothing; registration goes on.
+  const data = cb.data?.startsWith('src:') && !config(env).influencerProgram ? 'n:register' : (cb.data ?? '');
   let toast: string | undefined;
   let out: BotReply | null = null;
   if (privateOwn && data.startsWith('src:')) {

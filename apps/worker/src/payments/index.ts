@@ -118,7 +118,8 @@ export async function allocate(
     .prepare('SELECT e.pricing_basis, e.affiliate_id, e.price_minor FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ?')
     .bind(a.claimId)
     .first<{ pricing_basis: string | null; affiliate_id: string | null; price_minor: number }>();
-  const terms = enr ? affiliateCommission(enr) : null;
+  const { influencerProgram, reportMode } = config(env); // 039D: programme off: no new commission and no influencer report
+  const terms = enr && influencerProgram ? affiliateCommission(enr) : null;
   const results = await db.batch([
     ...before,
     db
@@ -150,7 +151,7 @@ export async function allocate(
       .bind(now, a.actor, a.claimId, JSON.stringify({ creditId: a.creditId, method: a.method, reason, allocationId }), allocationId),
     // MC-CUSTOMER-FLOW-AND-REPORTING-016A, TEMPORARY demonstration mode: one report email per confirmed influencer payment, queued
     // with the allocation (never without it) and sent by the outbox, so an email failure cannot touch the payment or the invitation.
-    ...(config(env).reportMode === 'per_payment'
+    ...(influencerProgram && reportMode === 'per_payment'
       ? [
           db
             .prepare(

@@ -140,7 +140,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
         needsAttention: await one(`SELECT count(*) n FROM influencer_reports WHERE status IN ('failed', 'ambiguous')`),
         queued: await one(`SELECT count(*) n FROM influencer_reports WHERE status = 'pending'`),
       },
-      flags: { paymentFlow: cfg.paymentFlow, syntheticEventsAllowed: cfg.allowSynthetic, autoMatch: cfg.autoMatchEnv, telegramMode: c.env.TELEGRAM_MODE ?? 'disabled' },
+      flags: { influencerProgram: cfg.influencerProgram, paymentFlow: cfg.paymentFlow, syntheticEventsAllowed: cfg.allowSynthetic, autoMatch: cfg.autoMatchEnv, telegramMode: c.env.TELEGRAM_MODE ?? 'disabled' },
       missingConfig: missingConfig(c.env),
     });
   });

@@ -2,7 +2,7 @@
 // also used it was removed (WO-098); tests reach it through tests/helpers/enrollment-harness.ts.
 import { isUnresolvedReference, normalizePayerHint, normalizeReference, type Provider } from '@mc/domain';
 import { auditStmt, clock, config, getCampaign, nowIso, randomId, sha256Hex, type Campaign, type Env } from '../core.ts';
-import { categoryOfRow, priceOf, type ParticipantRow } from '../attribution/index.ts';
+import { priceOf, recordFirstTouch, registrationCategory, type ParticipantRow } from '../attribution/index.ts';
 import { manualCbeOn, tryMatchClaim, verificationAvailable } from '../payments/index.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -23,7 +23,7 @@ export const unusedKeyHash = () => sha256Hex(crypto.getRandomValues(new Uint8Arr
  * second call returns created=false and changes nothing.
  */
 export async function createEnrollment(env: Env, camp: Campaign, participant: ParticipantRow, keyHash: string, actor: string) {
-  const category = categoryOfRow(participant);
+  const category = registrationCategory(env, participant);
   if (category === 'pending') return { error: 'source_required' as const };
   const enrollmentId = randomId('e_');
   const db = env.DB;
@@ -34,9 +34,15 @@ export async function createEnrollment(env: Env, camp: Campaign, participant: Pa
     )
     .bind(enrollmentId, camp.id, participant.id, category === 'influencer1_link' ? participant.attribution_affiliate_id : null, priceOf(env, camp, category), keyHash, nowIso(), category)
     .run();
-  if (ins.meta.changes === 1) await auditStmt(db, actor, 'enrollment_created', enrollmentId, { pricingBasis: category }).run();
+  if (ins.meta.changes === 1) {
+    await auditStmt(db, actor, 'enrollment_created', enrollmentId, { pricingBasis: category }).run();
+    await recordUnasked(db, participant);
+  }
   return { created: ins.meta.changes === 1 };
 }
+
+/** 039D: with the influencer programme off nobody is asked for a source. The reports count the registration under M_S Trading; no method, so no answer is claimed. */
+const recordUnasked = async (db: D1Database, p: ParticipantRow) => p.acquisition_source || (await recordFirstTouch(db, p.id, 'client_ads', null));
 
 /**
  * MC-LIVE-TESTING-018B, DEMONSTRATION RESET ONLY (the caller checks DEMO_RESET_ON_START, which is never true in production): re-prices an
@@ -47,7 +53,7 @@ export async function createEnrollment(env: Env, camp: Campaign, participant: Pa
  * or the database refused).
  */
 export async function reselectEnrollment(env: Env, camp: Campaign, participant: ParticipantRow, actor: string): Promise<'changed' | 'refused'> {
-  const category = categoryOfRow(participant);
+  const category = registrationCategory(env, participant);
   const db = env.DB;
   const e = await db.prepare(`SELECT id, price_minor, pricing_basis FROM enrollments WHERE participant_id = ? AND campaign_id = ? AND status = 'pending_payment'`).bind(participant.id, camp.id).first<{ id: string; price_minor: number; pricing_basis: string | null }>();
   if (category === 'pending' || !e) return 'refused';
@@ -63,6 +69,7 @@ export async function reselectEnrollment(env: Env, camp: Campaign, participant: 
     ]);
     if (r[1]!.meta.changes !== 1) return 'refused';
     await auditStmt(db, actor, 'enrollment_reselected', e.id, { demo: true, from: { basis: e.pricing_basis, priceMinor: e.price_minor }, to: { basis: category, priceMinor: price } }).run();
+    await recordUnasked(db, participant);
     return 'changed';
   } catch {
     return 'refused'; // a trigger said no (claim open, not unpaid) or migration 0014 is not applied

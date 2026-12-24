@@ -58,6 +58,9 @@ export interface Env {
   SUPPORT_TICKETS_ENABLED?: string; // 'true': two-way support tickets (007C WO-220..225); otherwise the contact line only
   DASHBOARD_ROLES?: string; // 'tgid:role,...' with role owner | finance | support | viewer (007C WO-223)
   INFLUENCER_2_NAME?: string;
+  // 039D: only 'true' runs the influencer programme (Kmoney, Bertemios). Otherwise: no questionnaire, no referral, no influencer price,
+  // commission or report; every new enrollment pays the direct price. Nothing is deleted, so 'true' brings all of it back.
+  INFLUENCER_PROGRAM_ENABLED?: string;
   DISCOUNT_CATEGORIES?: string; // default: influencer1_link,influencer2 (+ legacy_influencer1_self, D22)
   // Daily Influencer 1 report (WO-047..049)
   EMAIL_TEST_RECIPIENT?: string; // non-production only: the one address real email may reach; production ignores it
@@ -104,6 +107,7 @@ export function config(env: Env) {
   const production = env.ENVIRONMENT === 'production';
   // SEC-05: synthetic payments only where the environment says it is local or test; unset or misspelled refuses them.
   const devLike = env.ENVIRONMENT === 'local' || env.ENVIRONMENT === 'test';
+  const influencerProgram = env.INFLUENCER_PROGRAM_ENABLED === 'true';
   return {
     production,
     paymentFlow: env.PAYMENT_FLOW_ENABLED === 'true',
@@ -131,10 +135,11 @@ export function config(env: Env) {
         .map((e) => e.split(':').map((s) => s.trim()))
         .filter(([id, role]) => /^[1-9][0-9]*$/.test(id ?? '') && (DASHBOARD_ROLE_NAMES as readonly string[]).includes(role ?? '')),
     ) as Record<string, DashboardRole>,
-    discountCategories: env.DISCOUNT_CATEGORIES === undefined ? DEFAULT_DISCOUNT_CATEGORIES : (list(env.DISCOUNT_CATEGORIES).filter((c) => (CATEGORIES as readonly string[]).includes(c)) as Category[]),
+    influencerProgram,
+    discountCategories: !influencerProgram ? [] : env.DISCOUNT_CATEGORIES === undefined ? DEFAULT_DISCOUNT_CATEGORIES : (list(env.DISCOUNT_CATEGORIES).filter((c) => (CATEGORIES as readonly string[]).includes(c)) as Category[]),
     // Founder-approved commercial names (007C WO-209); stable internal ids stay influencer1/influencer2.
     influencerNames: { influencer1: env.INFLUENCER_1_NAME?.trim() || 'Kmoney', influencer2: env.INFLUENCER_2_NAME?.trim() || 'Bertemios' },
-    reportEnabled: env.INFLUENCER_REPORT_ENABLED !== 'false',
+    reportEnabled: influencerProgram && env.INFLUENCER_REPORT_ENABLED !== 'false',
     // Production is always daily (022): a leftover per_payment setting is named by missingConfig and never queues per-payment mail.
     reportMode: env.INFLUENCER_REPORT_MODE === 'per_payment' && !production ? ('per_payment' as const) : ('daily' as const),
     supportTickets: env.SUPPORT_TICKETS_ENABLED === 'true',
@@ -259,7 +264,7 @@ export function missingConfig(env: Env): string[] {
   if (!env.PAYMENT_INSTRUCTIONS) out.push('PAYMENT_INSTRUCTIONS');
   if (!env.PAYMENT_INSTRUCTIONS_AM) out.push('PAYMENT_INSTRUCTIONS_AM');
   if (!cfg.receiptToken) out.push('RECEIPT_PROCESSOR_TOKEN (32+ characters)');
-  if (!env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');
+  if (cfg.influencerProgram && !env.INFLUENCER_1_EMAIL) out.push('INFLUENCER_1_EMAIL');
   if (!cfg.viewers.length) out.push('DASHBOARD_VIEWER_IDS');
   if (!env.ENVIRONMENT) out.push('ENVIRONMENT (unset: synthetic payments are refused)');
   if (env.ALLOW_SYNTHETIC_EVENTS === 'true' && !cfg.allowSynthetic) out.push(`ALLOW_SYNTHETIC_EVENTS is ignored outside local/test`);

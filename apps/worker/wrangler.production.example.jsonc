@@ -46,6 +46,8 @@
     "MASTERCLASS_VIDEO_FILE_ID": "",
     "MASTERCLASS_VIDEO_PUBLIC": "false",
     "MERCHANT_SMS_SENDERS": "",
+    // MC-039D (founder decision): "true" brings back the questionnaire, referral links, influencer prices, commission and reports.
+    "INFLUENCER_PROGRAM_ENABLED": "false",
     "INFLUENCER_1_NAME": "Kmoney",
     "INFLUENCER_2_NAME": "Bertemios",
     "SUPPORT_CONTACT": "@M_STrading_MASTERCLASS, @M_STrading2",

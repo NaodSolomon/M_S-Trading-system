@@ -122,6 +122,7 @@ export const commands: Record<string, Command> = {
         `Last activity: ${lastUpdate ? addisLong(lastUpdate) : 'None'}`,
         '',
         `Payment collection: ${cfg.paymentFlow ? 'Enabled' : 'Disabled'}`,
+        `Influencer program: ${cfg.influencerProgram ? 'Enabled' : 'Disabled (one price, no questionnaire, referral or commission)'}`,
         // MC-CRITICAL-PAYMENT-AUDIT-013: the EFFECTIVE policy with its reason. "Disabled" names the switch that is off
         // (the runtime /automatch switch is stored in the database and overrides the deployed flags); "NOT READY" names what
         // still stops every approval (templates, phone, telebirr link, processor).
@@ -236,8 +237,9 @@ export const commands: Record<string, Command> = {
     if (!bot) return 'The bot username is not configured.';
     const rows = await env.DB.prepare(`SELECT a.code, a.display_name FROM affiliates a JOIN campaigns c ON c.id = a.campaign_id WHERE a.active = 1 AND c.status = 'active' ORDER BY a.code`).all<{ code: string; display_name: string }>();
     if (!rows.results.length) return 'No active affiliate link.';
+    const off = config(env).influencerProgram ? '' : '⚠️ The influencer program is off: these links open the bot, without a discount, referral or commission.\n\n';
     return html(
-      rows.results
+      off + rows.results
         .map((a) => {
           const link = `https://t.me/${bot}?start=ref_${a.code}`;
           return `<b>${esc(a.display_name)} Affiliate Link</b>\n\n<a href="${esc(link)}">${esc(link)}</a>`;

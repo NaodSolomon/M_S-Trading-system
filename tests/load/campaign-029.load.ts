@@ -55,6 +55,7 @@ const STAGING: Partial<Env> = {
   MERCHANT_SMS_EXTRACTION: 'mistral',
   EMAIL_MODE: 'mock',
   INFLUENCER_REPORT_ENABLED: 'true',
+  INFLUENCER_PROGRAM_ENABLED: 'true',
   INFLUENCER_REPORT_MODE: 'per_payment', // staging demonstration: one (mock) report email per influencer payment
   EMAIL_TEST_RECIPIENT: 'demo-recipient@mail.test',
   INFLUENCER_1_EMAIL: 'demo-recipient@mail.test',

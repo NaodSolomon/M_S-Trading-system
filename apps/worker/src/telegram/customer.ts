@@ -8,7 +8,7 @@ import { isUnresolvedReference, maskId, normalizeReference, type Provider } from
 import { clock, config, getCampaign, getSetting, nowIso, outboxStmt, randomId, setSetting, type Campaign, type Env, type Guard } from '../core.ts';
 import { customerInvite, type CustomerInvite } from '../access/index.ts';
 import { CAMPAIGN_TITLE, referencePrice } from '@mc/domain';
-import { categoryOfRow, ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, replayChoiceKey, replayKey, replayModeOf, type ParticipantRow, type ReplayMode } from '../attribution/index.ts';
+import { ensureParticipant, openPrompt, participantByTelegram, priceOf, recordFirstTouch, registrationCategory, replayChoiceKey, replayKey, replayModeOf, type ParticipantRow, type ReplayMode } from '../attribution/index.ts';
 import { createEnrollment, enrollmentOpen, reselectEnrollment, registrationOpen, submitClaim, unusedKeyHash, type ClaimEvidence } from '../enrollment/service.ts';
 import { attachmentOf, cancelReceiptJob, jobFields, outcomeOf, queueFlowNotice, queueReceipt, type ReceiptResult } from '../receipts/index.ts';
 import { addisDateTime, birr, isLang, label, t, type ButtonKey, type Lang, type MessageKey, type Vars } from './messages.ts';
@@ -117,7 +117,7 @@ export async function resetJourney(env: Env, tgId: string, actor: string, action
     return 'busy';
   }
   const mode: ReplayMode | null = !e ? null : e.status === 'pending_payment' ? 'reselect' : 'replay';
-  const clearSource = mode !== 'replay';
+  const clearSource = mode !== 'replay' && config(env).influencerProgram; // 039D: programme off = never asked again, so the recorded source stays
   const idle = `AND NOT (${BUSY})`;
   const r = await env.DB.batch([
     env.DB.prepare(`INSERT INTO audit_log (at, actor, action, subject, detail) SELECT ?, ?, ?, ?, ? WHERE NOT (${BUSY})`)
@@ -153,7 +153,7 @@ async function start(env: Env, who: Who, args: string[]): Promise<BotReply> {
   if (config(env).demoReset) await demoReset(env, who.id);
   let p = await ensureParticipant(db, who.id);
   let badLink = false;
-  if (camp && args[0]) {
+  if (camp && args[0] && config(env).influencerProgram) { // 039D: programme off: a shared link is an ordinary start
     // A valid Influencer 1 link is recorded on first touch, before the language step, so it can never be lost.
     const m = REF_PAYLOAD.exec(args[0]);
     const aff = m ? await db.prepare('SELECT id FROM affiliates WHERE campaign_id = ? AND code = ? AND active = 1').bind(camp.id, m[1]!.toUpperCase()).first<{ id: string }>() : null;
@@ -186,6 +186,9 @@ async function askSource(ctx: Ctx, camp: Campaign, key: MessageKey): Promise<Bot
   return { ...r, reply_markup: await openPrompt(ctx.env, ctx.who.id, camp.id) };
 }
 
+/** 039D: the questionnaire is skipped while the influencer programme is off. */
+const mustAsk = (ctx: Ctx, p: ParticipantRow) => !p.acquisition_source && config(ctx.env).influencerProgram;
+
 /**
  * Registration step 1 (source known, from the link or the answer): the approved discount message for that source, with
  * a button that completes the registration. Nothing is created yet, so an unregistered account can still be restarted.
@@ -194,12 +197,13 @@ async function askSource(ctx: Ctx, camp: Campaign, key: MessageKey): Promise<Bot
  */
 async function discountView(ctx: Ctx, camp: Campaign, p: ParticipantRow): Promise<BotReply> {
   if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
-  const price = priceOf(ctx.env, camp, categoryOfRow(p));
+  const category = registrationCategory(ctx.env, p);
+  const price = priceOf(ctx.env, camp, category);
   const reference = referencePrice(camp);
-  const key = ({ influencer1_link: 'discount_kmoney', influencer2: 'discount_bertemios', client_ads: 'discount_ms' } as Record<string, MessageKey>)[categoryOfRow(p)];
+  const key = ({ influencer1_link: 'discount_kmoney', influencer2: 'discount_bertemios', client_ads: 'discount_ms' } as Record<string, MessageKey>)[category];
   const fee = birr(price);
   const announce = key && price < reference ? msg(ctx, key, { standard_fee: birr(reference), discount: birr(reference - price), fee }) : msg(ctx, 'fee', { fee });
-  return view(ctx, announce, [[nav(ctx.lang, 'complete', 'complete')], supportRow(ctx)]);
+  return view(ctx, announce, [[nav(ctx.lang, 'complete', config(ctx.env).influencerProgram ? 'complete' : 'confirm')], supportRow(ctx)]);
 }
 
 /** Registration step 2 (Complete Registration): creates the enrollment at the frozen category price and confirms it. No payment is involved. */
@@ -215,13 +219,13 @@ async function completeRegistration(ctx: Ctx): Promise<BotReply> {
       if (mode) await setSetting(db, replayKey(ctx.who.id), 'none'); // the paid replay ends here: nothing was changed
       return status(ctx); // a repeated press creates nothing and announces nothing twice
     }
-    if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
+    if (mustAsk(ctx, p)) return askSource(ctx, camp, 'register_needs_source');
     if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
     const done = await reselectEnrollment(ctx.env, camp, p, `tg:${ctx.who.id}`); // unpaid demonstration enrollment: re-priced for the new category; 'refused' leaves it as it was
     await setSetting(db, replayKey(ctx.who.id), 'none'); // the demonstration journey ends here
     return done === 'changed' ? registeredView(ctx, (await enrollmentOf(ctx.env, ctx.who.id))!) : status(ctx);
   }
-  if (!p.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
+  if (mustAsk(ctx, p)) return askSource(ctx, camp, 'register_needs_source');
   if (!registrationOpen(camp)) return view(ctx, msg(ctx, 'registration_closed'), [[nav(ctx.lang, 'menu', 'menu'), nav(ctx.lang, 'support', 'support')]]);
   const made = await createEnrollment(ctx.env, camp, p, await unusedKeyHash(), `tg:${ctx.who.id}`);
   if ('error' in made) return askSource(ctx, camp, 'register_needs_source');
@@ -396,7 +400,7 @@ async function register(ctx: Ctx): Promise<BotReply> {
   if (enrolled && !mode) return status(ctx);
   const q = mode === 'replay' ? await replayParticipant(ctx.env, p) : p; // a paid customer's own attribution is neither shown as the choice nor changed
   if (registrationOpen(camp)) await introVideo(ctx, true); // Register Now: the introduction video first, then the flow continues (no registration, no price yet)
-  if (!q.acquisition_source) return askSource(ctx, camp, 'register_needs_source');
+  if (mustAsk(ctx, q)) return askSource(ctx, camp, 'register_needs_source');
   return discountView(ctx, camp, q);
 }
 
@@ -926,7 +930,9 @@ export async function unknownCommand(env: Env, who: Who): Promise<BotReply> {
 type Handler = (ctx: Ctx) => Promise<BotReply> | BotReply;
 const NAV: Record<string, Handler> = {
   register,
-  complete: completeRegistration,
+  // 039D: an offer sent before the programme was switched off may show an influencer price: the current offer comes first.
+  complete: (ctx) => (config(ctx.env).influencerProgram ? completeRegistration(ctx) : register(ctx)),
+  confirm: completeRegistration,
   video,
   about,
   support,
