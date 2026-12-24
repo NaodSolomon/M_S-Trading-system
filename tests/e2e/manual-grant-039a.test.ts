@@ -515,6 +515,48 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     expect(untouched()).toEqual([NOTHING, 1, 0, 0]);
   });
 
+  it('checked again inside the write: every SMS tied to the case, not only the one the grant uses, and one that arrives meanwhile', async () => {
+    await manualMode();
+    const smsRow = (sql: string, ...b: (string | number)[]) => db.raw.prepare(`UPDATE sms_candidates SET ${sql} WHERE id = ?`).run(...b, lastSms());
+    const FT = (i: number) => `FT26SYN06${String(i).padStart(2, '0')}A`;
+    /** What changes about the newest SMS while the grant is about to write, and the reason the reviewer then sees. */
+    const cases: [string, 'tied' | 'arrives', (ref: string) => unknown][] = [
+      ['evidence_disputed', 'tied', () => db.raw.prepare(`UPDATE merchant_transactions SET verification_status = 'conflict' WHERE sms_candidate_id = ?`).run(lastSms())],
+      ['evidence_disputed', 'tied', () => smsRow(`verification_status = 'rejected'`)],
+      ['insufficient_amount', 'arrives', (r) => smsRow(`reference_norm = ?, amount_minor = 300000`, r)],
+      ['wrong_receiving_account', 'arrives', (r) => smsRow(`reference_norm = ?, account_ref = '9999'`, r)],
+      ['evidence_disputed', 'arrives', (r) => smsRow(`reference_norm = ?, direction = 'outgoing'`, r)],
+      ['reference_mismatch', 'tied', () => official('FT26SYN0997Z')],
+      ['sms_already_used', 'arrives', (r) => smsRow(`reference_norm = ?, credit_id = ?`, r, credit('FT26SYN0996Z', { status: 'allocated' }))],
+    ];
+    for (const [i, [reason, kind, change]] of cases.entries()) {
+      const ref = FT(i);
+      const c = await customer(`79394006${String(i).padStart(2, '0')}`, ref);
+      const k = credit(ref); // the grant uses this credit, so no SMS is "the" SMS
+      await sms();
+      if (kind === 'tied') {
+        await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });
+        await dash(rev, 'POST', `/cbe/sms/${lastSms()}/reserve`, { claimId: c.id, action: 'reserve' });
+      }
+      const B = pausedAt(env, ALLOCATE);
+      const late = grant(c.id, rev, B.env);
+      await B.reached;
+      change(ref);
+      B.release();
+      expect([i, (await late).json, money(), q(`SELECT status FROM incoming_credits WHERE id = ?`, k)]).toEqual([i, { error: reason }, NOTHING, { status: 'available' }]);
+    }
+    expect(n(`audit_log WHERE action = 'manual_access_granted'`)).toBe(0);
+
+    const c = await customer('7939400699', FT(99)); // two SMS tied to the case, nothing against it: the write's own changes do not stop it
+    credit(FT(99));
+    await sms();
+    smsRow(`reference_norm = ?`, FT(99));
+    await sms();
+    smsRow(`reference_norm = ?`, FT(99));
+    expect((await grant(c.id, rev)).json).toMatchObject({ ok: true });
+    expect([money(), n(`audit_log WHERE action = 'manual_access_granted'`)]).toEqual([ONCE, 1]);
+  });
+
   it('a rejection notice still waiting to be sent is dropped once the payment is approved, whoever queued it; without approval it is sent', async () => {
     const texts = (u: string) => mockTelegram.calls.filter((x) => x.method === 'sendMessage' && String(x.params.chat_id) === u).map((x) => String(x.params.text));
     const timeouts = (u: string) => texts(u).filter((x) => x === t('en', 'verification_timeout')).length;

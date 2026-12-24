@@ -437,7 +437,7 @@ export async function grantCheck(env: Env, claim: Claim) {
     ...(seenAt && (Date.parse(seenAt) < opened || Date.parse(seenAt) > opened + CLOCK_SKEW_MS + config(env).windowHours * 3600_000) ? ['outside_payment_window'] : []),
   ];
   const account = official?.receiver_suffix ?? accounts.find((a) => sms?.account_ref?.endsWith(a)) ?? null;
-  return { blocked: block(), basis, warnings, credit, official, linked, sms, account };
+  return { blocked: block(), basis, warnings, credit, official, linked, sms, account, accounts };
 }
 
 /** The official CBE link of each SMS (taken from the merchant's SMS text only, never from the customer) and what that receipt said, if it was read. */
@@ -483,13 +483,17 @@ async function grantOnce(env: Env, actor: string, claimId: string) {
   const now = nowIso();
   const creditId = g.credit?.id ?? randomId('k_');
   // The checks another person or the phone can overturn meanwhile, again inside the batch: my open case, no rival for the reference, the
-  // official receipt of this reference exactly as it was read above, the SMS's receipt not disputed or read as another payment. If false, every statement below writes nothing. The credit and the money: the allocation guard.
+  // official receipt of this reference exactly as it was read above, and no SMS tied to the case (those read above, or one that arrived since)
+  // that would block it. The SMS part reads only what this batch leaves true, because every statement below repeats it. If false, every statement below writes nothing. The credit and the money: the allocation guard.
   const mine = stillMine(claimId, actor);
   const ok: Guard = {
     sql: `${mine.sql} AND NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
       AND coalesce((SELECT ${SNAP} FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?), '') = ?
-      AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE sms_candidate_id = ? AND (reference_norm <> ? OR verification_status IN ('conflict', 'ineligible', 'rejected')))`,
-    binds: [...mine.binds, c.reference_norm, claimId, c.reference_norm, g.official?.snap ?? '', g.sms?.id ?? '', c.reference_norm],
+      AND NOT EXISTS (SELECT 1 FROM sms_candidates s LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id
+        WHERE s.provider = 'cbe' AND (s.id IN (SELECT value FROM json_each(?)) OR s.reference_norm = ? OR s.credit_id = ?)
+          AND (s.amount_minor <> ? OR s.direction = 'outgoing' OR s.verification_status = 'rejected' OR s.credit_id <> ? OR coalesce(m.reference_norm, s.reference_norm) <> ?
+            OR m.verification_status IN ('conflict', 'ineligible', 'rejected') OR (s.account_ref <> '' AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE s.account_ref LIKE '%' || value))))`,
+    binds: [...mine.binds, c.reference_norm, claimId, c.reference_norm, g.official?.snap ?? '', JSON.stringify(g.linked.map((s) => s.id)), c.reference_norm, creditId, c.price_minor, creditId, c.reference_norm, JSON.stringify(g.accounts)],
   };
   const evidence = {
     approvalSource: 'human_verification',
