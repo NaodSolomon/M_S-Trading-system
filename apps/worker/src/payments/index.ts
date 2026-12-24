@@ -443,13 +443,13 @@ export async function rejectClaim(env: Env, actor: string, claimId: string, reas
   if (!['pending', 'review'].includes(claim.status)) return `Claim is ${claim.status}; nothing changed.`;
   const db = env.DB;
   const r = await db.batch([
+    auditStmt(db, actor, 'claim_rejected', claimId, { reason }, stillOpen([claimId])), // MC-039A: no notice for a claim approved meanwhile
+    queueRejectionNotice(db, claim.telegram_user_id, claimId, 'claim_rejected', stillOpen([claimId])),
     db
       .prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status IN ('pending', 'review')`)
       .bind(reason, nowIso(), actor, claimId),
-    auditStmt(db, actor, 'claim_rejected', claimId, { reason }),
-    queueRejectionNotice(db, claim.telegram_user_id, claimId),
   ]);
-  return r[0]!.meta.changes === 1 ? `Rejected ${claimId}.` : 'Claim was not open; nothing changed.';
+  return r[2]!.meta.changes === 1 ? `Rejected ${claimId}.` : 'Claim was not open; nothing changed.';
 }
 
 /** Refund is executed outside the system (no automated refunds); this records it and revokes access. */

@@ -6,9 +6,9 @@ import { z } from 'zod';
 import { normalizeReference, parseEtbToMinor } from '@mc/domain';
 import { auditStmt, can, clock, config, getSetting, nowIso, sha256Hex, type Env } from '../core.ts';
 import { requirePerm, sessionViewer } from './auth.ts';
-import { manualCbeOn, verificationAvailable } from '../payments/index.ts';
+import { loadClaim, manualCbeOn, verificationAvailable } from '../payments/index.ts';
 import { cbeModeState, requestCbeMode } from '../payments/cbe-mode.ts';
-import { decisionDelivery, escalateManual, manualQueue, merchantSmsDetail, merchantSmsList, rejectManual, REJECT_CODES, releaseCase, releaseSms, reserveSms, searchMerchantSms, SMS_STATES, takeCase, verifyManual, type VerifyInput } from '../payments/manual.ts';
+import { decisionDelivery, denyManual, escalateManual, grantCheck, grantManual, manualQueue, merchantSmsDetail, merchantSmsList, rejectManual, REJECT_CODES, releaseCase, releaseSms, reopenableCases, reopenCase, reserveSms, searchMerchantSms, SMS_STATES, smsReceipts, takeCase, verifyManual, type VerifyInput } from '../payments/manual.ts';
 import { downloadFile } from '../telegram/client.ts';
 import { RECEIPT_LIMITS, PROCESSOR_STALE_MS } from '../receipts/index.ts';
 import { deviceHealth } from '../device/health.ts';
@@ -43,6 +43,7 @@ const Verify = z
   })
   .strict();
 const Decision = z.object({ code: z.enum(REJECT_CODES), note: z.string().max(500).optional(), sourceHealthy: z.boolean().optional() }).strict();
+const Grant = z.object({ confirmed: z.literal(true) }).strict(); // MC-039A: the reviewer pressed Confirm Grant; there is nothing else to send
 const Note = z.object({ note: z.string().min(3).max(500) }).strict();
 const Lease = z.object({ action: z.enum(['take', 'renew', 'release', 'reassign']) }).strict();
 const Reserve = z.object({ claimId: z.string().regex(ID), action: z.enum(['reserve', 'release']) }).strict();
@@ -58,12 +59,13 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
   // Consolidated state for the 3-second poll: switch, queue, SMS list, source health. ETag: an unchanged state costs one 304.
   app.get('/dashboard/api/cbe/state', requirePerm('cbe_review'), async (c) => {
     const env = c.env;
-    const [manual, queue, sms, devices, seen, mode] = await Promise.all([manualCbeOn(env), manualQueue(env), merchantSmsList(env), deviceHealth(env).then((d) => d.filter((x) => x.status === 'active')), getSetting(env.DB, 'receipt_processor_seen_at'), cbeModeState(env)]);
+    const [manual, queue, timedOut, sms, devices, seen, mode] = await Promise.all([manualCbeOn(env), manualQueue(env), reopenableCases(env), merchantSmsList(env), deviceHealth(env).then((d) => d.filter((x) => x.status === 'active')), getSetting(env.DB, 'receipt_processor_seen_at'), cbeModeState(env)]);
     const state = {
       manualMode: manual,
       cbeMode: { requested: mode.requested, effective: mode.effective, status: mode.status, hold: mode.hold, confirmRequired: mode.confirmRequired, readiness: { ...mode.readiness, processorLastPollAt: undefined } }, // 033F (the poll time moves every 30 s: kept out of the tag)
       automaticReady: await automaticCbeReady(env),
       queue,
+      timedOut,
       sms,
       devices,
       processor: { lastPollAt: seen, recent: !!seen && clock.now() - Date.parse(seen) < PROCESSOR_STALE_MS },
@@ -84,7 +86,7 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
     const claim = await db
       .prepare(
         `SELECT p.id, p.enrollment_id, p.reference_norm, p.status, p.created_at, p.queued_at, p.reopened_from, p.manual_state, p.assigned_to, p.lease_expires_at, p.review_reason,
-                p.entry_method, p.receipt_job_id, p.receipt_reference, p.receipt_amount_minor, p.receipt_receiver_suffix, p.receipt_status, p.receipt_flags, p.receipt_provider,
+                p.entry_method, p.receipt_job_id, p.receipt_reference, p.receipt_amount_minor, p.receipt_receiver_suffix, p.receipt_status, p.receipt_flags, p.receipt_provider, p.provider,
                 (SELECT j.kind FROM receipt_jobs j WHERE j.id = p.receipt_job_id) AS receipt_kind, e.price_minor, e.status AS enrollment_status, e.pricing_basis, e.created_at AS enrollment_created_at, pa.telegram_user_id, pa.display_name
          FROM payment_claims p JOIN enrollments e ON e.id = p.enrollment_id JOIN participants pa ON pa.id = e.participant_id WHERE p.id = ? AND p.route = 'manual'`,
       )
@@ -95,18 +97,30 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
     // Never a statement that one of them is this payment. The workspace searches all SMS with /dashboard/api/cbe/sms.
     const likely = await searchMerchantSms(c.env, await actorOf(c), { claimId: id, amountMinor: claim.price_minor, state: 'eligible', page: 0 });
     const credit = await db.prepare(`SELECT id, status, amount_minor, account_ref, occurred_at, source FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ?`).bind(claim.reference_norm).first();
-    const rivals = await db.prepare(`SELECT id, status, created_at FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? ORDER BY created_at DESC LIMIT 10`).bind(claim.reference_norm, id).all();
-    await auditStmt(db, await actorOf(c), 'manual_case_viewed', id).run();
-    return c.json({ claim, label: categoryLabels(c.env)[claim.pricing_basis as keyof ReturnType<typeof categoryLabels>] ?? claim.pricing_basis, likelySms: likely.results, credit, otherClaimsForReference: rivals.results, receivingSuffixes: config(c.env).receivingAccounts.filter((a) => a.startsWith('cbe:')).map((a) => a.slice(4)) });
+    const rivals = await db.prepare(`SELECT id, status, created_at, enrollment_id = ? AS own FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? ORDER BY own, created_at DESC LIMIT 10`).bind(claim.enrollment_id as string, claim.reference_norm, id).all();
+    // MC-039A: what the merchant side recorded for this exact reference, kept apart from the suggestions, and whether Grant is possible.
+    const g = await grantCheck(c.env, (await loadClaim(db, id))!);
+    const linked = await smsReceipts(c.env, g.linked.map((s) => s.id));
+    const suggested = await smsReceipts(c.env, likely.results.filter((s) => !g.linked.some((l) => l.id === s.id)).slice(0, 3).map((s) => s.id));
+    const evidence = { blocked: g.blocked, basis: g.basis, warnings: g.warnings, official: g.official, linked, suggested };
+    await auditStmt(db, await actorOf(c), 'manual_case_viewed', id, { receiptLinks: [...linked, ...suggested].filter((s) => s.officialReceiptUrl).map((s) => s.id) }).run();
+    return c.json({ claim, evidence, label: categoryLabels(c.env)[claim.pricing_basis as keyof ReturnType<typeof categoryLabels>] ?? claim.pricing_basis, likelySms: likely.results, credit, otherClaimsForReference: rivals.results, receivingSuffixes: config(c.env).receivingAccounts.filter((a) => a.startsWith('cbe:')).map((a) => a.slice(4)) });
   });
 
-  /** The customer's receipt image, streamed from Telegram to an authorized reviewer only. Nothing is stored. */
+  /** The customer's receipt (image, or MC-039A the PDF), streamed from Telegram to an authorized reviewer only. Nothing is stored. */
   app.get('/dashboard/api/cbe/claims/:id/receipt', requirePerm('cbe_review'), async (c) => {
     const id = idParam(c);
     if (!id) return c.json({ error: 'not_found' }, 404);
     const job = await c.env.DB.prepare(`SELECT j.file_id, j.kind FROM payment_claims p JOIN receipt_jobs j ON j.id = p.receipt_job_id WHERE p.id = ? AND p.route = 'manual'`).bind(id).first<{ file_id: string; kind: string }>();
-    if (!job || job.kind === 'pdf') return c.json({ error: 'no_image' }, 404);
+    if (!job) return c.json({ error: 'no_image' }, 404);
     try {
+      if (job.kind === 'pdf') {
+        const pdf = await downloadFile(c.env, job.file_id, RECEIPT_LIMITS.pdfBytes);
+        if (String.fromCharCode(...pdf.slice(0, 5)) !== '%PDF-') return c.json({ error: 'no_image' }, 415);
+        await auditStmt(c.env.DB, await actorOf(c), 'receipt_pdf_viewed', id).run();
+        // Opened in its own tab by the browser's PDF viewer. No "sandbox" here: browsers refuse to show a sandboxed PDF.
+        return c.body(pdf, 200, { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="customer-receipt-${id}.pdf"`, 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'", 'x-content-type-options': 'nosniff' });
+      }
       const bytes = await downloadFile(c.env, job.file_id, RECEIPT_LIMITS.imageBytes);
       const type = bytes[0] === 0x89 ? 'image/png' : bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : null;
       if (!type) return c.json({ error: 'no_image' }, 415);
@@ -202,6 +216,36 @@ export function mountCbeSupport(app: Hono<{ Bindings: Env }>) {
     if (b instanceof Response) return b;
     if (!id) return c.json({ error: 'not_found' }, 404);
     const r = await rejectManual(c.env, await actorOf(c), id, b.code, { note: b.note, sourceHealthy: b.sourceHealthy });
+    return c.json(r, 'error' in r ? 409 : 200);
+  });
+
+  // MC-039A: Grant / Deny without a form, and reopening a payment that timed out. The detailed routes above stay as they are.
+  app.post('/dashboard/api/cbe/claims/:id/grant', requirePerm('cbe_review'), async (c) => {
+    const id = idParam(c);
+    const b = await body(c, Grant);
+    if (b instanceof Response) return b;
+    if (!id) return c.json({ error: 'not_found' }, 404);
+    const actor = await actorOf(c);
+    const r = await grantManual(c.env, actor, id);
+    if ('error' in r) await auditStmt(c.env.DB, actor, 'manual_grant_refused', id, { error: r.error }).run();
+    return c.json(r, 'error' in r ? 409 : 200);
+  });
+
+  app.post('/dashboard/api/cbe/claims/:id/deny', requirePerm('cbe_review'), async (c) => {
+    const id = idParam(c);
+    const b = await body(c, Decision);
+    if (b instanceof Response) return b;
+    if (!id) return c.json({ error: 'not_found' }, 404);
+    const r = await denyManual(c.env, await actorOf(c), id, b.code, { note: b.note, sourceHealthy: b.sourceHealthy });
+    return c.json(r, 'error' in r ? 409 : 200);
+  });
+
+  app.post('/dashboard/api/cbe/claims/:id/reopen', requirePerm('cbe_review'), async (c) => {
+    const id = idParam(c);
+    const b = await body(c, z.object({}).strict());
+    if (b instanceof Response) return b;
+    if (!id) return c.json({ error: 'not_found' }, 404);
+    const r = await reopenCase(c.env, await actorOf(c), id);
     return c.json(r, 'error' in r ? 409 : 200);
   });
 

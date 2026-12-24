@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
+import { ATTESTED_TEMPLATE } from '../payments/manual.ts';
 import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
 import { runOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
@@ -211,8 +212,30 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
   const creditId = randomId('k_');
   if (credited) stmts.push(...creditStmts(db, row, creditId, f));
   await db.batch(stmts);
+  if (f.reference) await checkAttested(env, row, { reference: f.reference, amountMinor: f.amountMinor, agrees: !!credited, incomplete: verification === 'incomplete' });
   if (credited) await afterCredit(env, row.provider, f.reference!);
   return true;
+}
+
+/**
+ * MC-039A: a reviewer granted this reference on their own confirmation (its credit exists, so creditStmts recorded none). The late official
+ * receipt completes that record or contradicts it; it is never a second credit, and a contradiction is never silent. Read after the
+ * credit batch, so a grant that lands in between is seen here, and one that comes later finds this receipt's credit.
+ */
+async function checkAttested(env: Env, row: LeasedRow, r: { reference: string; amountMinor: number | null; agrees: boolean; incomplete: boolean }) {
+  const db = env.DB;
+  const k = await db.prepare(`SELECT id, amount_minor FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ? AND template_id = ?`).bind(r.reference, ATTESTED_TEMPLATE).first<{ id: string; amount_minor: number }>();
+  if (!k) return;
+  if (r.agrees && r.amountMinor === k.amount_minor)
+    await db.batch([
+      db.prepare(`UPDATE sms_candidates SET verification_status = 'accepted', credit_id = ? WHERE id = ? AND verification_status = 'pending' AND credit_id IS NULL`).bind(k.id, row.sms_candidate_id),
+      auditStmt(db, 'system', 'attested_payment_confirmed', k.id, { merchantTransaction: row.id, smsCandidate: row.sms_candidate_id }),
+    ]);
+  else if (!r.incomplete || (r.amountMinor && r.amountMinor !== k.amount_minor))
+    await db.batch([
+      auditStmt(db, 'system', 'attested_payment_contradicted', k.id, { merchantTransaction: row.id, officialAmountMinor: r.amountMinor, attestedAmountMinor: k.amount_minor }),
+      ...alertAdmins(db, env, `attested:${row.id}`, `A CBE payment granted by a reviewer (reference …${r.reference.slice(-4)}) does not agree with its official receipt, which was read later. The customer keeps access; check it in the merchant statement (merchant record ${row.id}).`),
+    ]);
 }
 
 /** Template id of credits recorded from an official CBE receipt that corroborates the merchant SMS. Not in ALLOWED_TEMPLATES by default. */

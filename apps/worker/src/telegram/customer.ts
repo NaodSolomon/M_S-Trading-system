@@ -781,7 +781,9 @@ async function receiptFinished(env: Env, tgId: string, jobId: string) {
 /** Outbox renderer for queued customer messages; null = nothing to send any more (the customer moved on). */
 export async function renderNotice(env: Env, chatId: string, p: { view?: string; jobId?: string; enrollmentId?: string; claimId?: string }): Promise<BotReply | null> {
   const ctx = await ctxOf(env, { id: chatId, name: null });
-  if (p.view === 'claim_rejected' || p.view === 'verification_timeout' || p.view === 'manual_wrong_account' || p.view === 'manual_failed') return view(ctx, msg(ctx, p.view), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
+  const rejection = p.view === 'claim_rejected' || p.view === 'verification_timeout' || p.view === 'manual_wrong_account' || p.view === 'manual_failed' ? p.view : null;
+  if ((rejection || isDecisionView(p.view)) && (await approvedSince(env.DB, chatId, p.claimId))) return null; // a delayed rejection never reaches a customer whose payment was approved meanwhile
+  if (rejection) return view(ctx, msg(ctx, rejection), [[nav(ctx.lang, 'receipt_again', 'receipt'), nav(ctx.lang, 'support', 'support')]]);
   if (isDecisionView(p.view)) return decisionNotice(ctx, p.view);
   // MC-TELEGRAM-RACE-001: a "being verified / awaiting review" notice is sent only while that is still true at the moment of sending.
   if ((p.view === 'claim_received' || p.view === 'claim_manual' || p.view === 'claim_open') && !(await stillPending(env.DB, chatId, p.enrollmentId, p.claimId))) return null;
@@ -840,7 +842,17 @@ const unescapeHtml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>'
 
 /** Queues N07 for a rejected claim (outbox, rendered at delivery in the customer's language). */
 export const queueRejectionNotice = (db: D1Database, tgId: string, claimId: string, view: 'claim_rejected' | 'verification_timeout' | 'manual_wrong_account' | 'manual_failed' | DecisionView = 'claim_rejected', when?: Guard) =>
-  outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view }, when); // one notice per claim, whatever ended it
+  outboxStmt(db, 'customer', `rejected:${claimId}`, { chatId: tgId, view, claimId }, when); // one notice per claim, whatever ended it
+
+/** MC-039A: this enrollment (older rows name no claim: any of the customer's) has been approved since the notice was queued. */
+const approvedSince = async (db: D1Database, tgId: string, claimId?: string) =>
+  !!(await db
+    .prepare(
+      `SELECT 1 FROM allocations a JOIN enrollments e ON e.id = a.enrollment_id JOIN participants p ON p.id = e.participant_id
+       WHERE p.telegram_user_id = ? AND (? IS NULL OR a.enrollment_id = (SELECT enrollment_id FROM payment_claims WHERE id = ?))`,
+    )
+    .bind(tgId, claimId ?? null, claimId ?? null)
+    .first());
 
 // ---- 022: manual CBE decisions, PDF refusal, per-chat send ordering ----
 const DECISION_VIEWS = ['transaction_used', 'manual_resubmit', 'manual_not_found', 'amount_discrepancy'] as const;
@@ -855,7 +867,8 @@ export function manualDecisionView(reasons: string[]): DecisionView | null {
   return null;
 }
 /** 032: reviewer decisions that keep EN-29's buttons but now say which check failed (only when the reviewer recorded that reason). */
-export const manualRejectView = (code: string) => (code === 'wrong_receiving_account' ? 'manual_wrong_account' : code === 'failed_payment' ? 'manual_failed' : null);
+// MC-039A: a missing merchant SMS is a delay, not a failed payment: the approved "delayed, do not pay again" text (D-109).
+export const manualRejectView = (code: string) => (code === 'wrong_receiving_account' ? 'manual_wrong_account' : code === 'failed_payment' ? 'manual_failed' : code === 'merchant_sms_not_received' ? 'verification_timeout' : null);
 function decisionNotice(ctx: Ctx, v: DecisionView): BotReply {
   const L = ctx.lang;
   const again = v === 'manual_resubmit' || v === 'manual_not_found' ? [nav(L, 'receipt_again', 'receipt')] : [];

@@ -103,7 +103,7 @@ export type ClaimResult =
 /** Manual CBE (022): after a reviewer's "payment not found" (checked against the merchant statement) the case may be reopened 24 h later. */
 export const MANUAL_REOPEN_MS = 24 * 3600_000;
 /** Reasons that close a manual attempt without ending the case: the next attempt is linked to it and keeps its queue age. */
-const CASE_CONTINUES = ['resubmission_requested', 'payment_not_found'];
+const CASE_CONTINUES = ['resubmission_requested', 'payment_not_found', 'merchant_sms_not_received', 'incorrect_reference'];
 
 /**
  * Records a payment claim. amount_minor is the order price (the allocation guard needs it); what the receipt said and

@@ -84,6 +84,7 @@ async function open(tgId: string, viewport = { width: 1280, height: 720 }) {
   const [name, value] = (await session(tgId)).split('=') as [string, string];
   await ctx.addCookies([{ name, value, url: ORIGIN }]);
   page = await ctx.newPage();
+  await page.addInitScript(`localStorage.setItem('ms-desk-advanced', '1')`); // MC-039A: these tests use the detailed form (closed by default)
   page.on('dialog', (d) => void d.accept());
   await page.route(`${ORIGIN}/**`, async (route) => {
     const req = route.request();

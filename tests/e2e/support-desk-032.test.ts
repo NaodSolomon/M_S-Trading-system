@@ -151,6 +151,7 @@ describe('032: server-side search, concurrency and customer notices', { timeout:
     const view: Record<(typeof REJECT_CODES)[number], keyof typeof MESSAGES> = {
       transaction_already_used: 'transaction_used', insufficient_amount: 'amount_discrepancy', payment_not_found: 'manual_not_found',
       wrong_receiving_account: 'manual_wrong_account', failed_payment: 'manual_failed', resubmission_requested: 'manual_resubmit',
+      merchant_sms_not_received: 'verification_timeout', incorrect_reference: 'claim_rejected', suspicious_receipt: 'claim_rejected', other: 'claim_rejected', // MC-039A
     };
     const rev = await session(REV);
     let k = 0;
@@ -201,6 +202,7 @@ async function open(tgId: string, viewport = { width: 1440, height: 900 }) {
   const [name, value] = cookie.split('=') as [string, string];
   await ctx.addCookies([{ name, value, url: ORIGIN }]);
   page = await ctx.newPage();
+  await page.addInitScript(`localStorage.setItem('ms-desk-advanced', '1')`); // MC-039A: these tests use the detailed form (closed by default)
   page.on('dialog', (d) => void d.accept());
   await page.route(`${ORIGIN}/**`, async (route) => {
     const req = route.request();

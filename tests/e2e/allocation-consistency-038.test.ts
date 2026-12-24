@@ -10,6 +10,7 @@ import { allocate, expireClaimAttempts, onCreditRecorded, tryMatchClaim } from '
 import { runScheduled } from '../../apps/worker/src/jobs/scheduled.ts';
 import { t } from '../../apps/worker/src/telegram/messages.ts';
 import { enroll, makeEnv, mockTelegram, processOutbox, startIn, tap } from '../helpers/env.ts';
+import { pausedAt } from '../helpers/paused.ts';
 
 const AUTO: Partial<Env> = {
   MANUAL_APPROVAL_OVERRIDE: 'false',
@@ -28,43 +29,7 @@ const n = (sql: string, ...a: (string | number)[]) => q<{ n: number }>(`SELECT c
 const enrollmentOf = (u: string) => q<{ id: string; status: string; price_minor: number }>(`SELECT e.id, e.status, e.price_minor FROM enrollments e JOIN participants p ON p.id = e.participant_id WHERE p.telegram_user_id = ?`, u);
 let seq = 0;
 
-/**
- * A view of the same database whose FIRST statement (or batch) matching `re` waits until released. `reached` resolves when
- * the paused operation is blocked there, so the other operation can then run to completion in between.
- */
-function paused(re: RegExp) {
-  let armed = true;
-  let release!: () => void;
-  let hit!: () => void;
-  const open = new Promise<void>((r) => (release = r));
-  const reached = new Promise<void>((r) => (hit = r));
-  const sqlOf = new WeakMap<object, string>();
-  const wait = async (sql: string) => {
-    if (!armed || !re.test(sql)) return;
-    armed = false;
-    hit();
-    await open;
-  };
-  const wrap = (s: D1PreparedStatement, sql: string): D1PreparedStatement => {
-    const p = new Proxy(s, {
-      get(target, k) {
-        if (k === 'bind') return (...v: unknown[]) => wrap(target.bind(...v), sql);
-        if (k === 'first' || k === 'all' || k === 'run') return async (...a: unknown[]) => (await wait(sql), (target[k] as (...x: unknown[]) => unknown)(...a));
-        const v = Reflect.get(target, k);
-        return typeof v === 'function' ? v.bind(target) : v;
-      },
-    });
-    sqlOf.set(p, sql);
-    return p;
-  };
-  const view = {
-    prepare: (sql: string) => wrap(db.prepare(sql), sql),
-    batch: async (stmts: D1PreparedStatement[]) => (await wait(stmts.map((s) => sqlOf.get(s) ?? '').join('\n')), db.batch(stmts)),
-    exec: (sql: string) => db.exec(sql),
-    raw: db.raw,
-  } as unknown as D1Database;
-  return { env: { ...env, DB: view } as Env, reached, release: () => release() };
-}
+const paused = (re: RegExp) => pausedAt(env, re);
 
 /** A pending claim (registered customer, no credit yet), then the matching merchant credit recorded WITHOUT matching. */
 async function pendingClaimWithCredit(u: string, provider: 'cbe' | 'telebirr', o: { creditMinor?: number; account?: string; kmoney?: boolean; receipt?: Record<string, unknown> } = {}) {

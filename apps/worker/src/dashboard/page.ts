@@ -117,19 +117,22 @@ tr.sel td{background:rgba(15,123,90,.08)}tr.prio-high td:first-child{box-shadow:
 .smstext{white-space:pre-wrap;overflow-wrap:anywhere;font:.85rem/1.45 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.6rem;max-height:14rem;overflow:auto}
 .receipt-img{max-width:100%;max-height:28rem;border:1px solid var(--line);border-radius:8px;margin-top:.5rem}
 .btn.danger{background:#fff;color:#a5281b;border-color:#e0b4ae}
-@media (max-width:900px){.ws{grid-template-columns:1fr}}
+@media (max-width:900px){.ws{grid-template-columns:minmax(0,1fr)}}
 /* 032D/F: three-area verification workspace, bounded evidence list, inline feedback, distinct disabled and busy buttons */
 .mode-switch{display:inline-flex;flex-wrap:wrap;gap:.35rem;align-items:center}.mode-switch .btn[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
 #desk.ws-mode>.tabs,#desk.ws-mode>#desk-body{display:none}.ws-top{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.25rem 0 .5rem}
 .ws3{grid-template-columns:minmax(0,1fr)}.ws3 .panel{min-width:0}
-@media (min-width:760px){.ws3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ws3 .act{grid-column:1/-1}}
-@media (min-width:1200px){.ws3{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr) minmax(0,1fr)}.ws3 .act{grid-column:auto;position:sticky;top:5.5rem;align-self:start;max-height:calc(100vh - 6.5rem);overflow:auto}}
+@media (min-width:1000px){.ws3{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+@media (min-width:1200px){.ws3 .act{position:sticky;top:5.5rem;align-self:start;max-height:calc(100vh - 6.5rem);overflow:auto}}
 .ws-search{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.35rem .5rem;margin:.5rem 0}.ws-search label.f{display:flex;flex-direction:column;font-size:.78rem;color:var(--muted);gap:.15rem}
 .ws-search input,.ws-search select{min-height:2.2rem;padding:0 .45rem;border:1px solid #c9ced6;border-radius:8px;background:var(--card);color:var(--ink);font-size:.86rem;width:100%}
 .table-wrap[data-t=queue] td,.table-wrap[data-t=queue] th{white-space:normal;padding-left:.55rem;padding-right:.55rem}.table-wrap[data-t=queue] td .pill{white-space:nowrap}.table-wrap[data-t=queue] td[data-label=Notes]{min-width:8rem}
 .ws-results{max-height:26rem;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:0 .7rem;margin-top:.5rem}.ws-results .status-row{align-items:flex-start}.ws-results .status-row.chosen{background:rgba(15,123,90,.08);margin:0 -.7rem;padding:.8rem .7rem}
 .ws-results .sms-main{min-width:0}.ws-results .d{display:block}.ws-results .row{flex-wrap:nowrap}
 .fb{margin:.6rem 0 0;font-size:.9rem;font-weight:600}.fb.ok{color:var(--accent)}.fb.error{color:#a5281b}.why{font-size:.84rem;color:var(--ink2);margin:.4rem 0 0}.why:empty{display:none}
+.btn.grant,[data-theme=midnight] .btn.grant{background:#0f7b5a;border-color:#0f7b5a;color:#fff}.btn.deny,[data-theme=midnight] .btn.deny{background:#b42318;border-color:#b42318;color:#fff}.decide .row .btn{min-width:9rem;min-height:2.8rem;font-size:1rem}
+.decide .banner{margin:.75rem 0 0}.adv{margin-top:1rem}.adv>summary{cursor:pointer;font-weight:600;padding:.6rem 0}.ev-row{padding:.5rem 0;border-top:1px solid var(--line);font-size:.88rem}.ev-row .btn{white-space:normal;text-align:center}.ev-list{margin:.4rem 0 0;padding-left:1.1rem;font-size:.88rem}.ev-list li{margin:.25rem 0}
+dialog{width:min(34rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);overflow:auto;border:1px solid var(--line);border-radius:var(--r);padding:1.2rem;background:var(--card);color:var(--ink)}dialog::backdrop{background:rgba(0,0,0,.55)}dialog h3{margin:0 0 .6rem}dialog fieldset{border:0;margin:0;padding:0}dialog .opt{display:flex;gap:.6rem;align-items:center;min-height:2.4rem}dialog textarea{width:100%;border:1px solid #c9ced6;border-radius:8px;padding:.4rem .5rem;background:var(--card);color:var(--ink)}dialog .row{margin-top:1rem}
 .btn:disabled,.btn:disabled:hover{background:var(--bg);color:var(--muted);border:1px dashed var(--muted);cursor:not-allowed;filter:none;opacity:.85}
 .btn[aria-busy=true]{cursor:progress;opacity:.7}.panel.done{border-color:var(--accent);margin-top:.6rem}
 @media (max-width:900px){.table-wrap[data-t=queue]{overflow:visible;border:0;background:none}.table-wrap[data-t=queue] thead{display:none}.table-wrap[data-t=queue] caption{display:block;text-align:left;padding:0 0 .5rem}
@@ -552,7 +555,7 @@ const ERR = {
   wrong_receiving_account: 'The receiving account is not one of our CBE accounts.',
   failed_payment: 'The transaction is not shown as successful, or it was reversed.',
   outside_payment_window: 'The transaction time is outside this enrollment\'s payment window.',
-  competing_claim: 'Another open case claims the same reference. Escalate to the owner.',
+  competing_claim: 'Another open case claims the same reference. Find out who made this payment and deny the other case first, or escalate to the owner.',
   sms_required: 'Select the merchant SMS for this payment: no merchant-phone credit exists for it yet.',
   sms_not_available: 'This SMS is not available: it is used, disputed or reserved by another reviewer.',
   sms_already_used: 'This SMS has already been allocated to a payment.',
@@ -562,6 +565,9 @@ const ERR = {
   evidence_text_expired: 'This SMS text has expired: use "Merchant SMS + merchant statement" with a fresh statement, or escalate.',
   credit_mismatch: 'These details differ from the payment the merchant phone already recorded.',
   evidence_disputed: 'This transaction is disputed in the merchant records. Escalate to the owner.',
+  reference_not_official: 'This is not an official CBE reference (FT…). Deny with "Incorrect transaction reference": the customer then sends the right one, without paying again.',
+  price_changed: 'The enrollment fee changed after this payment was submitted. Escalate to the owner.',
+  not_reopenable: 'This payment cannot be reopened now: the customer has a newer attempt, is already paid, or their enrollment fee changed.',
   allocation_refused: 'Nothing was recorded: the SMS, payment or case was used meanwhile.',
   source_check_required: 'Confirm that the merchant statement and evidence sources were checked first.',
   invalid_amount: 'Enter the amount as shown, for example 3,000.00.',
@@ -682,7 +688,7 @@ function deskShell() {
   if ($('desk-body')) return;
   if (!me.cbeReview) desk.tab = 'customers';
   const tabs = el('div', { class: 'tabs', role: 'group', 'aria-label': 'Support views' });
-  for (const [k, t] of [['queue', 'CBE manual queue'], ['sms', 'Merchant SMS'], ['customers', 'All customers']]) {
+  for (const [k, t] of [['queue', 'CBE manual queue'], ['timedout', 'Timed out'], ['sms', 'Merchant SMS'], ['customers', 'All customers']]) {
     if ((k === 'customers' && !me.customers) || (k !== 'customers' && !me.cbeReview)) continue;
     const b = el('button', { type: 'button', 'aria-pressed': String(desk.tab === k) }, t);
     b.addEventListener('click', () => { desk.tab = k; for (const x of tabs.children) x.setAttribute('aria-pressed', String(x === b)); deskRender(); });
@@ -746,6 +752,7 @@ function deskStrip() {
     items.push({ k: 'mode', text: 'CBE: ' + (MODE_L[m.status] || m.status) + (m.hold ? ' (' + (HOLD_L[m.hold] || m.hold) + ')' : ''), cls: m.status === 'automatic_operational' || m.status === 'manual' ? 'ok' : m.status === 'automatic_validation_pending' ? 'neutral' : 'warn' });
     if (m.effective === 'automatic') { const r = m.readiness || {}, issues = [r.processorConnected === false ? 'processor disconnected' : null, r.merchantPhoneConnected === false ? 'merchant phone unavailable' : null, r.recentFailures ? r.recentFailures + ' retrieval failure(s) in the last hour' : null, r.retrying ? r.retrying + ' receipt(s) being retried' : null].filter(Boolean); if (issues.length) items.push({ k: 'auto', text: 'Automatic CBE: ' + issues.join(' · '), cls: 'warn' }); }
     items.push({ k: 'count', text: st.counts.waiting + ' waiting · ' + st.counts.aged + ' over 5 min', cls: st.counts.aged ? 'warn' : 'neutral' });
+    if (st.timedOut.length) items.push({ k: 'timedout', text: st.timedOut.length + ' in Timed out', cls: 'warn' });
     items.push({ k: 'proc', text: 'Receipt processor ' + (st.processor.recent ? 'in contact' : 'not polling'), cls: st.processor.recent ? 'ok' : 'warn' });
     for (const d of st.devices) { const ok = d.recentContact && d.smsPermission !== false && d.captureReady !== false; items.push({ k: 'dev:' + d.id, text: d.label + ': ' + (d.recentContact ? 'in contact' : 'no recent contact') + (d.smsPermission === false ? ' · SMS permission missing' : '') + (d.captureReady === false ? ' · capture not ready' : ''), cls: ok ? 'ok' : 'warn' }); }
     if (!st.devices.length) items.push({ k: 'nodev', text: 'No merchant phone paired', cls: 'warn' });
@@ -767,6 +774,15 @@ function deskRender1() {
   try { deskBody(body, st); } finally { if (focused && !body.contains(document.activeElement)) { const n = body.querySelector('[data-key="' + CSS.escape(focused) + '"]'); if (n) n.focus({ preventScroll: true }); } }
 }
 function deskBody(body, st) {
+  if (desk.tab === 'timedout') {
+    if (!st.timedOut.length) { body.replaceChildren(el('p', { class: 'empty panel' }, 'No unpaid customer has a timed-out CBE payment.')); return; }
+    syncTable(body, 'timedout', [
+      { h: 'Submitted', f: (q) => when(q.created_at) }, { h: 'Customer', f: (q) => (q.display_name || 'Customer') + ' · ' + q.telegram_user_id }, { h: 'Enrollment', f: (q) => q.enrollment_id }, { h: 'Fee', n: 1, f: (q) => etb(q.price_minor) }, { h: 'Reference (customer)', f: (q) => q.reference_norm },
+      { h: 'Ended because', f: (q) => ({ merchant_sms_not_received: 'merchant SMS not received', payment_not_found: 'payment not found' })[q.review_reason] || 'verification timed out' },
+      { h: '', sig: () => 'reopen', f: (q) => { const b = el('button', { class: 'btn ghost', type: 'button', 'data-key': 'reopen:' + q.id }, 'Reopen for review'); b.addEventListener('click', () => wsReopen(q.id, b)); return b; } }], st.timedOut, (q) => 'timedout:' + q.id,
+      'CBE payments that ended without a decision about the money. Reopening approves nothing: it puts the payment in the review queue at its own fee, and the customer does not pay again.');
+    return;
+  }
   if (desk.tab === 'sms') {
     if (!st.sms.length) { body.replaceChildren(el('p', { class: 'empty panel' }, 'No CBE merchant SMS received yet.')); return; }
     syncTable(body, 'sms', [
@@ -833,35 +849,125 @@ async function wsOpen(id) {
     desk.detail = d; wsRender(); deskRender(); wsFind();
   } catch (e) { if (!desk.signedOut) deskErr(e); }
 }
+// ---- MC-039A: Grant / Deny ----
+const WARN_L = {
+  no_merchant_evidence: 'No merchant SMS or bank record is tied to this reference. This does not prove that the payment failed: check the official receipt or the merchant statement yourself.',
+  receipt_principal_mismatch: 'The amount read from the customer\'s receipt differs from the enrollment fee.',
+  receipt_total_out_of_tolerance: 'The total read from the customer\'s receipt does not fit the enrollment fee.',
+  receipt_status_not_completed: 'The customer\'s receipt does not show a completed transaction.',
+  receipt_reference_differs: 'The reference read from the customer\'s receipt differs from the reference submitted.',
+  receipt_account_differs: 'The receiving account read from the customer\'s receipt is not one of ours.',
+  outside_payment_window: 'The payment time is outside this enrollment\'s payment window: make sure that it is not an older payment.',
+};
+const DENY = [['insufficient_amount', 'Incorrect payment amount'], ['merchant_sms_not_received', 'Merchant SMS not received'], ['payment_not_found', 'Payment not found'], ['incorrect_reference', 'Incorrect transaction reference'], ['wrong_receiving_account', 'Wrong receiving account'],
+  ['resubmission_requested', 'Unclear or unreadable receipt'], ['failed_payment', 'Transaction pending or unsuccessful'], ['transaction_already_used', 'Transaction already used'], ['suspicious_receipt', 'Suspicious or manipulated receipt'], ['other', 'Other']];
+const DENY_NOTE = {
+  merchant_sms_not_received: 'A missing SMS does not prove that the payment failed. The customer is told that the check is delayed, not to pay again, and can submit the same reference again at once.',
+  payment_not_found: 'Only after checking the merchant statement while the phone, SMS capture and bank access were all working. The customer is asked to wait 24 hours before submitting again. If only the SMS is missing, choose "Merchant SMS not received".',
+};
+/** A small modal inside the workspace, so signing out or leaving the case removes it too. True only for the confirm button. */
+function ask(title, nodes, okText, okCls) {
+  return new Promise((done) => {
+    const ok = el('button', { class: 'btn ' + okCls, type: 'button', 'data-dialog': 'ok' }, okText), no = el('button', { class: 'btn ghost', type: 'button', autofocus: '', 'data-dialog': 'cancel' }, 'Cancel');
+    const dlg = el('dialog', { 'aria-labelledby': 'ask-h' }, el('h3', { id: 'ask-h' }, title), ...nodes(ok), el('div', { class: 'row' }, ok, no));
+    ok.addEventListener('click', () => dlg.close('ok')); no.addEventListener('click', () => dlg.close(''));
+    dlg.addEventListener('close', () => { dlg.remove(); done(dlg.returnValue === 'ok'); });
+    $('desk-ws').append(dlg); dlg.showModal();
+  });
+}
+function wsDecide(d, c, act) {
+  const e = d.evidence, who = c.display_name || 'Customer';
+  const warn = () => e.warnings.length ? el('ul', { class: 'ev-list' }, ...e.warnings.map((w) => el('li', {}, WARN_L[w] || w))) : null;
+  const grant = el('button', { class: 'btn grant', type: 'button', 'data-act': 'grant' }, 'Grant Access');
+  grant.addEventListener('click', async () => {
+    const ok = await ask('Grant access', () => [el('p', { class: 'note' }, who + ' · ' + c.reference_norm + ' · ' + etb(c.price_minor)), warn(),
+      el('p', {}, 'I have independently confirmed that the correct payment was received in our designated account. Grant this customer access?')], 'Confirm Grant', 'grant');
+    if (ok) await act(grant, '/grant', { confirmed: true }, 'Access granted. The invitation is sent automatically.', () => wsDone('Access granted.'));
+  });
+  const deny = el('button', { class: 'btn deny', type: 'button', 'data-act': 'deny' }, 'Deny');
+  deny.addEventListener('click', async () => {
+    let code = '';
+    const note = el('textarea', { id: 'deny-note', maxlength: '500', rows: '2' }), noteBox = el('div', { hidden: '' }, el('label', { for: 'deny-note' }, 'Note for the team (optional, never sent to the customer)'), note), hint = el('p', { class: 'note', 'aria-live': 'polite' });
+    const ok = await ask('Deny this payment', (okB) => {
+      okB.disabled = true;
+      return [el('fieldset', {}, el('legend', { class: 'note' }, 'Choose the reason. The customer is told automatically in their language.'), ...DENY.map(([v, t]) => {
+        const r = el('input', { type: 'radio', name: 'deny', value: v });
+        r.addEventListener('change', () => { code = v; okB.disabled = false; noteBox.hidden = v !== 'other'; hint.textContent = DENY_NOTE[v] || ''; });
+        return el('label', { class: 'opt' }, r, t);
+      })), noteBox, hint];
+    }, 'Confirm Deny', 'deny');
+    const label = (DENY.find((x) => x[0] === code) || [])[1];
+    if (ok && code) await act(deny, '/deny', { code, ...(code === 'other' && note.value.trim() ? { note: note.value.trim() } : {}), ...(code === 'payment_not_found' ? { sourceHealthy: true } : {}) }, 'Denied: ' + label + '. The customer is told automatically.', () => wsDone('Denied: ' + label + '.'));
+  });
+  const again = el('button', { class: 'btn ghost', type: 'button' }, 'Check again');
+  again.addEventListener('click', () => wsOpen(c.id));
+  return el('div', { class: 'panel decide' },
+    el('dl', {}, el('dt', {}, 'Customer'), el('dd', {}, who + ' · Telegram ' + c.telegram_user_id), el('dt', {}, 'Enrollment'), el('dd', {}, c.enrollment_id), el('dt', {}, 'Fee (exact, frozen)'), el('dd', {}, etb(c.price_minor)),
+      el('dt', {}, 'Provider'), el('dd', {}, c.provider.toUpperCase()), el('dt', {}, 'Transaction reference'), el('dd', {}, c.reference_norm), el('dt', {}, 'Claim status'), el('dd', {}, (c.status === 'pending' ? 'awaiting your decision' : c.status) + (c.manual_state === 'escalated' ? ' · escalated' : '')),
+      el('dt', {}, 'Waiting'), el('dd', {}, el('span', { 'data-age': c.queued_at || c.created_at }, ''))),
+    e.blocked ? el('div', { class: 'banner error', role: 'note', id: 'ws-blocked' }, el('span', {}, 'Grant is blocked by recorded evidence. ' + (ERR[e.blocked] || e.blocked)), again) : null,
+    el('div', { class: 'row' }, grant, deny), el('div', { id: 'ws-live', 'aria-live': 'polite' }), el('div', { id: 'ws-fb1' }), el('div', { id: 'ws-delivery', 'aria-live': 'polite' }));
+}
+/** What the merchant's phone, the bank and nobody has shown, each in its own box. Receipt links come from the merchant's SMS only. */
+function wsEvidence(d, c) {
+  const e = d.evidence, o = e.official;
+  const smsRow = (s) => {
+    const holder = el('div', {}), view = el('button', { class: 'btn ghost', type: 'button' }, 'View text');
+    view.addEventListener('click', () => { if (holder.firstChild) holder.replaceChildren(); else smsView(s.id, holder, false); });
+    return el('div', { class: 'ev-row' }, el('div', {}, when(s.occurred_at) + ' · ' + (s.amount_minor ? etb(s.amount_minor) : 'amount not read') + (s.account_ref ? ' · to …' + String(s.account_ref).slice(-4) : '') + (s.credit_id ? ' · used' : '')), view, holder);
+  };
+  const link = (s, main) => s.officialReceiptUrl ? el('div', { class: 'ev-row' }, el('a', { class: main ? 'btn' : 'btn ghost', href: s.officialReceiptUrl, target: '_blank', rel: 'noopener noreferrer', 'data-official': s.id }, main ? 'Open official bank receipt' : 'Open receipt of the SMS from ' + when(s.occurred_at)),
+    s.official_reference && s.official_reference !== c.reference_norm ? el('div', { class: 'note' }, 'Already read: it shows ' + s.official_reference + ', a different payment.') : null) : null;
+  const main = e.linked.map((s) => link(s, true)).filter(Boolean), maybe = e.suggested.map((s) => link(s, false)).filter(Boolean);
+  const merchant = el('div', { class: 'panel', id: 'ws-merchant' }, el('h3', {}, 'Merchant-side evidence'),
+    el('dl', {}, el('dt', {}, 'Merchant credit'), el('dd', {}, d.credit ? d.credit.status + ' · ' + etb(d.credit.amount_minor) + (d.credit.account_ref ? ' · to …' + d.credit.account_ref : '') : 'none recorded')),
+    e.linked.length ? el('p', { class: 'note' }, 'SMS tied to this case:') : null, ...e.linked.map(smsRow),
+    e.suggested.length ? el('p', { class: 'note' }, 'Possible SMS: same fee, closest in time. Not confirmed as this payment; compare the reference on the official receipt.') : null, ...e.suggested.map(smsRow),
+    !e.linked.length && !e.suggested.length ? el('p', { class: 'note' }, 'No merchant SMS with this fee was received.') : null);
+  const bank = el('div', { class: 'panel', id: 'ws-official' }, el('h3', {}, 'Official bank receipt'),
+    o ? el('dl', {}, el('dt', {}, 'Amount'), el('dd', {}, o.amount_minor ? etb(o.amount_minor) : 'not read'), el('dt', {}, 'Receiving account'), el('dd', {}, o.receiver_suffix ? '…' + o.receiver_suffix : 'not read'), el('dt', {}, 'Status'), el('dd', {}, o.status_word || 'not read'), el('dt', {}, 'Time'), el('dd', {}, o.transaction_at ? when(o.transaction_at) : 'not read'), el('dt', {}, 'Agrees with the SMS'), el('dd', {}, o.verification_status === 'corroborated' ? 'yes' : o.verification_status))
+      : el('p', { class: 'note' }, 'The system has not read an official receipt for this reference.'),
+    ...main, ...(maybe.length ? [el('p', { class: 'note' }, 'Receipts of the possible SMS: grant only if the receipt shows ' + c.reference_norm + '.'), ...maybe] : []),
+    !main.length && !maybe.length ? el('p', { class: 'note' }, 'No official link is available: check ' + c.reference_norm + ' in the merchant statement or the CBE app.') : null);
+  const missing = [!c.receipt_job_id ? 'Customer receipt: none, the reference was typed.' : null, !e.linked.length ? 'Merchant SMS: none is tied to this reference.' : null, !o ? 'Official bank receipt: not read by the system.' : null,
+    ...e.warnings.filter((w) => w !== 'no_merchant_evidence').map((w) => WARN_L[w] || w)].filter(Boolean);
+  return [merchant, bank, el('div', { class: 'panel', id: 'ws-missing' }, el('h3', {}, 'Missing or unverified'), missing.length ? el('ul', { class: 'ev-list' }, ...missing.map((m) => el('li', {}, m))) : el('p', { class: 'note' }, 'Nothing: the recorded evidence is complete.'))];
+}
+/** A payment that timed out: a new case for reviewers, then the workspace. Nothing is approved here. */
+async function wsReopen(id, btn) {
+  if (desk.busy) return;
+  desk.busy = true; btn.disabled = true;
+  try { const r = await deskPost('/dashboard/api/cbe/claims/' + encodeURIComponent(id) + '/reopen', {}); desk.etag = null; await deskPoll(); desk.busy = false; await wsOpen(r.claimId); }
+  catch (e) { if (!desk.signedOut) alert(errText(e)); } finally { desk.busy = false; btn.disabled = false; }
+}
 /** 032E: the result of an action, next to the buttons that caused it (also announced to screen readers). */
-const wsFb = (text, kind) => { const n = $('ws-fb'); if (n) n.replaceChildren(el('div', { class: 'fb ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, text)); };
+const wsFb = (text, kind, box) => { const n = $(box || 'ws-fb'); if (n) n.replaceChildren(el('div', { class: 'fb ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, text)); };
 function wsRender() {
   const d = desk.detail, c = d.claim, id = encodeURIComponent(c.id), ws = $('desk-ws');
   // One action at a time; the buttons say so; success only after the server answered; nothing is retried automatically.
   const act = async (btn, path, data, okMsg, then) => {
     if (desk.busy || desk.done) return null;
-    desk.busy = true; const label = btn.textContent; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Working…'; wsLive(); wsFb('Working…', '');
+    const box = btn.closest('.decide') ? 'ws-fb1' : 'ws-fb';
+    desk.busy = true; const label = btn.textContent; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Working…'; wsLive(); wsFb('Working…', '', box);
     try {
       const r = await deskPost('/dashboard/api/cbe/claims/' + id + path, data);
-      desk.etag = null; wsFb(okMsg, 'ok');
+      desk.etag = null; wsFb(okMsg, 'ok', box);
       if (then) then(r);
       return r;
-    } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); return null; }
+    } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error', box); return null; }
     finally { desk.busy = false; btn.removeAttribute('aria-busy'); btn.textContent = label; if (!desk.signedOut) { await deskPoll(); wsLive(); } }
   };
   const read = [c.receipt_reference ? 'ref ' + c.receipt_reference : null, c.receipt_amount_minor ? etb(c.receipt_amount_minor) : null, c.receipt_receiver_suffix ? 'to …' + c.receipt_receiver_suffix : null, c.receipt_status, c.receipt_flags].filter(Boolean).join(' · ');
   // AREA 1: what the customer sent. Untrusted until matched to independent merchant evidence.
-  const left = el('div', { class: 'panel' }, el('h3', {}, 'Customer evidence (not bank-verified)'),
-    d.otherClaimsForReference.length ? el('div', { class: 'banner error', role: 'note' }, 'Same reference on other claims: ' + d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') + '. Never first-come: check the merchant evidence, escalate if unsure.') : null,
-    el('dl', {}, el('dt', {}, 'Customer'), el('dd', {}, (c.display_name || 'Customer') + ' · Telegram ' + c.telegram_user_id), el('dt', {}, 'Source'), el('dd', {}, d.label || '-'),
-      el('dt', {}, 'Enrollment'), el('dd', {}, c.enrollment_id), el('dt', {}, 'Waiting'), el('dd', {}, el('span', { 'data-age': c.queued_at || c.created_at }, '')),
-      el('dt', {}, 'Fee (exact, frozen)'), el('dd', {}, etb(c.price_minor)), el('dt', {}, 'Reference submitted'), el('dd', {}, c.reference_norm),
+  const others = d.otherClaimsForReference.filter((x) => !x.own); // MC-039A: the customer's own earlier attempts are not a conflict
+  const left = el('div', { class: 'panel' }, el('h3', {}, 'Customer-submitted evidence (not bank-verified)'),
+    others.length ? el('div', { class: 'banner error', role: 'note' }, 'Same reference on other claims: ' + others.map((x) => x.id + ' ' + x.status).join(', ') + '. Never first-come: check the merchant evidence, escalate if unsure.') : null,
+    el('dl', {}, el('dt', {}, 'Source'), el('dd', {}, d.label || '-'), el('dt', {}, 'Reference submitted'), el('dd', {}, c.reference_norm),
       el('dt', {}, 'Entry'), el('dd', {}, (c.entry_method || 'typed') + (c.receipt_kind ? ' (' + c.receipt_kind + ')' : '')), el('dt', {}, 'Receipt read'), el('dd', {}, read || 'nothing read'),
       el('dt', {}, 'Queued'), el('dd', {}, when(c.queued_at || c.created_at) + (c.reopened_from ? ' (reopened from ' + c.reopened_from + ')' : '')),
-      el('dt', {}, 'Claim status'), el('dd', {}, c.status + (c.manual_state === 'escalated' ? ' · escalated' : '')),
-      el('dt', {}, 'Merchant credit'), el('dd', {}, d.credit ? d.credit.status + ' · ' + etb(d.credit.amount_minor) : 'none recorded'),
-      el('dt', {}, 'Other claims, same reference'), el('dd', {}, d.otherClaimsForReference.length ? d.otherClaimsForReference.map((x) => x.id + ' ' + x.status).join(', ') : 'none')));
-  // MC-037: a PDF is not shown as an image (the route serves images only); its read fields are above, the kind on the Entry line.
+      el('dt', {}, 'Other claims, same reference'), el('dd', {}, d.otherClaimsForReference.length ? d.otherClaimsForReference.map((x) => x.id + ' ' + x.status + (x.own ? ' (this customer)' : '')).join(', ') : 'none')));
+  // MC-037: a PDF is not shown as an image; MC-039A: it opens in its own tab.
+  if (c.receipt_job_id && c.receipt_kind === 'pdf') left.append(el('a', { class: 'btn ghost', href: '/dashboard/api/cbe/claims/' + id + '/receipt', target: '_blank', rel: 'noopener noreferrer' }, 'Open customer PDF'));
   if (c.receipt_job_id && c.receipt_kind !== 'pdf') { const b = el('button', { class: 'btn ghost', type: 'button' }, 'Show receipt image'); b.addEventListener('click', () => b.replaceWith(el('img', { class: 'receipt-img', src: '/dashboard/api/cbe/claims/' + id + '/receipt', alt: 'Customer receipt image' }))); left.append(b); }
   // AREA 2: independent merchant evidence: search every SMS, paged on the server, in its own scrolling panel.
   const f2 = desk.find;
@@ -875,7 +981,7 @@ function wsRender() {
   clear.addEventListener('click', () => { Object.assign(f2, { q: '', amount: '', from: '', to: '', device: '', account: '', state: 'eligible', page: 0 }); for (const k of ['q', 'amount', 'from', 'to', 'account']) $('wsf-' + k).value = ''; stateSel.value = 'eligible'; devSel.value = ''; wsFind(); });
   const prevB = el('button', { class: 'btn ghost', type: 'button', id: 'wsf-prev' }, 'Previous'), nextB = el('button', { class: 'btn ghost', type: 'button', id: 'wsf-next' }, 'Next');
   prevB.addEventListener('click', () => { if (f2.page > 0) { f2.page--; wsFind(); } }); nextB.addEventListener('click', () => { f2.page++; wsFind(); });
-  const mid = el('div', { class: 'panel' }, el('h3', {}, 'Independent merchant evidence'),
+  const mid = el('div', { class: 'panel' }, el('h3', {}, 'Search merchant SMS'),
     el('p', { class: 'note' }, 'Suggestions only: the exact fee closest in time to this submission comes first. Amount and time never prove a payment; most CBE SMS carry no FT reference (open the official receipt).'),
     el('div', { class: 'ws-search' }, lab('FT reference or SMS ID', inp('q', { placeholder: 'FT… or sc_…', autocomplete: 'off' })), lab('Amount (ETB)', inp('amount', { inputmode: 'decimal', placeholder: 'any' })),
       lab('From (EAT)', inp('from', { type: 'datetime-local' })), lab('To (EAT)', inp('to', { type: 'datetime-local' })), lab('Account (last 4)', inp('account', { inputmode: 'numeric', maxlength: '4' })), lab('Phone', devSel), lab('State', stateSel)),
@@ -927,12 +1033,16 @@ function wsRender() {
   if (me.cbeSwitch) { reassign = el('button', { class: 'btn ghost', type: 'button', 'data-act': 'reassign' }, 'Free case (owner)'); reassign.addEventListener('click', () => act(reassign, '/lease', { action: 'reassign' }, 'Case freed for another reviewer.')); }
   const closeB = el('button', { class: 'btn ghost', type: 'button', 'data-close': '1' }, 'Back to queue');
   closeB.addEventListener('click', wsBack);
-  const actions = el('div', { class: 'panel act' }, el('h3', {}, 'Verification and decision'), el('div', { id: 'ws-live', 'aria-live': 'polite' }), f,
-    el('div', { class: 'row' }, take, release, reassign, verify), el('p', { id: 'ws-why', class: 'why', 'aria-live': 'polite' }), el('div', { id: 'ws-fb' }), el('div', { id: 'ws-delivery', 'aria-live': 'polite' }),
+  const actions = el('div', { class: 'panel act' }, el('h3', {}, 'Detailed verification'), f,
+    el('div', { class: 'row' }, take, release, reassign, verify), el('p', { id: 'ws-why', class: 'why', 'aria-live': 'polite' }), el('div', { id: 'ws-fb' }),
     el('h3', {}, 'Other decisions'), el('div', { class: 'row' }, decide('resubmission_requested', 'Request clearer receipt or reference', 'ghost'), decide('transaction_already_used', 'Reject: transaction already used', 'danger'), decide('insufficient_amount', 'Reject: insufficient amount', 'danger'),
       decide('wrong_receiving_account', 'Reject: wrong receiving account', 'danger'), decide('failed_payment', 'Reject: failed, reversed or invalid', 'danger'), decide('payment_not_found', 'Reject: payment not found', 'danger'), esc),
     el('div', { class: 'row' }, closeB));
-  ws.replaceChildren(el('div', { class: 'ws-top' }, backB(), el('h2', { class: 'sec', style: 'margin:0' }, 'Verification workspace · ' + c.id)), el('div', { class: 'ws ws3' }, left, mid, actions));
+  // MC-039A: evidence and two buttons first; the detailed form stays one click away, and stays open for reviewers who use it.
+  const adv = el('details', { class: 'adv', id: 'ws-adv' }, el('summary', {}, 'Advanced: detailed verification form and SMS search'), el('div', { class: 'ws ws3' }, mid, actions));
+  try { adv.open = localStorage.getItem('ms-desk-advanced') === '1'; } catch (e) { /* storage blocked: closed */ }
+  adv.addEventListener('toggle', () => { try { localStorage.setItem('ms-desk-advanced', adv.open ? '1' : '0'); } catch (e) { /* storage blocked */ } });
+  ws.replaceChildren(el('div', { class: 'ws-top' }, backB(), el('h2', { class: 'sec', style: 'margin:0' }, 'Verification workspace · ' + c.id)), el('div', { class: 'ws', style: 'grid-template-columns:minmax(0,1fr)' }, wsDecide(d, c, act)), el('div', { class: 'ws' }, left, ...wsEvidence(d, c)), adv);
   desk.wsInit = wsSnap();
   wsLive();
 }
@@ -1033,7 +1143,7 @@ async function wsDelivery() {
     const lines = r.messages.map((m) => (m.what === 'invitation' ? 'Invitation' : 'Customer notification') + ': ' + (DELIVERY_L[m.status] || m.status) + (m.status === 'pending' && m.attempts ? ' (retrying)' : '') + (m.status === 'pending' && r.telegramPaused ? ' · Telegram asked us to wait; it is sent after the pause' : ''));
     $('ws-delivery').replaceChildren(el('div', { class: 'panel done' }, el('b', {}, desk.done.summary + ' Claim status: ' + r.claimStatus + (r.reason ? ' (' + r.reason + ')' : '') + '.'), ...lines.map((l) => el('div', { class: 'note', style: 'margin:.25rem 0 0' }, l))));
     if (r.messages.some((m) => m.status === 'pending') && Date.now() - desk.done.at < 10 * 60_000) setTimeout(wsDelivery, 3000);
-  } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error'); }
+  } catch (e) { if (!desk.signedOut) wsFb(errText(e), 'error', 'ws-fb1'); }
 }
 /**
  * 030/032F: the open case's live status from each poll. A button is enabled only when the server would accept its action now, and
@@ -1051,8 +1161,8 @@ function wsLive() {
   const text = desk.done ? 'Decided on this page: ' + desk.done.summary
     : gone ? 'This case is no longer open: it was verified, decided or removed, possibly by another reviewer. Its actions are disabled.'
     : other ? 'Another reviewer holds this case (' + q.assigned_to + '). Actions are disabled until it is released.'
-    : smsBad ? 'The merchant SMS entered below is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + '. Choose another; it cannot verify this case.'
-    : q.leased ? 'You hold this case. Live: updates every 3 seconds.' : 'Not taken yet: take the case before verifying. Live: updates every 3 seconds.';
+    : smsBad ? 'The merchant SMS entered in the detailed form is ' + SEL_L[sms.selection][0].toLowerCase() + (sms.selection === 'reserved' ? ' by another reviewer' : '') + '. Choose another; it cannot verify this case.'
+    : q.leased ? 'You hold this case. Live: updates every 3 seconds.' : 'Not taken yet: Grant and Deny take the case for you; the detailed form needs "Take" first. Live: updates every 3 seconds.';
   const cls = desk.done ? 'banner' : gone || other || smsBad ? 'banner error' : 'note';
   const cur = live.firstChild;
   if (!cur || cur.className !== cls || cur.textContent !== text) live.replaceChildren(el(cls === 'note' ? 'p' : 'div', { class: cls, role: 'status' }, text));
@@ -1067,7 +1177,7 @@ function wsLive() {
     : !($('ws-ok') && $('ws-ok').checked) ? 'Confirm the independently checked evidence.' : '';
   for (const b of ws.querySelectorAll('button[data-act]')) {
     const a = b.dataset.act;
-    const off = desk.busy || !!desk.done || gone || (a === 'take' ? false : a === 'reassign' ? !q || !q.leased : !mine) || (a === 'verify' && !!why);
+    const off = desk.busy || !!desk.done || gone || (a === 'grant' ? other || !!desk.detail.evidence.blocked : a === 'deny' ? other : a === 'take' ? false : a === 'reassign' ? !q || !q.leased : !mine) || (a === 'verify' && !!why);
     if (b.disabled !== off) b.disabled = off;
   }
   if ($('ws-why')) { const t = why ? 'Verify is unavailable: ' + why : ''; if ($('ws-why').textContent !== t) $('ws-why').textContent = t; }

@@ -274,7 +274,10 @@ describe('037G manual CBE: a PDF receipt joins the existing review case and deci
     expect([route, status]).toEqual(['manual', 'pending']);
     const c = (await dash(rev, 'GET', `/cbe/claims/${id}`)).json as { claim: Record<string, unknown> };
     expect(c.claim).toMatchObject({ entry_method: 'receipt', receipt_kind: 'pdf', receipt_reference: 'FT26SYN0001A', receipt_amount_minor: 300000, receipt_receiver_suffix: '2065' });
-    expect((await dash(rev, 'GET', `/cbe/claims/${id}/receipt`)).status).toBe(404); // images only; the PDF's read fields are shown instead
+    const file = await app.request(`/dashboard/api/cbe/claims/${id}/receipt`, { headers: { cookie: rev } }, env); // MC-039A: the reviewer can open the customer's PDF itself (was 404)
+    expect([file.status, file.headers.get('content-type'), file.headers.get('x-content-type-options'), file.headers.get('cache-control')]).toEqual([200, 'application/pdf', 'nosniff', 'no-store']);
+    expect((await file.arrayBuffer()).byteLength).toBe(pdf.length);
+    expect((await app.request(`/dashboard/api/cbe/claims/${id}/receipt`, {}, env)).status).toBe(401);
     await cbeMerchantSms();
     const sid = q<{ id: string }>(`SELECT id FROM sms_candidates WHERE provider = 'cbe' ORDER BY rowid DESC LIMIT 1`).id;
     expect((await dash(rev, 'POST', `/cbe/claims/${id}/lease`, { action: 'take' })).status).toBe(200);
