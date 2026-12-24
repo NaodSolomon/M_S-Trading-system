@@ -495,6 +495,18 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     })).toEqual({ error: 'held_by_another_reviewer_or_closed' });
     expect([untouched(), q(`SELECT status FROM incoming_credits WHERE id = ?`, k)]).toEqual([[NOTHING, 1, 0, 0], { status: 'available' }]);
 
+    await sms({ amount: '3,000.00' });
+    const f = await customer('7939400576', 'FT26SYN0576A'); // the bank receipt of this very reference is read meanwhile: too little money
+    expect(await during(f.id, async () => official('FT26SYN0576A', { amount: 300000, verdict: 'incomplete' }))).toEqual({ error: 'insufficient_amount' });
+    expect(untouched()).toEqual([NOTHING, 1, 0, 0]);
+
+    await sms();
+    const g = await customer('7939400577', 'FT26SYN0577A'); // the reserved SMS's own receipt is disputed meanwhile, without a reference
+    await dash(rev, 'POST', `/cbe/claims/${g.id}/lease`, { action: 'take' });
+    await dash(rev, 'POST', `/cbe/sms/${lastSms()}/reserve`, { claimId: g.id, action: 'reserve' });
+    expect(await during(g.id, async () => db.raw.prepare(`UPDATE merchant_transactions SET verification_status = 'conflict' WHERE sms_candidate_id = ?`).run(lastSms()))).toEqual({ error: 'evidence_disputed' });
+    expect(untouched()).toEqual([NOTHING, 1, 0, 0]);
+
     await sms();
     const c = await customer('7939400574', 'FT26SYN0574A');
     await dash(rev, 'POST', `/cbe/claims/${c.id}/lease`, { action: 'take' });

@@ -366,11 +366,13 @@ export const ATTESTED_TEMPLATE = 'human_attestation';
 
 type Claim = NonNullable<Awaited<ReturnType<typeof loadClaim>>>;
 interface LinkedSms {
-  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number; official_reference: string | null; device_active: number;
+  id: string; device_id: string; amount_minor: number | null; account_ref: string | null; occurred_at: string; direction: string | null; verification_status: string; credit_id: string | null; exact: number; official_reference: string | null; official_verdict: string | null; device_active: number;
 }
 interface OfficialReceipt {
-  id: string; sms_candidate_id: string; amount_minor: number | null; receiver_suffix: string | null; status_word: string | null; transaction_at: string | null; verification_status: string; review_reason: string | null;
+  id: string; sms_candidate_id: string; amount_minor: number | null; receiver_suffix: string | null; status_word: string | null; transaction_at: string | null; verification_status: string; review_reason: string | null; snap: string;
 }
+/** Everything grantCheck reads of an official receipt, as one text: compared again inside the write. */
+const SNAP = `id || ':' || verification_status || ':' || coalesce(amount_minor, '') || ':' || coalesce(receiver_suffix, '') || ':' || coalesce(status_word, '')`;
 
 /**
  * What the merchant side recorded for this case's exact reference, and whether it contradicts a grant. An SMS counts only when it is
@@ -383,13 +385,13 @@ export async function grantCheck(env: Env, claim: Claim) {
   const fee = claim.price_minor;
   const accounts = config(env).receivingAccounts.filter((a) => a.startsWith('cbe:')).map((a) => a.slice(4));
   const credit = await db.prepare(`SELECT id, status, amount_minor, account_ref, source, template_id, occurred_at FROM incoming_credits WHERE provider = 'cbe' AND reference_norm = ?`).bind(ref).first<{ id: string; status: string; amount_minor: number; account_ref: string | null; source: string; template_id: string | null; occurred_at: string }>();
-  const official = await db.prepare(`SELECT id, sms_candidate_id, amount_minor, receiver_suffix, status_word, transaction_at, verification_status, review_reason FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?`).bind(ref).first<OfficialReceipt>();
+  const official = await db.prepare(`SELECT id, sms_candidate_id, amount_minor, receiver_suffix, status_word, transaction_at, verification_status, review_reason, ${SNAP} AS snap FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?`).bind(ref).first<OfficialReceipt>();
   const exact = `(s.reference_norm = ? OR s.id = ? OR s.credit_id = ?)`;
   const tie = [ref, official?.sms_candidate_id ?? '', credit?.id ?? ''];
   const linked = (
     await db
       .prepare(`SELECT s.id, s.device_id, s.amount_minor, s.account_ref, s.occurred_at, s.direction, s.verification_status, s.credit_id, ${exact} AS exact,
-                  coalesce(m.reference_norm, s.reference_norm) AS official_reference, d.status = 'active' AS device_active
+                  coalesce(m.reference_norm, s.reference_norm) AS official_reference, m.verification_status AS official_verdict, d.status = 'active' AS device_active
                 FROM sms_candidates s JOIN devices d ON d.id = s.device_id LEFT JOIN merchant_transactions m ON m.sms_candidate_id = s.id WHERE s.provider = 'cbe' AND (${exact} OR (s.reserved_for = ? AND s.reserved_until > ?)) LIMIT 10`)
       .bind(...tie, ...tie, claim.id, nowIso())
       .all<LinkedSms>()
@@ -414,7 +416,7 @@ export async function grantCheck(env: Env, claim: Claim) {
       if (s.verification_status === 'rejected' || s.direction === 'outgoing') return 'evidence_disputed' as const;
     }
     if (official && official.verification_status !== 'corroborated' && official.status_word && !SUCCESS.has(official.status_word.toLowerCase())) return 'failed_payment' as const;
-    if (official && ['conflict', 'ineligible', 'rejected'].includes(official.verification_status)) return 'evidence_disputed' as const;
+    if ([official?.verification_status, ...linked.map((s) => s.official_verdict)].some((v) => v && ['conflict', 'ineligible', 'rejected'].includes(v))) return 'evidence_disputed' as const;
     if (rival) return 'competing_claim' as const;
     return null;
   };
@@ -481,12 +483,13 @@ async function grantOnce(env: Env, actor: string, claimId: string) {
   const now = nowIso();
   const creditId = g.credit?.id ?? randomId('k_');
   // The checks another person or the phone can overturn meanwhile, again inside the batch: my open case, no rival for the reference, the
-  // SMS's receipt not read as another payment. If false, every statement below writes nothing. The credit and the money: the allocation guard.
+  // official receipt of this reference exactly as it was read above, the SMS's receipt not disputed or read as another payment. If false, every statement below writes nothing. The credit and the money: the allocation guard.
   const mine = stillMine(claimId, actor);
   const ok: Guard = {
     sql: `${mine.sql} AND NOT EXISTS (SELECT 1 FROM payment_claims WHERE provider = 'cbe' AND reference_norm = ? AND id <> ? AND status IN ('pending', 'review'))
-      AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE sms_candidate_id = ? AND reference_norm <> ?)`,
-    binds: [...mine.binds, c.reference_norm, claimId, g.sms?.id ?? '', c.reference_norm],
+      AND coalesce((SELECT ${SNAP} FROM merchant_transactions WHERE provider = 'cbe' AND reference_norm = ?), '') = ?
+      AND NOT EXISTS (SELECT 1 FROM merchant_transactions WHERE sms_candidate_id = ? AND (reference_norm <> ? OR verification_status IN ('conflict', 'ineligible', 'rejected')))`,
+    binds: [...mine.binds, c.reference_norm, claimId, c.reference_norm, g.official?.snap ?? '', g.sms?.id ?? '', c.reference_norm],
   };
   const evidence = {
     approvalSource: 'human_verification',
