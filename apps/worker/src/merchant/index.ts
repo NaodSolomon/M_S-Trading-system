@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { cbeReceiptUrl, crossValidate, normalizeReference, parseMerchantSms, type Verification } from '@mc/domain';
 import { alertAdmins, auditStmt, clock, config, nowIso, randomId, sha256Hex, type Env } from '../core.ts';
 import { manualCbeOn, onCreditRecorded } from '../payments/index.ts';
-import { cbeFallback, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
+import { cbeFallback, cbeReadiness, FAILURES_FOR_FALLBACK } from '../payments/cbe-mode.ts';
 import { runOutbox } from '../jobs/outbox.ts';
 import { matchAndRecord } from '../payments/sms-match.ts';
 
@@ -28,6 +28,12 @@ const LEASE_MS = 3 * 60_000;
 export const ENRICHMENT_RETRY_MS = [30_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000, 12 * 3600_000, 24 * 3600_000, 24 * 3600_000] as const;
 export const ENRICHMENT_MAX_ATTEMPTS = ENRICHMENT_RETRY_MS.length + 1;
 const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
+/**
+ * 039: attempts when the official page loaded but its transaction response was not seen (notObserved). A slow or broken page load does
+ * that once, a changed site every time: two more tries (after 30 s and 5 min) tell them apart, and then it is final, so the admin alert
+ * and the manual fallback still come within minutes. A genuinely unsupported document (no notObserved) stays final at once.
+ */
+export const NOT_OBSERVED_ATTEMPTS = 3;
 const ERRORS = ['host_not_allowed', 'redirect_not_allowed', 'private_destination', 'too_many_redirects', 'timeout', 'unavailable', 'network', 'http_error', 'too_large', 'unsupported', 'unreadable', 'internal'] as const;
 
 /**
@@ -54,6 +60,18 @@ export async function enrichmentStmt(db: D1Database, c: { candidateId: string; d
  * capture, so it stays idempotent (one transaction per SMS, one per receipt link). Cron, every tick.
  */
 export async function requeueEnrichment(env: Env): Promise<number> {
+  // 039: a browser retrieval given up as 'unsupported' after one try, before notObserved existed (in browser_json that code meant nothing
+  // else), gets the tries it would have now, while its SMS is still unused. One receipt at a time and never within an hour of a final
+  // failure, so that old receipts cannot add up to the manual fallback.
+  const cbe = await cbeReadiness(env);
+  if (cbe.retrieval === 'browser_json' && !cbe.recentFailures && !cbe.retrying)
+    await env.DB.prepare(
+      `UPDATE merchant_transactions SET enrichment_status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id =
+         (SELECT m.id FROM merchant_transactions m JOIN sms_candidates s ON s.id = m.sms_candidate_id WHERE m.enrichment_status = 'failed' AND m.last_error = 'unsupported' AND m.attempts < ?
+            AND s.verification_status = 'pending' AND s.credit_id IS NULL AND s.body IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)`,
+    )
+      .bind(nowIso(), nowIso(), NOT_OBSERVED_ATTEMPTS)
+      .run();
   // MC-LIVE-CORRECTIONS-021: with Mistral SMS extraction only a candidate whose link the model identified and the Worker verified
   // (extraction done, no receipt_link_* doubt) may be queued; a candidate still waiting for extraction is not.
   const mistral = config(env).smsExtraction === 'mistral' ? `AND extraction_status = 'done' AND coalesce(review_reason, '') NOT LIKE '%receipt_link_%'` : '';
@@ -100,7 +118,7 @@ export const enrichmentResult = z.discriminatedUnion('ok', [
       .strict(),
   }),
   // 027: CBE's own HTTP status code (a number only; never a body, header or link), for the audit and the admin alert.
-  z.object({ ok: z.literal(false), error: z.enum(ERRORS), httpStatus: z.number().int().min(100).max(599).optional(), refused: z.boolean().optional() }), // 033F: 401/403/access challenge
+  z.object({ ok: z.literal(false), error: z.enum(ERRORS), httpStatus: z.number().int().min(100).max(599).optional(), refused: z.boolean().optional(), notObserved: z.boolean().optional() }), // 033F: refused = 401/403/access challenge; 039: notObserved = the page loaded, its transaction response was not seen
 ]);
 export type EnrichmentResult = z.infer<typeof enrichmentResult>;
 
@@ -122,9 +140,10 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
   const release = `lease_token = NULL, lease_expires_at = NULL, updated_at = ?`;
   const mine = `WHERE id = ? AND enrichment_status = 'processing' AND lease_token = ?`;
   if (!r.ok) {
-    const retry = RETRYABLE.has(r.error) && row.attempts < ENRICHMENT_MAX_ATTEMPTS;
+    const retry = row.attempts < (RETRYABLE.has(r.error) ? ENRICHMENT_MAX_ATTEMPTS : r.notObserved ? NOT_OBSERVED_ATTEMPTS : 1);
+    const error = r.notObserved ? 'response_not_observed' : r.error;
     const next = new Date(clock.now() + (ENRICHMENT_RETRY_MS[row.attempts - 1] ?? ENRICHMENT_RETRY_MS[1])).toISOString();
-    const u = await db.prepare(`UPDATE merchant_transactions SET enrichment_status = ?, next_attempt_at = ?, last_error = ?, ${release} ${mine}`).bind(retry ? 'pending' : 'failed', retry ? next : now, r.error, now, row.id, lease).run();
+    const u = await db.prepare(`UPDATE merchant_transactions SET enrichment_status = ?, next_attempt_at = ?, last_error = ?, ${release} ${mine}`).bind(retry ? 'pending' : 'failed', retry ? next : now, error, now, row.id, lease).run();
     if (u.meta.changes !== 1) return false;
     // 033F: a refusal ends automatic CBE at once (latched; never resumed without the owner); repeated final failures do too.
     const refused = r.refused === true || r.httpStatus === 401 || r.httpStatus === 403;
@@ -133,10 +152,13 @@ async function recordResult(env: Env, row: LeasedRow, lease: string, r: Enrichme
       const n = (await db.prepare(`SELECT count(*) n FROM merchant_transactions WHERE enrichment_status = 'failed' AND updated_at > ? AND coalesce(last_error, '') NOT IN ('sms_unavailable', 'sms_already_used')`).bind(new Date(clock.now() - 3600_000).toISOString()).first<{ n: number }>())?.n ?? 0;
       if (n >= FAILURES_FOR_FALLBACK) await cbeFallback(env, 'retrieval_failures', { failuresLastHour: n });
     }
+    // 039: a transient failure is retried for up to 3 days; the admins hear about it after the third try (about 6 minutes), not at the end.
+    if (retry && row.attempts === NOT_OBSERVED_ATTEMPTS)
+      await db.batch(alertAdmins(db, env, `mtretry:${row.id}`, `The official CBE receipt for SMS candidate ${row.sms_candidate_id} still cannot be read after ${row.attempts} tries (${error}). It is retried automatically; the customer's payment is not verified until then. To decide it now, use the merchant statement.`));
     if (!retry)
       await db.batch([
-        auditStmt(db, 'system', 'merchant_receipt_failed', row.id, { error: r.error, attempts: row.attempts, httpStatus: r.httpStatus ?? null }),
-        ...alertAdmins(db, env, `mtfail:${row.id}`, `The official CBE receipt for SMS candidate ${row.sms_candidate_id} could not be read (${r.error}${r.httpStatus ? `, CBE HTTP ${r.httpStatus}` : ''}). Nothing was recorded from it; verify the payment in the merchant statement.${r.httpStatus === 401 || r.httpStatus === 403 ? ' CBE refused automated access: it is not retried or worked around; keep manual CBE support on.' : ''}`),
+        auditStmt(db, 'system', 'merchant_receipt_failed', row.id, { error, attempts: row.attempts, httpStatus: r.httpStatus ?? null }),
+        ...alertAdmins(db, env, `mtfail:${row.id}`, `The official CBE receipt for SMS candidate ${row.sms_candidate_id} could not be read (${error}${r.httpStatus ? `, CBE HTTP ${r.httpStatus}` : ''}). Nothing was recorded from it; verify the payment in the merchant statement.${r.httpStatus === 401 || r.httpStatus === 403 ? ' CBE refused automated access: it is not retried or worked around; keep manual CBE support on.' : ''}`),
       ]);
     return true;
   }
@@ -249,7 +271,7 @@ export function mountMerchantEnrichment(app: Hono<{ Bindings: Env }>) {
         .prepare(
           `SELECT m.id, m.receipt_key, m.created_at, s.body, s.verification_status AS sms_status, s.credit_id FROM merchant_transactions m LEFT JOIN sms_candidates s ON s.id = m.sms_candidate_id
            WHERE (m.enrichment_status = 'pending' AND m.next_attempt_at <= ?) OR (m.enrichment_status = 'processing' AND m.lease_expires_at < ? AND m.attempts < ?)
-           ORDER BY m.created_at LIMIT 1`,
+           ORDER BY m.attempts, m.created_at LIMIT 1`, // 039: a first try goes before any retry: one receipt is read at a time, and a new customer has 120 s
         )
         .bind(now, now, ENRICHMENT_MAX_ATTEMPTS)
         .first<{ id: string; receipt_key: string; created_at: string; body: string | null; sms_status: string | null; credit_id: string | null }>();

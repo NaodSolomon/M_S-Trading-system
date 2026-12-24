@@ -118,13 +118,13 @@ describe('CBE browser diagnostic against a local mock of the receipt site', { ti
   it('exposes only booleans, names of fields and timings', async () => {
     const r = reports[0] as Record<string, unknown>;
     expect(Object.keys(r).sort()).toEqual(
-      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'timestampAvailable', 'transactionHttpStatus', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
+      ['browserStartMs', 'browserStarted', 'cleanedUp', 'currencyAvailable', 'elapsedMs', 'errorCategory', 'fieldNames', 'financialSchemaCompatible', 'issues', 'navigationSucceeded', 'observed', 'pageHttpStatus', 'principalAvailable', 'receivingAccountAvailable', 'referenceIsFT', 'timestampAvailable', 'transactionContentType', 'transactionHttpStatus', 'transactionRequestError', 'transactionRequestSent', 'transactionResponseObserved', 'transactionStatusAvailable', 'validJson'].sort(),
     );
   });
 
   // 4
   t('reports a page that never requests the transaction detail', async () => {
-    const { r } = await run({ pageBody: '<!doctype html><body>static receipt shell</body>' });
+    const { r } = await run({ pageBody: '<!doctype html><body>static receipt shell</body>' }, { graceMs: 500 });
     expect(r).toMatchObject({ navigationSucceeded: true, transactionResponseObserved: false, errorCategory: 'transaction_response_not_observed', financialSchemaCompatible: false });
   });
 

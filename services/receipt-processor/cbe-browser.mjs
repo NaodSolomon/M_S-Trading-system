@@ -13,13 +13,15 @@
 // a time per call, or (033A) one persistent browser with a fresh context per receipt (createBrowserPool) ; the context, and a per-call
 // browser, closed in `finally`. It never sends a request of its own: only the page's response for the SAME token
 // (GET, https, mb.cbe.com.et, exact path) is read, the first one only. No stealth, user-agent change, cookie import or retry.
+// 039: a page that has gone quiet is watched for graceMs more before the run ends without a response (a cold browser can pause between
+// loading the page's script and sending its request), and a request that failed on the network is told apart from one never sent.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isPublicAddress, transactionDetailUrl } from './cbe-receipt.mjs';
 
 const PAGE_HOST = 'mbreciept.cbe.com.et';
 const API_HOST = 'mb.cbe.com.et';
 export const ALLOWED_HOSTS = new Set([PAGE_HOST, API_HOST]);
-const LIMITS = { launchMs: 15_000, navMs: 20_000, totalMs: 30_000, closeMs: 5_000, detailBytes: 256 * 1024, totalBytes: 5 * 1024 * 1024 };
+const LIMITS = { launchMs: 15_000, navMs: 20_000, totalMs: 30_000, graceMs: 10_000, closeMs: 5_000, detailBytes: 256 * 1024, totalBytes: 5 * 1024 * 1024 };
 const DROPPED_TYPES = new Set(['image', 'media', 'font']); // never needed for the JSON; saves bandwidth and memory
 const CHALLENGE = /captcha|challenge|just a moment|verify you are human|turnstile/i;
 
@@ -67,8 +69,11 @@ const transportReport = () => ({
   browserStarted: false,
   navigationSucceeded: false,
   pageHttpStatus: null,
+  transactionRequestSent: false, // the page itself asked for this token's detail
+  transactionRequestError: null, // Chromium's name for the last such request that failed (ERR_CONNECTION_RESET, ...)
   transactionResponseObserved: false,
   transactionHttpStatus: null,
+  transactionContentType: null,
   validJson: false,
   observed: { responses: 0, blockedRequests: 0, blockedHosts: [] },
   browserStartMs: null,
@@ -102,11 +107,13 @@ async function run(link, o) {
 
   const deadline = timer(o.totalMs ?? LIMITS.totalMs);
   let context;
+  let graceTimer;
   let onGone = null;
   try {
     context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [], viewport: { width: 800, height: 600 } }); // no profile, no cookies kept
     const page = await context.newPage();
 
+    const challenged = async () => CHALLENGE.test((await page.content().catch(() => '')).slice(0, 65_536));
     let settled = false;
     let finish;
     const outcome = new Promise((r) => (finish = (v) => (settled ? undefined : ((settled = true), r(v)))));
@@ -155,11 +162,33 @@ async function run(link, o) {
       /* the per-response size checks below still apply */
     }
 
+    // 039: the page's own requests for this token. One failure ends nothing: a page may cancel its request and send it again.
+    const isDetail = (req) => req.method() === 'GET' && req.url().split(/[?#]/)[0] === detailUrl;
+    let unanswered = 0;
+    let quiet = false;
+    const endWhenQuiet = () => {
+      clearTimeout(graceTimer);
+      if (quiet && unanswered === 0) graceTimer = setTimeout(() => finish({ kind: 'idle' }), o.graceMs ?? LIMITS.graceMs);
+    };
+    page.on('request', (req) => {
+      if (!isDetail(req)) return;
+      report.transactionRequestSent = true;
+      unanswered++;
+      endWhenQuiet();
+    });
+    page.on('requestfailed', (req) => {
+      if (!isDetail(req)) return;
+      report.transactionRequestError = /ERR_[A-Z0-9_]{1,60}/.exec(req.failure()?.errorText ?? '')?.[0] ?? 'other';
+      unanswered--;
+      endWhenQuiet();
+    });
+
     async function handleDetail(res) {
       report.transactionResponseObserved = true;
       report.transactionHttpStatus = res.status();
-      if (res.status() !== 200) return finish({ kind: 'detail_status', status: res.status() });
       const h = res.headers();
+      report.transactionContentType = /^[a-z0-9.+/-]{1,60}/.exec(String(h['content-type'] ?? '').toLowerCase())?.[0] ?? null;
+      if (res.status() !== 200) return finish({ kind: 'detail_status', status: res.status() });
       const declared = Number(h['content-length'] ?? 0);
       if (declared > LIMITS.detailBytes) return finish({ kind: 'oversized' });
       let body;
@@ -219,7 +248,11 @@ async function run(link, o) {
         // Event-driven end of the page's own loading: no new request for 500 ms.
         await page.waitForLoadState('networkidle', { timeout: LIMITS.totalMs }).catch(() => {});
         await detailWork;
-        finish({ kind: 'idle' });
+        if (settled) return;
+        // An access challenge is refused at once, never waited on; any other page has graceMs to send, or send again, its request.
+        if (await challenged()) return finish({ kind: 'challenge' });
+        quiet = true;
+        endWhenQuiet();
       },
       async (e) => {
         await detailWork;
@@ -231,7 +264,8 @@ async function run(link, o) {
     report.observed.blockedHosts = [...blockedHosts].slice(0, 10);
     if (out.kind === 'detail') return done(null, out.data);
     if (out.kind === 'detail_status') return done(statusCategory(out.status));
-    if (out.kind === 'invalid_json' || out.kind === 'detail_unreadable') return done('invalid_json');
+    if (out.kind === 'invalid_json') return done('invalid_json');
+    if (out.kind === 'detail_unreadable') return done('transaction_request_failed'); // 039: the connection broke while the answer was being read
     if (out.kind === 'oversized') return done('response_too_large');
     if (out.kind === 'page_status') return done(out.challenged ? 'access_challenge' : statusCategory(out.status));
     if (out.kind === 'nav_error') return done(navigationErrorCategory(out.e, blockedNavigation));
@@ -240,10 +274,11 @@ async function run(link, o) {
     if (out.kind === 'crashed' || !browser.isConnected() || page.isClosed()) return done('browser_disconnected');
     if (out.kind === 'deadline') return done('transaction_response_timeout');
     // idle: the page finished loading without the expected response. A 200 challenge page looks exactly like that.
-    const text = await page.content().catch(() => '');
-    return done(CHALLENGE.test(text.slice(0, 65_536)) ? 'access_challenge' : 'transaction_response_not_observed');
+    if (out.kind === 'challenge' || (await challenged())) return done('access_challenge');
+    return done(report.transactionRequestError ? 'transaction_request_failed' : 'transaction_response_not_observed');
   } finally {
     deadline.cancel();
+    clearTimeout(graceTimer);
     if (onGone) browser.off?.('disconnected', onGone);
     let contextClosed = !context;
     if (context) contextClosed = await bounded(context.close().then(() => true));
@@ -463,16 +498,21 @@ const ERROR = {
   http_429: 'unavailable',
   http_5xx: 'unavailable',
   access_challenge: 'http_error',
-  transaction_response_not_observed: 'unsupported',
+  transaction_request_failed: 'network', // 039: the page asked and the connection failed; it used to be reported as not observed (final)
+  transaction_response_not_observed: 'unsupported', // the page never asked. The Worker gives this one two more tries (notObserved, 039)
   invalid_json: 'unreadable',
   response_too_large: 'too_large',
   cancelled: 'internal',
   browser_disconnected: 'network', // 033: retried by the Worker on its normal schedule
 };
 const REFUSED = new Set(['http_401', 'http_403', 'access_challenge']);
+// 039: with no transaction response to report, what the run did see (for the log line): fixed words, counts, Chromium's error name, host names.
+const UNANSWERED = new Set(['transaction_response_not_observed', 'transaction_request_failed', 'transaction_response_timeout']);
+const seen = (r) =>
+  `page_http_status=${r.pageHttpStatus ?? 'none'} request=${r.transactionRequestError ? 'failed' : r.transactionRequestSent ? 'sent' : 'not_sent'} net_error=${r.transactionRequestError ?? 'none'} responses=${r.observed.responses} blocked_hosts=${r.observed.blockedHosts.slice(0, 3).join(',') || 'none'} browser_start_ms=${r.browserStartMs}`;
 
 /**
- * Drop-in for retrieveTransactionDetail: { ok: true, data } | { ok: false, error, status?, category, refused? }. Never throws,
+ * Drop-in for retrieveTransactionDetail: { ok: true, data } | { ok: false, error, status?, category, refused?, observed? }. Never throws,
  * never echoes the link. Without `authorized: true` nothing is resolved or launched.
  */
 export async function retrieveTransactionDetailViaBrowser(receiptUrl, o = {}) {
@@ -492,5 +532,6 @@ export async function retrieveTransactionDetailViaBrowser(receiptUrl, o = {}) {
     ...(Number.isInteger(status) ? { status } : {}),
     category: r.category,
     ...(REFUSED.has(r.category) ? { refused: true } : {}),
+    ...(UNANSWERED.has(r.category) ? { observed: seen(r.report) } : {}),
   };
 }

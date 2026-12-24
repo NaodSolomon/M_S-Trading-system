@@ -130,7 +130,7 @@ describe('browser_json transport: same contract as the direct JSON transport', {
   t('only the response for the SAME token is correlated: another token’s detail is ignored', async () => {
     const other = transactionDetail({ id: 'FT26SYN0009Z', creditAccountNo: '1********7777' });
     const api = (token: string) => ({ body: JSON.stringify(token === TOKEN ? transactionDetail() : other) });
-    const onlyOther = await browse({ tokens: [OTHER], api });
+    const onlyOther = await browse({ tokens: [OTHER], api }, { graceMs: 500 });
     expect(onlyOther.r).toMatchObject({ ok: false, error: 'unsupported', category: 'transaction_response_not_observed' });
     const otherFirst = await browse({ tokens: [OTHER, TOKEN], api });
     expect(otherFirst.r).toEqual({ ok: true, data: transactionDetail() });
@@ -188,8 +188,10 @@ describe('browser_json transport: same contract as the direct JSON transport', {
   });
 
   t('a page that never requests the detail is final "unsupported"; timeouts are the retryable "timeout"', async () => {
-    expect((await browse({ pageBody: '<!doctype html><body>static shell</body>' })).r).toEqual({ ok: false, error: 'unsupported', category: 'transaction_response_not_observed' });
-    expect((await browse({ hang: 'api' }, { totalMs: 3000 })).r).toEqual({ ok: false, error: 'timeout', category: 'transaction_response_timeout' });
+    // 039: the outcome also says what the run did see (log line only)
+    const observed = (request: string) => expect.stringMatching(new RegExp(`^page_http_status=200 request=${request} net_error=none responses=1 blocked_hosts=none browser_start_ms=\\d+$`));
+    expect((await browse({ pageBody: '<!doctype html><body>static shell</body>' }, { graceMs: 500 })).r).toEqual({ ok: false, error: 'unsupported', category: 'transaction_response_not_observed', observed: observed('not_sent') });
+    expect((await browse({ hang: 'api' }, { totalMs: 3000 })).r).toEqual({ ok: false, error: 'timeout', category: 'transaction_response_timeout', observed: observed('sent') });
     expect((await browse({ hang: 'page' }, { navMs: 1500, totalMs: 10_000 })).r).toEqual({ ok: false, error: 'timeout', category: 'navigation_timeout' });
   });
 
@@ -209,7 +211,7 @@ describe('browser_json transport: same contract as the direct JSON transport', {
     await Promise.all([
       browse({}, { onBrowser }),
       browse({ api: () => ({ status: 503, body: '{}' }) }, { onBrowser }),
-      browse({ pageBody: '<body>x</body>' }, { onBrowser }),
+      browse({ pageBody: '<body>x</body>' }, { onBrowser, graceMs: 500 }),
       browse({ hang: 'api' }, { onBrowser, totalMs: 3000 }), // timeout
     ]);
     expect(browsers).toHaveLength(4);

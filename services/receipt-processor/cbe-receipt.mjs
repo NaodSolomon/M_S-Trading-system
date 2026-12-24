@@ -373,7 +373,7 @@ export async function enrichReceipt(url, { reader, retrieve = retrieveReceipt, d
   if (detail) {
     const t0 = Date.now();
     const j = await detail(url).catch(() => ({ ok: false, error: 'internal' }));
-    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
+    trace?.push({ route: 'json', status: Number.isInteger(j.status) ? j.status : j.ok ? 200 : null, error: j.ok ? null : j.error, ms: Date.now() - t0, ...(j.category ? { category: j.category } : {}), ...(j.observed ? { observed: j.observed } : {}), ...(j.refused || j.status === 401 || j.status === 403 ? { refused: true } : {}) });
     if (j.ok && (j.data.id !== undefined || j.data.amountCredited !== undefined)) return { ok: true, source: 'json', route: 'deterministic', fields: fromTransactionDetail(j.data) };
     jsonError = j.ok ? 'unreadable' : j.error;
     // CBE refused (or, through the browser, challenged): final, no other route tried (017, MC-CBE-BROWSER-002)
@@ -410,6 +410,7 @@ async function readPage(url, { reader, retrieve, trace }) {
 // The Worker's own retry rule (apps/worker/src/merchant/index.ts RETRYABLE), repeated here for the log line only.
 const RETRYABLE = new Set(['timeout', 'unavailable', 'network']);
 const safe = (v) => (/^[a-z_]{1,40}$/.test(String(v)) ? v : 'other');
+const notObserved = (s) => s.category === 'transaction_response_not_observed';
 /**
  * MC-LIVE-CORRECTIONS-020 (WO-04): one sanitized log line per enrichment. Each route tried (json = transaction detail, page =
  * official receipt page) with CBE's own HTTP status, the error class and its duration; then the outcome, whether the Worker
@@ -417,8 +418,10 @@ const safe = (v) => (/^[a-z_]{1,40}$/.test(String(v)) ? v : 'other');
  * account, amount or body: only route names, integers and the fixed error codes.
  */
 export function describeEnrichment(jobId, trace, result, workerStatus) {
-  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
-  const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${RETRYABLE.has(result.error)}`;
+  const steps = trace.map((s) => `route=${s.route === 'json' ? 'json' : 'page'} cbe_http_status=${Number.isInteger(s.status) ? s.status : 'none'} error=${s.error ? safe(s.error) : 'none'}${s.category ? ` category=${/^[a-z0-9_]{1,40}$/.test(s.category) ? s.category : 'other'}` : ''}${/^[\w=., -]{1,400}$/.test(s.observed ?? '') ? ` ${s.observed}` : ''} ms=${Math.max(0, Math.round(s.ms) || 0)}`);
+  // 039: 'limited' = the page loaded but its transaction response was not seen: the Worker tries that at most three times.
+  const retryable = trace.some(notObserved) ? 'limited' : RETRYABLE.has(result.error);
+  const outcome = result.ok ? `ok source=${safe(result.source)} route=${safe(result.route)} fields=${Object.keys(result.fields).length}` : `${safe(result.error)} retryable=${retryable}`;
   return `CBE enrichment ${String(jobId).replace(/[^\w]/g, '').slice(0, 6)}... ${[...steps, `outcome=${outcome}`].join(' | ')} (worker_post_http_status=${workerStatus})`;
 }
 
@@ -459,9 +462,11 @@ export function createEnrichmentWorker({ api, reader, retrieve = retrieveReceipt
     // refuses the extra field (400), so the result is sent once more without it.
     const status = trace.findLast?.((s) => Number.isInteger(s.status))?.status;
     const withStatus = !result.ok && Number.isInteger(status) && status >= 100 && status <= 599 ? { ...result, httpStatus: status, ...(trace.some((s) => s.refused) ? { refused: true } : {}) } : null;
+    // 039: asks the Worker for its short retry (never set together with an HTTP status: none was seen). A Worker before 039 ignores it.
+    const unseen = !result.ok && trace.some(notObserved) ? { ...result, notObserved: true } : null;
     const post = (body) => api(`/receipts/enrichment/${encodeURIComponent(job.id)}/result`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-receipt-lease': job.lease ?? '' }, body: JSON.stringify(body) });
     try {
-      let res = await post(withStatus ?? result);
+      let res = await post(withStatus ?? unseen ?? result);
       if (withStatus && res.status === 400) res = await post(result);
       log(describeEnrichment(job.id, trace, result, res.status));
       return res.ok ? 'done' : 'error';

@@ -1,7 +1,7 @@
 // MC-CRITICAL-PAYMENT-AUDIT-013 (WO-02/16). Why automatic verification is on, off or unable to approve, and where the
 // payment pipeline currently stops. Read-only. Counts, states, reason codes and record ids only: no SMS text, receipt
 // content, names, account numbers, references or tokens.
-import { cbeModeState } from '../payments/cbe-mode.ts';
+import { cbeModeState, degradedBecause } from '../payments/cbe-mode.ts';
 import { ATTEMPT_DEADLINE_MS, clock, config, getSetting, type Env } from '../core.ts';
 import { emailHealth } from '../reports/gmail.ts';
 import { PROCESSOR_STALE_MS } from '../receipts/index.ts';
@@ -122,7 +122,7 @@ export async function diagnose(env: Env): Promise<string> {
     // MC-LIVE-CORRECTIONS-021: where the SMS fields came from (deterministic at capture, or Mistral text extraction and its state).
     `3b Merchant SMS extraction: ${config(env).smsExtraction === 'mistral' ? `mistral, ${await groups(`SELECT coalesce(extraction_status, 'at_capture') || coalesce(' ' || extraction_error, '') k, count(*) n FROM sms_candidates WHERE received_at >= ? GROUP BY k`, since)}` : 'deterministic at capture'}`,
     `4 CBE official receipts: ${await groups(`SELECT enrichment_status || '/' || verification_status || coalesce(' ' || last_error, '') || coalesce(' ' || review_reason, '') k, count(*) n FROM merchant_transactions WHERE created_at >= ? GROUP BY k`, since)}`,
-    `4b CBE mode: ${mode.status}${mode.hold ? ` (${mode.hold})` : ''}; processor retrieval ${(await getSetting(db, 'receipt_processor_cbe')) ?? 'unknown'}; receipts waiting ${cbeQueue?.pending ?? 0}, in progress ${cbeQueue?.active ?? 0}${cbeQueue?.oldest ? `, oldest waiting since ${ago(cbeQueue.oldest)}` : ''}`,
+    `4b CBE mode: ${mode.status}${mode.hold ? ` (${mode.hold})` : mode.status === 'automatic_degraded' ? ` (${degradedBecause(mode.readiness).join('; ')})` : ''}; processor retrieval ${(await getSetting(db, 'receipt_processor_cbe')) ?? 'unknown'}; receipts waiting ${cbeQueue?.pending ?? 0}, in progress ${cbeQueue?.active ?? 0}${cbeQueue?.oldest ? `, oldest waiting since ${ago(cbeQueue.oldest)}` : ''}`,
     `5 Merchant credits: ${await groups(`SELECT provider || ' ' || status || ' ' || coalesce(template_id, '?') k, count(*) n FROM incoming_credits WHERE received_at >= ? GROUP BY k`, since)}`,
     `6 Customer receipts read (processor last polled ${ago(seen)}): ${await groups(RECEIPT_STAGES, since)}`,
     `7 Claims refused at submission: ${await groups(`SELECT coalesce(json_extract(detail, '$.reason'), '?') k, count(*) n FROM audit_log WHERE action = 'claim_refused' AND at >= ? GROUP BY k`, since)}`,

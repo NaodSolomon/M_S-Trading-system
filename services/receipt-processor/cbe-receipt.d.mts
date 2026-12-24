@@ -9,10 +9,10 @@ export interface HttpResponse {
 }
 export type Getter = (url: string, o: { timeoutMs: number; maxBytes: number }) => Promise<HttpResponse>;
 export type Retrieved = { ok: true; kind: 'html' | 'pdf' | 'image'; body: Buffer } | { ok: false; error: RetrievalErrorCode; status?: number };
-export type EnrichmentStep = { route: 'json' | 'page'; status: number | null; error: string | null; ms: number; category?: string };
+export type EnrichmentStep = { route: 'json' | 'page'; status: number | null; error: string | null; ms: number; category?: string; observed?: string };
 export type EnrichmentResult = { ok: true; source: 'json' | 'html' | 'pdf' | 'image'; route: string; fields: CbeReceiptFacts } | { ok: false; error: EnrichmentError };
 // category and refused: set by the browser transport (cbe-browser.mjs) only; refused = 401/403/access challenge, final.
-export type Detail = { ok: true; data: Record<string, unknown> } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number; category?: string; refused?: boolean };
+export type Detail = { ok: true; data: Record<string, unknown> } | { ok: false; error: RetrievalErrorCode | 'unreadable' | 'internal'; status?: number; category?: string; refused?: boolean; observed?: string };
 export interface Reader {
   read(bytes: Uint8Array, opts?: unknown): Promise<unknown>;
   close(): Promise<void>;

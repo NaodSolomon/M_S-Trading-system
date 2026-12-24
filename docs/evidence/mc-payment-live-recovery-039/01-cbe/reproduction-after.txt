@@ -1,0 +1,15 @@
+control: page requests the detail at once
+    route=json cbe_http_status=200 error=none ms=1003 | outcome=ok source=json route=deterministic fields=11 (worker_post_http_status=200)
+A1 bank API connection reset
+    route=json cbe_http_status=none error=network category=transaction_request_failed page_http_status=200 request=failed net_error=ERR_CONNECTION_RESET responses=1 blocked_hosts=none browser_start_ms=707 ms=11528 | outcome=network retryable=true (worker_post_http_status=200)
+A2 bank API connection timed out
+    route=json cbe_http_status=none error=network category=transaction_request_failed page_http_status=200 request=failed net_error=ERR_TIMED_OUT responses=1 blocked_hosts=none browser_start_ms=707 ms=11530 | outcome=network retryable=true (worker_post_http_status=200)
+A3 CORS preflight answered 503 (gateway outage)
+    route=json cbe_http_status=200 error=none ms=1045 | outcome=ok source=json route=deterministic fields=11 (worker_post_http_status=200)
+B1 page sends the request 1.5 s after load
+    route=json cbe_http_status=200 error=none ms=2675 | outcome=ok source=json route=deterministic fields=11 (worker_post_http_status=200)
+B2 page script answers 503
+    route=json cbe_http_status=none error=unsupported category=transaction_response_not_observed page_http_status=200 request=not_sent net_error=none responses=2 blocked_hosts=none browser_start_ms=2 ms=11683 | outcome=unsupported retryable=limited (worker_post_http_status=200)
+C  page never requests the detail (site changed)
+    route=json cbe_http_status=none error=unsupported category=transaction_response_not_observed page_http_status=200 request=not_sent net_error=none responses=1 blocked_hosts=none browser_start_ms=0 ms=13303 | outcome=unsupported retryable=limited (worker_post_http_status=200)
+exit 0

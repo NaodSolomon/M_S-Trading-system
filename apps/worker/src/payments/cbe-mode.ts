@@ -31,18 +31,20 @@ export interface CbeReadiness {
   retrieval: string | null; // what the processor reports: browser_json | direct_json | page | off (null: a pre-033 processor)
   merchantPhoneConnected: boolean;
   recentFailures: number; // final retrieval failures in the last hour
+  retrying: number; // 039: receipts whose last try failed and that wait for (or are in) the next one
   lastEnrichedAt: string | null; // the last official receipt read successfully (any time)
 }
 
 export async function cbeReadiness(env: Env): Promise<CbeReadiness> {
   const db = env.DB;
   const hourAgo = new Date(clock.now() - 3600_000).toISOString();
-  const [policy, seen, retrieval, phone, fails, last] = await Promise.all([
+  const [policy, seen, retrieval, phone, fails, again, last] = await Promise.all([
     verificationAvailable(env, 'cbe'),
     getSetting(db, 'receipt_processor_seen_at'),
     getSetting(db, 'receipt_processor_cbe'),
     db.prepare(`SELECT max(last_seen_at) at FROM devices WHERE status = 'active'`).first<{ at: string | null }>(),
     db.prepare(`SELECT count(*) n FROM merchant_transactions WHERE enrichment_status = 'failed' AND updated_at > ? AND coalesce(last_error, '') NOT IN ('sms_unavailable', 'sms_already_used')`).bind(hourAgo).first<{ n: number }>(),
+    db.prepare(`SELECT count(*) n FROM merchant_transactions WHERE enrichment_status IN ('pending', 'processing') AND last_error IS NOT NULL`).first<{ n: number }>(),
     db.prepare(`SELECT max(updated_at) at FROM merchant_transactions WHERE enrichment_status IN ('enriched', 'partial')`).first<{ at: string | null }>(),
   ]);
   return {
@@ -52,6 +54,7 @@ export async function cbeReadiness(env: Env): Promise<CbeReadiness> {
     retrieval,
     merchantPhoneConnected: !!phone?.at && clock.now() - Date.parse(phone.at) < 30 * 60_000,
     recentFailures: fails?.n ?? 0,
+    retrying: again?.n ?? 0,
     lastEnrichedAt: last?.at ?? null,
   };
 }
@@ -63,6 +66,15 @@ export function notReady(r: CbeReadiness): HoldReason | null {
   if (!r.retrieval || r.retrieval === 'off') return 'retrieval_not_configured'; // null: a pre-033 processor cannot say; not assumed
   return null;
 }
+
+/** 039: everything that makes Automatic 'degraded', in words (states and counts only). Empty: nothing is known to be wrong. */
+export const degradedBecause = (r: CbeReadiness): string[] =>
+  [
+    notReady(r)?.replace(/_/g, ' '),
+    r.recentFailures ? `${r.recentFailures} receipt(s) failed in the last hour` : null,
+    r.retrying ? `${r.retrying} receipt(s) being retried` : null,
+    r.merchantPhoneConnected ? null : 'merchant phone not heard from for 30 min',
+  ].filter((x): x is string => !!x);
 
 export type CbeStatus = 'manual' | 'manual_fallback' | 'automatic_operational' | 'automatic_validation_pending' | 'automatic_degraded';
 
@@ -87,7 +99,7 @@ export async function cbeModeState(env: Env): Promise<CbeModeState> {
       ? req === 'automatic'
         ? 'manual_fallback'
         : 'manual'
-      : notReady(readiness) || readiness.recentFailures > 0 || !readiness.merchantPhoneConnected
+      : degradedBecause(readiness).length
         ? 'automatic_degraded'
         : readiness.lastEnrichedAt
           ? 'automatic_operational'

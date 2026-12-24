@@ -6,6 +6,7 @@ export interface BrowserOptions {
   blockResources?: boolean;
   navMs?: number;
   totalMs?: number;
+  graceMs?: number;
   signal?: AbortSignal;
   resolve?: (host: string, o: { all: true }) => Promise<{ address: string; family: number }[]>;
   fulfill?: (u: URL, req: { method(): string; headers(): Record<string, string> }) => Promise<{ status: number; headers?: Record<string, string>; contentType?: string; body?: string }>;
@@ -17,8 +18,11 @@ export interface TransportReport {
   browserStarted: boolean;
   navigationSucceeded: boolean;
   pageHttpStatus: number | null;
+  transactionRequestSent: boolean;
+  transactionRequestError: string | null;
   transactionResponseObserved: boolean;
   transactionHttpStatus: number | null;
+  transactionContentType: string | null;
   validJson: boolean;
   observed: { responses: number; blockedRequests: number; blockedHosts: string[] };
   browserStartMs: number | null;
