@@ -12,6 +12,7 @@ import et.masterclass.receiver.parser.InboxRecovery
 import et.masterclass.receiver.parser.IntakeRoute
 import et.masterclass.receiver.parser.MerchantCapture
 import et.masterclass.receiver.parser.ParseResult
+import et.masterclass.receiver.parser.PaymentLog
 import et.masterclass.receiver.parser.Provider
 import et.masterclass.receiver.parser.SmsParser
 import et.masterclass.receiver.parser.eventId
@@ -81,7 +82,7 @@ object Intake {
             if (result !is ParseResult.Credit && result !is ParseResult.Reversal) return null
             prefs.count("notifications")
             val id = "ntf-" + eventId(sender, ts, body).removePrefix("sms-")
-            toEventJson(result, id, at, BuildConfig.SYNTHETIC, channel)?.let { queue(context, prefs, id, it, at) }
+            toEventJson(result, id, at, BuildConfig.SYNTHETIC, channel)?.let { queue(context, prefs, PaymentLog.Entry(id, providerOf(result, prefs, sender)?.wire.orEmpty(), at, unclear = false, recovered = false, PaymentLog.Upload.QUEUED), it) }
             return null
         }
         val recovered = recoveredArrivalMs != null
@@ -98,22 +99,39 @@ object Intake {
             prefs.lastSeenStage = route.stage
         }
         val id = eventId(sender, ts, body)
+        val provider = providerOf(result, prefs, sender)
         val json = when (route.action) {
             IntakeRoute.Action.EVENT -> toEventJson(result, id, at, BuildConfig.SYNTHETIC)
             IntakeRoute.Action.RAW -> MerchantCapture.toRawEventJson(id, sender, body, at, parts)
-            IntakeRoute.Action.NOTICE -> ((result as? ParseResult.Unparsed)?.provider ?: prefs.provider(sender))
-                ?.let { toEventJson(ParseResult.Unparsed(it), id, at, BuildConfig.SYNTHETIC) }
+            IntakeRoute.Action.NOTICE -> provider?.let { toEventJson(ParseResult.Unparsed(it), id, at, BuildConfig.SYNTHETIC) }
             IntakeRoute.Action.NONE -> null
-        } ?: return route.stage
-        queue(context, prefs, id, json, at, wake = !recovered, trace = trace)
+        }
+        val entry = PaymentLog.Entry(id, provider?.wire.orEmpty(), at, unclear = route.action == IntakeRoute.Action.NOTICE || result is ParseResult.Unparsed, recovered, PaymentLog.Upload.QUEUED)
+        if (json == null) {
+            // 039: without a provider not even the notice of an unclear message can be sent; the history says so instead of nobody.
+            if (route.action == IntakeRoute.Action.NOTICE) PaymentHistory.captured(context, entry.copy(upload = PaymentLog.Upload.NOT_SENT, reason = "provider_unknown"))
+            return route.stage
+        }
+        queue(context, prefs, entry, json, wake = !recovered, trace = trace)
         if (recovered) prefs.count("recovered")
         return route.stage
     }
 
-    private fun queue(context: Context, prefs: Prefs, id: String, json: String, at: Long, wake: Boolean = true, trace: String? = null) {
+    private fun providerOf(result: ParseResult, prefs: Prefs, sender: String): Provider? = when (result) {
+        is ParseResult.Credit -> result.provider
+        is ParseResult.Reversal -> result.provider
+        is ParseResult.Unparsed -> result.provider
+        ParseResult.Ignored -> prefs.provider(sender)
+    }
+
+    private fun queue(context: Context, prefs: Prefs, entry: PaymentLog.Entry, json: String, wake: Boolean = true, trace: String? = null) {
+        PaymentHistory.captured(context, entry)
         // A Keystore or storage failure is counted as a drop (visible on the phone and to the admin) instead of crashing the broadcast.
-        if (runCatching { EventQueue(context).add(id, json, trace) }.getOrDefault(false)) prefs.count("queued") else prefs.dropped = prefs.dropped + 1
-        if (at > prefs.lastSmsAt) prefs.lastSmsAt = at
+        if (runCatching { EventQueue(context).add(entry.id, json, trace) }.getOrDefault(false)) prefs.count("queued") else {
+            prefs.dropped = prefs.dropped + 1
+            PaymentHistory.mark(context, entry.id, PaymentLog.Upload.NOT_SENT, "not_stored")
+        }
+        if (entry.atMs > prefs.lastSmsAt) prefs.lastSmsAt = entry.atMs
         if (wake) SyncWorker.enqueue(context, origin = "sms", trace = trace)
     }
 }
@@ -220,7 +238,9 @@ class Prefs(context: Context) {
         /** Accepted by every Worker since 022. */
         val STAGES_022 = LEGACY_STAGES + listOf("captured", "ambiguous", "ignSender", "ignNotPayment", "ignCaptureOff", "queued", "sent", "accepted", "duplicate", "rejected")
         /** 024: refusals, partly unacknowledged batches, undecryptable / expired / consent-withdrawn items dropped, upload protocol errors. */
-        val ALL_STAGES = STAGES_022 + listOf("authRefused", "unacked", "unreadable", "expired", "withdrawn", "protocolError")
+        val STAGES_024 = STAGES_022 + listOf("authRefused", "unacked", "unreadable", "expired", "withdrawn", "protocolError")
+        /** 039: messages queued by inbox recovery (part of "queued", not of "captured"). */
+        val ALL_STAGES = STAGES_024 + "recovered"
     }
 }
 
@@ -254,6 +274,18 @@ object DeviceKey {
     }
 }
 
+/**
+ * 039: a file appears complete or not at all (written beside its folder, forced to disk, then renamed). Written in place, a queue file
+ * the upload worker read half-way looked damaged and was discarded: a captured payment message lost.
+ */
+private object WholeFile {
+    @Synchronized fun write(root: File, target: File, bytes: ByteArray) {
+        val tmp = File(root, "write.tmp")
+        java.io.FileOutputStream(tmp).use { it.write(bytes); it.fd.sync() }
+        if (!tmp.renameTo(target)) throw java.io.IOException("rename failed")
+    }
+}
+
 /** The queue key could not be used right now (Keystore busy or unavailable): nothing is discarded, the run retries later. */
 class KeystoreUnavailable(cause: Throwable) : Exception("keystore unavailable", cause)
 
@@ -265,7 +297,8 @@ class KeystoreUnavailable(cause: Throwable) : Exception("keystore unavailable", 
  * read, there is no insecure fallback, and no text is ever logged.
  */
 class EventQueue(context: Context) {
-    private val dir = File(context.noBackupFilesDir, "queue").apply { mkdirs() }
+    private val root = context.noBackupFilesDir
+    private val dir = File(root, "queue").apply { mkdirs() }
 
     fun size(): Int = dir.list()?.size ?: 0
 
@@ -290,7 +323,7 @@ class EventQueue(context: Context) {
         }
         Diag.ev(DiagStage.ENCRYPT, "ok", null, trace, eventId, dur = android.os.SystemClock.elapsedRealtime() - t0)
         try {
-            file.writeBytes(bytes)
+            WholeFile.write(root, file, bytes)
         } catch (e: Exception) {
             Diag.ev(DiagStage.WRITE, "fail", "write_failed", trace, eventId, exc = e, info = "freeMB=${dir.usableSpace / 1_048_576}"); throw e
         }
@@ -299,10 +332,10 @@ class EventQueue(context: Context) {
     }
 
     /**
-     * Up to n readable items, oldest first. Unreadable files are deleted and reported through onUnreadable (count only).
+     * Up to n readable items, oldest first. Unreadable files are deleted and their ids reported through onUnreadable.
      * Throws KeystoreUnavailable when the key cannot be used at the moment (retry later; nothing is removed).
      */
-    fun next(n: Int, onUnreadable: () -> Unit): List<Pair<String, String>> {
+    fun next(n: Int, onUnreadable: (String) -> Unit): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
         val key = existingKey()
         for (f in (dir.listFiles() ?: emptyArray()).sortedBy { it.lastModified() }) {
@@ -316,7 +349,7 @@ class EventQueue(context: Context) {
             catch (e: InvalidKeyException) { throw KeystoreUnavailable(e) }
             catch (e: java.security.GeneralSecurityException) { throw KeystoreUnavailable(e) }
             catch (e: java.security.ProviderException) { throw KeystoreUnavailable(e) }
-            if (plain == null) { f.delete(); onUnreadable(); Diag.ev(DiagStage.QUEUE_DROP, "fail", "unreadable", null, f.name, src = "worker") } else out += f.name to plain
+            if (plain == null) { f.delete(); onUnreadable(f.name); Diag.ev(DiagStage.QUEUE_DROP, "fail", "unreadable", null, f.name, src = "worker") } else out += f.name to plain
         }
         return out
     }
@@ -325,15 +358,13 @@ class EventQueue(context: Context) {
         File(dir, eventId).delete()
     }
 
-    /** Consent withdrawn: delete every unsent raw capture now; returns how many (parsed and content-free events stay). */
-    fun removeRaw(): Int {
-        val key = existingKey() ?: return 0
-        var n = 0
-        for (f in dir.listFiles() ?: emptyArray()) {
-            val plain = runCatching { decrypt(f.readBytes(), key) }.getOrNull() ?: continue // unreadable ones go on the next sync
-            if (plain.contains("\"type\":\"sms_raw\"")) { f.delete(); n++ }
-        }
-        return n
+    /** Consent withdrawn: delete every unsent raw capture now; returns their ids (parsed and content-free events stay). */
+    fun removeRaw(): List<String> {
+        val key = existingKey() ?: return emptyList()
+        // Unreadable ones go on the next sync. A file already gone was acknowledged in the meantime, not withdrawn.
+        return (dir.listFiles() ?: emptyArray()).filter { f ->
+            runCatching { decrypt(f.readBytes(), key) }.getOrNull()?.contains("\"type\":\"sms_raw\"") == true && f.delete()
+        }.map { it.name }
     }
 
     private fun decrypt(bytes: ByteArray, key: SecretKey): String {
@@ -366,15 +397,18 @@ class EventQueue(context: Context) {
 }
 
 /**
- * Verified payment history exactly as the authenticated backend last reported it (/device/payments), AES-GCM encrypted
- * with the queue's Keystore key in no-backup storage. It is replaced wholesale on each successful fetch, so one payment
- * can never appear twice, and it survives restarts. Nothing is written here from local parsing.
+ * What the authenticated backend last reported about this phone's payment messages (/device/payments), exactly as received,
+ * AES-GCM encrypted with the queue's Keystore key in no-backup storage. It is replaced wholesale on each successful fetch, so
+ * one payment can never appear twice, and it survives restarts. Nothing is written here from local parsing.
  */
 class HistoryStore(context: Context) {
-    private val file = File(context.noBackupFilesDir, "verified_history.enc")
+    private val root = context.noBackupFilesDir
+    private val file = File(root, "verified_history.enc")
+    /** When the server last reported (0 = never). */
+    fun savedAt(): Long = file.lastModified()
     fun save(json: String) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, EventQueue.key()) }
-        file.writeBytes(c.iv + c.doFinal(json.toByteArray()))
+        WholeFile.write(root, file, c.iv + c.doFinal(json.toByteArray()))
     }
     fun load(): String? = runCatching {
         val b = file.readBytes()

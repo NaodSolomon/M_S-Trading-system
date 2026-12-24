@@ -10,6 +10,7 @@ import { mountDashboardAuth, requirePerm, requireViewer, sessionExpiresAt, sessi
 import { mountSupport } from '../support/routes.ts';
 import { mountCbeSupport } from './cbe.ts';
 import { mountTesting } from './testing.ts';
+import { LAST_CREDIT } from '../device/health.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -106,7 +107,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
     const now = clock.now();
     const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
     const max = async (sql: string) => (await db.prepare(sql).first<{ v: string | null }>())?.v ?? null;
-    const devices = await db.prepare('SELECT id, label, status, last_seen_at, last_credit_at, last_status FROM devices ORDER BY created_at').all<{ id: string; label: string; status: string; last_seen_at: string | null; last_credit_at: string | null; last_status: string | null }>();
+    const devices = await db.prepare(`SELECT id, label, status, last_seen_at, ${LAST_CREDIT}, last_status FROM devices ORDER BY created_at`).all<{ id: string; label: string; status: string; last_seen_at: string | null; last_credit_at: string | null; last_status: string | null }>();
     const cfg = config(c.env);
     return c.json({
       generatedAt: new Date(now).toISOString(),

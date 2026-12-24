@@ -84,6 +84,7 @@ export const deviceHeartbeat = z.strictObject({
       // 024 (optional): whole-request refusals (401), batches left partly unacknowledged, queue files that can never be decrypted,
       // undelivered events dropped at the 30-day limit, raw captures dropped when consent was withdrawn, upload protocol errors (400).
       authRefused: count.optional(), unacked: count.optional(), unreadable: count.optional(), expired: count.optional(), withdrawn: count.optional(), protocolError: count.optional(),
+      recovered: count.optional(), // 039: queued by inbox recovery (part of queued, not of received or captured)
     })
     .optional(),
   captureReady: z.boolean().optional(), // the owner's sender list has reached the phone AND the merchant consented
@@ -95,6 +96,10 @@ export const deviceHeartbeat = z.strictObject({
   lastRefusal: z.enum(['stale', 'unknown_or_revoked', 'bad_signature', 'replay', 'malformed', 'other']).nullable().optional(),
   lastSyncAt: isoUtc.nullable().optional(),
   oldestQueuedS: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  // 039 (optional): payment messages the phone could not store (an older app adds them to queueDepth), and since when its totals
+  // count (null = paired before 0.5.1: SMS totals and upload totals began with different app versions).
+  dropped: count.optional(),
+  countersSince: isoUtc.nullable().optional(),
 });
 
 export type EventAck = { eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string };

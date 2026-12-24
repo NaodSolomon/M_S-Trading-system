@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import et.masterclass.receiver.parser.Json
 import et.masterclass.receiver.parser.ClockSkew
 import et.masterclass.receiver.parser.DiagStage
+import et.masterclass.receiver.parser.PaymentLog
 import et.masterclass.receiver.parser.QueuePolicy
 import et.masterclass.receiver.parser.RetryPolicy
 import org.json.JSONObject
@@ -120,6 +121,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         if (prefs.deviceId == null) return Result.success()
         val wantsHeartbeat = inputData.getBoolean(HEARTBEAT, false)
         Diag.init(applicationContext)
+        PaymentHistory.maintain(applicationContext)
         val wt = "w-" + id.toString().take(8)
         val t0 = android.os.SystemClock.elapsedRealtime()
         val scheduledAt = inputData.getLong(SCHEDULED_AT, 0)
@@ -171,6 +173,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                     if (failure == null) { Diag.lastWorkReason = "heartbeat:" + Diag.classify(e); failure = retryLater(prefs, "Offline or unreachable; will retry") }
                 }
             }
+            // 039: one look at what the server made of the messages just sent; otherwise the history waited for the next status check.
+            if (contacted && !wantsHeartbeat) runCatching { fetchHistory(prefs) }
             // Only a server reply counts as contact: an empty run proves nothing. A rejected request is never contact.
             if (contacted) prefs.lastSyncAt = System.currentTimeMillis()
             if (contacted && failure == null) {
@@ -190,30 +194,38 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         var guard = EventQueue.MAX / QueuePolicy.BATCH + EventQueue.MAX // each round removes at least one item or stops
         while (guard-- > 0) {
             val now = System.currentTimeMillis() + prefs.clockOffsetMs
-            val items = queue.next(QueuePolicy.BATCH) { prefs.count("unreadable") }
+            val lost = { id: String, count: String, reason: String -> prefs.count(count); PaymentHistory.mark(applicationContext, id, PaymentLog.Upload.NOT_SENT, reason) }
+            val items = queue.next(QueuePolicy.BATCH) { lost(it, "unreadable", "unreadable") }
             if (items.isEmpty()) break
             val send = mutableListOf<Pair<String, String>>()
             for ((id, json) in items) when (QueuePolicy.disposition(id, json, prefs.captureConsentAt, now)) {
                 QueuePolicy.Disposition.SEND -> send += id to json
-                QueuePolicy.Disposition.EXPIRED -> { queue.remove(id); prefs.count("expired"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "expired", wt, id, src = "worker") }
-                QueuePolicy.Disposition.WITHDRAWN -> { queue.remove(id); prefs.count("withdrawn"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "consent_withdrawn", wt, id, src = "worker") }
-                QueuePolicy.Disposition.MALFORMED -> { queue.remove(id); prefs.count("unreadable"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "malformed", wt, id, src = "worker") }
+                QueuePolicy.Disposition.EXPIRED -> { queue.remove(id); lost(id, "expired", "expired"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "expired", wt, id, src = "worker") }
+                QueuePolicy.Disposition.WITHDRAWN -> { queue.remove(id); lost(id, "withdrawn", "consent_withdrawn"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "consent_withdrawn", wt, id, src = "worker") }
+                QueuePolicy.Disposition.MALFORMED -> { queue.remove(id); lost(id, "unreadable", "malformed"); Diag.ev(DiagStage.QUEUE_DROP, "fail", "malformed", wt, id, src = "worker") }
             }
             if (send.isEmpty()) continue
             val batch = send.take(QueuePolicy.fit(send.map { it.second }))
             batch.forEach { Diag.ev(DiagStage.UPLOAD, "ok", "batch=${batch.size}", wt, it.first, src = "worker", attempt = prefs.syncFailures + 1) }
-            val res = ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
-            prefs.count("sent", batch.size) // upload attempts, not deliveries
+            prefs.count("sent", batch.size) // upload attempts, not deliveries: counted before the request, so an unanswered one counts too
+            PaymentHistory.uploading = batch.map { it.first }.toSet()
+            val res = try {
+                ServerApi.post(prefs, "/device/events", "{\"events\":${Json.array(batch.map { it.second })}}")
+            } finally {
+                PaymentHistory.uploading = emptySet()
+            }
             contacted = true
             // Each ack is {"eventId":"...","status":"accepted|duplicate|rejected"}; only an acked id of THIS batch leaves the queue.
             val acks = runCatching { JSONObject(res).getJSONArray("acks").let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
             val ids = batch.map { it.first }.toSet()
             val acked = acks.filter { it.optString("eventId") in ids && it.optString("status") in setOf("accepted", "duplicate", "rejected") }
             acked.forEach { prefs.count(it.optString("status")) }
-            if (acked.isNotEmpty()) prefs.lastAckAt = System.currentTimeMillis()
-            acked.forEach { queue.remove(it.optString("eventId")) }
+            if (acked.any { it.optString("status") != "rejected" }) prefs.lastAckAt = System.currentTimeMillis() // a refused message was not received
+            // The result first, then the removal: a screen in between shows the result, never "not recorded".
             acked.forEach { a ->
                 val st = a.optString("status")
+                PaymentHistory.mark(applicationContext, a.optString("eventId"), PaymentLog.Upload.valueOf(st.uppercase()), if (st == "rejected") a.optString("reason", "none") else null)
+                queue.remove(a.optString("eventId"))
                 Diag.ev(DiagStage.ACK, if (st == "rejected") "fail" else "ok", if (st == "rejected") "rejected:${a.optString("reason", "none")}" else st, wt, a.optString("eventId"), src = "worker", info = "removedFromQueue=1")
             }
             (ids - acked.map { it.optString("eventId") }.toSet()).forEach { Diag.ev(DiagStage.ACK, "fail", "missing_ack", wt, it, src = "worker", info = "keptInQueue=1") }
@@ -252,12 +264,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
     /** Queues the next attempt (CONNECTED constraint still applies) and ends this run; the queue stays on disk. */
     private fun retryLater(prefs: Prefs, error: String): Result {
         prefs.lastError = error
-        val failures = prefs.syncFailures + 1
+        // 039: a new SMS or a tap starts the waiting time again at 10 s; a failed retry or periodic check stretches it.
+        val origin = inputData.getString(ORIGIN)
+        val failures = if (origin == null || origin == "retry") prefs.syncFailures + 1 else 1
         prefs.syncFailures = failures
         val delay = RetryPolicy.delaySeconds(failures)
         Log.i(TAG, "failed #$failures; next fast retry ${delay?.let { "in ${it}s" } ?: "none (periodic sync continues)"}")
-        // The retry repeats the same check: a failed heartbeat retries as a heartbeat, not as an empty run.
-        if (delay != null) enqueue(applicationContext, delay, inputData.getBoolean(HEARTBEAT, false), origin = "retry")
+        // Always with the status check, so a retry that takes the place of another one never drops a failed heartbeat.
+        if (delay != null) enqueue(applicationContext, delay, heartbeat = true, origin = "retry", fromRetry = origin == "retry")
         return Result.success()
     }
 
@@ -267,12 +281,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val iso = { ms: Long -> ms.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() } }
         val base = mapOf("smsPermission" to granted, "queueDepth" to (queue.size() + prefs.dropped), "appVersion" to BuildConfig.VERSION_NAME, "lastSmsAt" to last)
         val v022 = base + mapOf("captureReady" to prefs.captureOn, "clockOffsetS" to (prefs.clockOffsetMs / 1000).toInt(), "lastAckAt" to iso(prefs.lastAckAt))
-        val full = v022 + mapOf(
-            "stages" to prefs.stages(), "consent" to (prefs.captureConsentAt > 0), "lastRefusal" to prefs.lastRefusal, "lastSyncAt" to iso(prefs.lastSyncAt),
+        val v024 = v022 + mapOf(
+            "stages" to prefs.stages(Prefs.STAGES_024), "consent" to (prefs.captureConsentAt > 0), "lastRefusal" to prefs.lastRefusal, "lastSyncAt" to iso(prefs.lastSyncAt),
             "oldestQueuedS" to queue.oldestMillis()?.let { ((System.currentTimeMillis() - it) / 1000).coerceIn(0, 100_000_000).toInt() },
         )
+        // 039: the queue as it is, drops apart (older Workers get the sum), and since when the totals count (null = paired before 0.5.1).
+        val v039 = v024 + mapOf("stages" to prefs.stages(), "queueDepth" to queue.size(), "dropped" to prefs.dropped, "countersSince" to iso(prefs.pairedAt))
         // Newest first; an older Worker answers 400 to keys it does not know: 024 fields, then 022 fields, then WO-160 stages (007A has neither).
-        val payloads = listOf(full, v022 + ("stages" to prefs.stages(Prefs.STAGES_022)), base + ("stages" to prefs.stages(Prefs.LEGACY_STAGES)), base)
+        val payloads = listOf(v039, v024, v022 + ("stages" to prefs.stages(Prefs.STAGES_022)), base + ("stages" to prefs.stages(Prefs.LEGACY_STAGES)), base)
         var res: String? = null
         for ((i, p) in payloads.withIndex()) {
             try {
@@ -291,13 +307,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         // MC-036: the authorized sender list the phone now uses (short merchant codes, not personal numbers) and the account links.
         Diag.ev("config.senders", if (prefs.senders.isEmpty()) "fail" else "ok", if (prefs.senders.isEmpty()) "sender_list_empty" else "received", src = "worker",
             info = "senders=${prefs.senders.sorted().joinToString("+")},providers=${prefs.providers.sorted().joinToString("+")},linked=${prefs.linked?.sorted()?.joinToString("+") ?: "unknown"}")
-        // Verified history comes only from the backend; an older Worker without the route (404) just leaves it as it was.
+        // Payment states come only from the backend; an older Worker without the route (404) just leaves them as they were.
         try {
-            HistoryStore(applicationContext).save(ServerApi.post(prefs, "/device/payments", "{}"))
+            fetchHistory(prefs)
         } catch (e: HttpStatusException) {
             if (e.code != 404) throw e
         }
     }
+
+    private fun fetchHistory(prefs: Prefs) = HistoryStore(applicationContext).save(ServerApi.post(prefs, "/device/payments", "{}"))
 
     companion object {
         private const val HEARTBEAT = "heartbeat"
@@ -307,12 +325,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         private val LOCK = Any()
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        /** One chain ("sync"): a new SMS or "Sync now" runs after any pending attempt, at most 60 s later. */
-        fun enqueue(context: Context, delaySeconds: Long = 0, heartbeat: Boolean = false, origin: String = "manual", trace: String? = null) {
+        /**
+         * Two chains. "now": a new SMS or "Sync now" waits only for an upload that is already running. "sync": the ONE pending delayed
+         * retry; every run sends the whole queue, so one is enough. 039: in a single chain the retries left over from a short outage
+         * piled up, and the next payment SMS waited behind them for up to a minute of the customer's two.
+         */
+        fun enqueue(context: Context, delaySeconds: Long = 0, heartbeat: Boolean = false, origin: String = "manual", trace: String? = null, fromRetry: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInitialDelay(delaySeconds, TimeUnit.SECONDS)
                 .setInputData(androidx.work.workDataOf(HEARTBEAT to heartbeat, ORIGIN to origin, SCHEDULED_AT to System.currentTimeMillis())).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
-            Diag.ev(DiagStage.SCHEDULE, "ok", origin, trace, src = "worker", info = "workId=${req.id},delayS=$delaySeconds,heartbeat=$heartbeat,policy=APPEND_OR_REPLACE,constraint=CONNECTED")
+            // A running retry schedules the next one after itself (REPLACE would cancel the run that is asking).
+            val policy = if (delaySeconds == 0L || fromRetry) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+            WorkManager.getInstance(context).enqueueUniqueWork(if (delaySeconds == 0L) "now" else "sync", policy, req)
+            Diag.ev(DiagStage.SCHEDULE, "ok", origin, trace, src = "worker", info = "workId=${req.id},delayS=$delaySeconds,heartbeat=$heartbeat,policy=$policy,constraint=CONNECTED")
         }
 
         /** WorkManager persists this across reboots; minimum period is 15 minutes. */

@@ -27,8 +27,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import et.masterclass.receiver.parser.InboxRecovery
 import et.masterclass.receiver.parser.Json
+import et.masterclass.receiver.parser.PaymentLog
 import et.masterclass.receiver.parser.ReceiverState
 import et.masterclass.receiver.parser.ReceiverStatus
+import et.masterclass.receiver.parser.SmsCounters
 import java.text.DateFormat
 import java.util.Date
 import kotlin.concurrent.thread
@@ -213,6 +215,7 @@ class MainActivity : Activity() {
             SyncWorker.schedulePeriodic(this)
             if (EventQueue(this).size() > 0) SyncWorker.enqueue(this)
         }
+        thread { PaymentHistory.maintain(this); runOnUiThread { refresh() } }
     }
 
     override fun onResume() { super.onResume(); ui.post(ticker) }
@@ -289,7 +292,12 @@ class MainActivity : Activity() {
                 "Your phone's Messages inbox is not changed. Payments the server already received stay there. Turning capture on again later only captures NEW messages.")
             .setPositiveButton("Turn off and delete unsent") { _, _ ->
                 prefs.captureConsentAt = 0 // the sync refuses raw captures from here on, before any removal finishes
-                thread { val n = runCatching { EventQueue(this).removeRaw() }.getOrDefault(0); if (n > 0) prefs.count("withdrawn", n); runOnUiThread { refresh() } }
+                thread {
+                    val ids = runCatching { EventQueue(this).removeRaw() }.getOrDefault(emptyList())
+                    ids.forEach { PaymentHistory.mark(this, it, PaymentLog.Upload.NOT_SENT, "withdrawn") }
+                    if (ids.isNotEmpty()) prefs.count("withdrawn", ids.size)
+                    runOnUiThread { refresh() }
+                }
                 refresh()
             }.setNegativeButton("Keep capture on", null).show()
     }
@@ -352,7 +360,7 @@ class MainActivity : Activity() {
                     (if (tbUnlinked) " This phone is not linked to the merchant Telebirr account: its payments are kept for review, not verified automatically. Ask the admin to link it." else ""))
             ReceiverState.SYNC_PENDING -> Triple("Sync pending", WARN, "${messages(queued)} waiting to upload. They upload automatically when the server is reachable.")
             ReceiverState.DISCONNECTED -> Triple("Disconnected", WARN, "${prefs.lastError ?: "Last attempt failed"}. Messages stay safely on this phone until the upload succeeds.")
-            ReceiverState.ACTION_REQUIRED -> Triple("Action required", BAD, if (prefs.dropped > 0) "${prefs.dropped} events were dropped because the queue was full. Tell the admin." else prefs.lastError ?: "Check the details below.")
+            ReceiverState.ACTION_REQUIRED -> Triple("Action required", BAD, if (prefs.dropped > 0) "${messages(prefs.dropped)} could not be stored on this phone (queue full or storage failure). Tap Recover missed payment messages, and tell the admin." else prefs.lastError ?: "Check the details below.")
             ReceiverState.PERMISSION_REQUIRED -> Triple("Permission required", BAD, "Allow SMS access so payment messages can be recognized.")
             ReceiverState.CAPTURE_NOT_READY -> Triple("Capture not ready", BAD, if (prefs.senders.isEmpty()) "No authorized sender has reached this phone yet. Payment messages are NOT forwarded. Ask the admin to configure the sender, then tap Sync now." else "Payment message capture is off. Payment messages are NOT forwarded until you allow capture.")
             ReceiverState.UNPAIRED -> Triple("Not paired", BAD, "Pair this phone with a code from the admin before it can receive payments.")
@@ -381,27 +389,28 @@ class MainActivity : Activity() {
         row("Device pairing", prefs.deviceId?.let { "Paired · device …${it.takeLast(6)}" + (if (prefs.pairedAt > 0) " · since ${abs(prefs.pairedAt)}" else "") } ?: "Not paired", if (paired) INK else BAD)
         // 034: what the server knows about this device's merchant-account link (null = the server is too old to say).
         prefs.linked?.let { row("Merchant account link", if ("telebirr" in it) "Telebirr linked" + (if ("cbe" in it) " · CBE linked" else "") else "Telebirr NOT linked · payments go to review", if ("telebirr" in it) INK else WARN) }
-        row("Last recognized payment message", if (prefs.lastSmsAt == 0L) "None yet" else "${rel(prefs.lastSmsAt)} · ${abs(prefs.lastSmsAt)}")
-        // Counts only: "0 SMS seen" means no SMS broadcast reached this app at all (e.g. the message came by chat/RCS).
-        row("Messages checked" + (if (prefs.pairedAt > 0) " (this pairing)" else ""), "${prefs.stage("received")} SMS seen · ${prefs.stage("parsed")} recognized · ${prefs.stage("unparsed")} bank format not recognized" +
-            (prefs.lastSeenStage?.let { " · newest: ${STAGE_WORDS[it] ?: it}" } ?: ""))
+        // 039: first what happened to the payment messages (same words as Payment history), then the running totals behind them.
+        row("Payment messages (open Payment history for each one)", PaymentLog.summary(PaymentHistory.load(this).rows))
+        row("Last payment message captured", if (prefs.lastSmsAt == 0L) "None yet" else "${rel(prefs.lastSmsAt)} · ${abs(prefs.lastSmsAt)}")
+        // Counts only: "0" means no SMS broadcast reached this app at all (e.g. the message came by chat/RCS).
+        row("SMS seen by this app" + (if (prefs.pairedAt > 0) " (since this pairing)" else ""), SmsCounters.seen(prefs::stage) + (prefs.lastSeenStage?.let { " · newest: ${STAGE_WORDS[it] ?: it}" } ?: ""))
         if (BuildConfig.SYNTHETIC) {
             val listening = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
             row("Notification access (test build)", if (listening) "On · ${prefs.stage("notifications")} recognized" else "Off", if (listening) INK else MUTED)
         }
         // MC-TELEBIRR-RECEIVER-001: why a message was not forwarded. "capture off" counts authorized payment messages that were missed.
-        row("Not forwarded", "${prefs.stage("ignSender")} other senders · ${prefs.stage("ignNotPayment")} not a payment · ${prefs.stage("ignCaptureOff")} while capture was off",
-            if (prefs.stage("ignCaptureOff") > 0) WARN else INK)
-        if (prefs.captureConsentAt > 0) row("Captured payment messages", "${prefs.stage("captured")} sent for review · ${prefs.stage("ambiguous")} unclear (text kept on this phone; the admin is notified)")
-        row("Uploads", "${prefs.stage("queued")} queued · ${prefs.stage("sent")} upload attempts · ${prefs.stage("accepted")} accepted · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused" +
-            (if (prefs.lastAckAt == 0L) "" else " · last server receipt ${rel(prefs.lastAckAt)}"))
+        row("Not forwarded", SmsCounters.notForwarded(prefs::stage), if (prefs.stage("ignCaptureOff") > 0) WARN else INK)
+        // An unclear message is queued as a notice without its text; the admin is asked to check the merchant statement.
+        row("Uploads" + (if (prefs.pairedAt > 0) " (since this pairing)" else ""), "${prefs.stage("queued")} queued" + (if (prefs.stage("recovered") > 0) " (${prefs.stage("recovered")} of them found by inbox recovery)" else "") +
+            " · ${prefs.stage("sent")} upload attempts · ${prefs.stage("accepted")} accepted by the server · ${prefs.stage("duplicate")} duplicate · ${prefs.stage("rejected")} refused")
+        // Paired before 0.5.1: the totals above started with different app versions (seen on the merchant phone: 43 captured, 27 queued).
+        if (paired && prefs.pairedAt == 0L) row("About these totals", "This phone was paired before version 0.5.1. SMS totals count from that pairing, upload totals only from version 0.5.0, so they need not match each other.", INK2)
         row("Last server contact (status check)", if (prefs.lastSyncAt == 0L) "Never" else "${rel(prefs.lastSyncAt)} · ${abs(prefs.lastSyncAt)}")
         row("Last payment message received by server", if (prefs.lastAckAt == 0L) "None from this pairing" else "${rel(prefs.lastAckAt)} · ${abs(prefs.lastAckAt)}", if (prefs.lastAckAt == 0L) WARN else INK)
         lastVerified()?.let { row("Last verified payment", "${rel(it)} · ${abs(it)}") }
-        if (prefs.stage("recovered") > 0) row("Recovered from inbox", "${prefs.stage("recovered")} message${if (prefs.stage("recovered") == 1) "" else "s"} queued by recovery")
         row("Waiting to upload", if (queued == 0) "Nothing waiting" else messages(queued), if (queued == 0) INK else WARN)
         row("Server communication", prefs.lastError ?: if (prefs.lastSyncAt == 0L) "Not tried yet" else "No problem at the last attempt", if (prefs.lastError == null) INK else WARN)
-        if (prefs.dropped > 0) row("Dropped events", "${prefs.dropped} (queue was full). Tell the admin.", BAD)
+        if (prefs.dropped > 0) row("Could not be stored", "${messages(prefs.dropped)} (queue full or storage failure). Tell the admin.", BAD)
         // 024: items that left the queue WITHOUT reaching the server. Never counted as delivered; the admin checks the merchant statement.
         val undelivered = listOf("unreadable" to "unreadable (could not be decrypted)", "expired" to "older than 30 days", "withdrawn" to "deleted when capture was turned off")
             .filter { prefs.stage(it.first) > 0 }.joinToString(" · ") { "${prefs.stage(it.first)} ${it.second}" }
@@ -423,7 +432,7 @@ class MainActivity : Activity() {
 
     /** Newest verifiedAt in the backend-reported history (the server's word, never local parsing). */
     private fun lastVerified(): Long? = runCatching {
-        val a = org.json.JSONObject(HistoryStore(this).load() ?: return null).getJSONArray("payments")
+        val a = (PaymentHistory.report(this) ?: return null).getJSONArray("payments")
         (0 until a.length()).mapNotNull { runCatching { java.time.Instant.parse(a.getJSONObject(it).getString("verifiedAt")).toEpochMilli() }.getOrNull() }.maxOrNull()
     }.getOrNull()
 

@@ -10,7 +10,7 @@ import { describeMatch, matchClaim } from '../payments/sms-match.ts';
 import { acceptCandidate, recognizeCandidates } from '../merchant/candidates.ts';
 import { associateCommand } from '../merchant/association.ts';
 import { diagnose, policyLine, verificationPolicy } from './diagnostics.ts';
-import { deviceHealth, healthLines } from '../device/health.ts';
+import { LAST_CREDIT, deviceHealth, healthLines } from '../device/health.ts';
 import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
@@ -312,7 +312,7 @@ export const commands: Record<string, Command> = {
   },
 
   async devices(env) {
-    const rows = await env.DB.prepare('SELECT id, label, status, last_seen_at, last_credit_at, last_status FROM devices ORDER BY created_at').all<{
+    const rows = await env.DB.prepare(`SELECT id, label, status, last_seen_at, ${LAST_CREDIT}, last_status FROM devices ORDER BY created_at`).all<{
       id: string;
       label: string;
       status: string;
@@ -324,16 +324,17 @@ export const commands: Record<string, Command> = {
     const health = new Map((await deviceHealth(env)).map((h) => [h.id, h])); // MC-TELEBIRR-RECEIVER-001 stage counters
     return rows.results
       .map((d) => {
-        type Stages = { received: number; ignored: number; unparsed: number; parsed: number; notifications?: number };
+        type Stages = { received: number; ignored: number; unparsed: number; parsed: number; notifications?: number; captured?: number };
         const s = d.last_status ? (JSON.parse(d.last_status) as { smsPermission: boolean; queueDepth: number; appVersion: string; lastSmsAt?: string | null; stages?: Stages }) : null;
         const g = s?.stages;
         const stale = !d.last_seen_at || clock.now() - Date.parse(d.last_seen_at) > 30 * 60_000;
         return [
           `${d.id} "${d.label}" [${d.status}]${stale && d.status === 'active' ? ' ⚠ NO RECENT CONTACT: status unknown, not evidence of no payments' : ''}`,
-          `  last contact ${when(d.last_seen_at)}; last credit ${when(d.last_credit_at)}`,
+          `  last contact ${when(d.last_seen_at)}; last merchant credit from this phone ${when(d.last_credit_at)}`,
           s ? `  SMS permission ${s.smsPermission ? 'granted' : 'MISSING'}, queue ${s.queueDepth}, app ${s.appVersion}` : '  no heartbeat yet',
           // Counts only. received 0 = the phone delivered no SMS broadcast to the app (RCS, default-app or permission issue).
-          ...(g ? [`  messages seen ${g.received} (ignored ${g.ignored}, unrecognised bank format ${g.unparsed}, recognised ${g.parsed})${g.notifications === undefined ? '' : `; notifications recognised ${g.notifications}`}`] : []),
+          // 039: these are the on-phone templates of old apps; a newer app counts captured messages instead (healthLines) and leaves these at 0.
+          ...(g && (g.captured === undefined || g.parsed || g.unparsed || g.notifications) ? [`  messages seen ${g.received} (ignored ${g.ignored}, unrecognised bank format ${g.unparsed}, recognised ${g.parsed})${g.notifications === undefined ? '' : `; notifications recognised ${g.notifications}`}`] : []),
           ...(health.has(d.id) ? healthLines(health.get(d.id)!, when) : []),
         ].join('\n');
       })

@@ -14,10 +14,10 @@ android {
         applicationId = "et.masterclass.receiver"
         minSdk = 26
         targetSdk = 35
-        // MC-036B diagnostic edition of the 0.5.4 fix: versionCode 10 updates 0.5.2 (7), 0.5.3-diagnostic (8) and 0.5.4 (9) in place;
-        // the next regular release must use 11 or higher.
-        versionCode = 10
-        versionName = "0.5.5-diagnostic"
+        // MC-039B: payment history of every captured message; updates 0.5.5-diagnostic (10) and every older version in place.
+        // The next release must use 12 or higher.
+        versionCode = 11
+        versionName = "0.5.6-diagnostic"
         buildConfigField("boolean", "DIAGNOSTIC", "true")
         buildConfigField("String", "GIT_REVISION", "\"${gitRevision()}\"")
     }

@@ -36,8 +36,10 @@ import et.masterclass.receiver.parser.IntakeRoute
 import et.masterclass.receiver.parser.Json
 import et.masterclass.receiver.parser.MerchantCapture
 import et.masterclass.receiver.parser.ParseResult
+import et.masterclass.receiver.parser.PaymentLog
 import et.masterclass.receiver.parser.Reconcile
 import et.masterclass.receiver.parser.Sanitize
+import et.masterclass.receiver.parser.SmsCounters
 import java.io.File
 import java.time.Instant
 import java.util.zip.ZipEntry
@@ -249,8 +251,8 @@ object DiagSnapshot {
             add(G, "Background data", when (st) { 1 -> "allowed (Data Saver off)"; 2 -> "allowed for this app (Data Saver on)"; 3 -> "RESTRICTED (Data Saver on)"; else -> "status $st" }, if (st == 3) "BAD" else "OK")
         }
         add(G, "Server", prefs.serverUrl?.let { Uri.parse(it).host } ?: "not set", if (prefs.serverUrl == null) "BAD" else "INFO")
-        add(G, "Last server contact", iso(prefs.lastSyncAt), if (prefs.lastSyncAt == 0L) "WARN" else "INFO")
-        add(G, "Last server acknowledgement of a payment message", iso(prefs.lastAckAt), if (prefs.lastAckAt == 0L) "WARN" else "INFO")
+        add(G, "Last successful server contact", iso(prefs.lastSyncAt), if (prefs.lastSyncAt == 0L) "WARN" else "INFO")
+        add(G, "Last successful payment message upload", iso(prefs.lastAckAt), if (prefs.lastAckAt == 0L) "WARN" else "INFO")
         add(G, "Last server refusal", prefs.lastRefusal ?: "none", if (prefs.lastRefusal == null) "OK" else "WARN")
 
         val C = "C. SMS capture configuration"
@@ -265,7 +267,24 @@ object DiagSnapshot {
         add(E, "Waiting items", "${q.size()} of ${EventQueue.MAX}" + (q.oldestMillis()?.let { " · oldest ${(System.currentTimeMillis() - it) / 60000} min" } ?: ""), if (q.size() == 0) "OK" else "WARN")
         add(E, "Queue key", runCatching { if (EventQueue.existingKey() != null) "present" else "not created yet" }.getOrElse { "Keystore error: ${it.javaClass.simpleName}" })
         add(E, "Dropped (queue full or storage failure)", prefs.dropped, if (prefs.dropped > 0) "BAD" else "OK")
-        add(E, "Counters this pairing", listOf("received", "captured", "ambiguous", "ignSender", "ignNotPayment", "ignCaptureOff", "queued", "sent", "accepted", "duplicate", "rejected", "unacked", "unreadable", "expired", "withdrawn", "authRefused").joinToString(" · ") { "$it ${prefs.stage(it)}" })
+
+        // 039: the running totals, in the words the "Counter meanings" list explains; the old template counters apart and named as such.
+        val N = "E2. Payment message counters"
+        val n = prefs::stage
+        add(N, "Counting since", if (prefs.pairedAt > 0) "this pairing, ${iso(prefs.pairedAt)}" else "SMS totals: a pairing before version 0.5.1; upload totals: version 0.5.0. They need not match each other.", if (prefs.pairedAt > 0) "INFO" else "WARN")
+        add(N, "SMS seen", SmsCounters.seen(n))
+        add(N, "Not forwarded", SmsCounters.notForwarded(n), if (n("ignCaptureOff") > 0) "WARN" else "INFO")
+        add(N, "Found by inbox recovery", n("recovered"))
+        add(N, "Queued for upload", n("queued"))
+        add(N, "Upload attempts", n("sent"))
+        add(N, "Server answers", "accepted ${n("accepted")} · duplicate ${n("duplicate")} · refused ${n("rejected")}", if (n("rejected") > 0) "WARN" else "INFO")
+        add(N, "Batches without a full answer", n("unacked"))
+        val lost = n("unreadable") + n("expired") + n("withdrawn")
+        add(N, "Left the queue without reaching the server", "unreadable ${n("unreadable")} · older than 30 days ${n("expired")} · capture turned off ${n("withdrawn")}", if (lost > 0) "BAD" else "OK")
+        add(N, "Requests refused", "signature or clock ${n("authRefused")} · format ${n("protocolError")}", if (n("authRefused") + n("protocolError") > 0) "WARN" else "OK")
+        add(N, "Payment history on this phone (last 60 days)", PaymentLog.uploadCounts(PaymentHistory.entries(c)))
+        add(N, "Payment history with the server's report", PaymentLog.summary(PaymentHistory.load(c).rows))
+        add(N, "Legacy counters (old on-phone templates, none installed)", "recognized ${n("parsed")} · format not recognized ${n("unparsed")} · notifications ${n("notifications")}. Zero is normal here.")
         val j = Diag.journal()?.stats()
         add("J. Diagnostic history", "Journal", j?.let { "${it.events} events · ${it.files} day files · ${it.bytes / 1024} KB · oldest ${iso(it.oldestTs ?: 0)} · overflow deletions ${it.overflowFiles} · write failures ${it.writeFailures}" } ?: "not recording",
             if (j == null || j.writeFailures > 0) "WARN" else "OK")
@@ -274,7 +293,7 @@ object DiagSnapshot {
     }
 
     /** F. WorkManager: the scheduled, running, retrying and blocked upload and status work (read-only). */
-    fun work(c: Context): List<Check> = listOf("sync", "heartbeat").flatMap { name ->
+    fun work(c: Context): List<Check> = listOf("now", "sync", "heartbeat").flatMap { name ->
         val infos = runCatching { WorkManager.getInstance(c).getWorkInfosForUniqueWork(name).get() }.getOrDefault(emptyList())
         if (infos.isEmpty()) listOf(Check("F. Background work", name, "nothing scheduled", if (name == "heartbeat") "BAD" else "INFO"))
         else infos.map { w ->
@@ -332,6 +351,21 @@ object DiagExport {
         "Times are the phone clock (UTC) plus the monotonic time since boot; the server correction is shown separately.",
     )
 
+    /** 039: what each number means. The totals only grow; a new pairing starts them again (except "could not be stored"). */
+    val MEANINGS = listOf(
+        "SMS seen: every SMS Android delivered to this app live, from any sender. Each one is counted in exactly one of: captured, unclear, not forwarded.",
+        "Payment messages captured: from an authorized sender, reads as an incoming payment, capture allowed. Queued for upload in full.",
+        "Unclear: from an authorized sender with an amount, but not clearly incoming. Only its time and provider are sent; the admin is asked to check.",
+        "Not forwarded: from another sender, not an incoming payment (for example a one-time code), or a payment while capture was off.",
+        "Found by inbox recovery: queued by Recover missed payment messages. Not part of SMS seen.",
+        "Queued for upload: captured + unclear + found by inbox recovery, minus what could not be stored.",
+        "Waiting items: the queue right now, not a total.",
+        "Upload attempts: a message counts once per request it was part of, so a re-send counts again. Not deliveries.",
+        "Accepted: the server has the message. It is a payment candidate, not a verified payment. Duplicate: the server already had it. Refused: the server will not take it; check the merchant statement.",
+        "Last successful server contact: any answered request. Last successful payment message upload: a message was accepted, or the server already had it.",
+        "Legacy counters: message templates inside older apps. None are installed, so they stay 0 while payments are captured normally.",
+    )
+
     fun write(c: Context, full: Boolean, inbox: DiagInbox.Report?): File {
         val dir = File(c.cacheDir, "exports").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val stamp = Instant.now().toString().replace(":", "").substringBefore('.')
@@ -366,6 +400,9 @@ object DiagExport {
             appendLine("== Recent events (newest last, at most 300) ==")
             events.takeLast(300).forEach { appendLine("${Instant.ofEpochMilli(it.ts)} ${it.src ?: ""} ${it.stage} ${it.result} ${it.reason ?: ""} ${it.trace ?: ""} ${it.ev?.take(12) ?: ""} ${it.info ?: ""} ${it.exc ?: ""}".replace(Regex(" +"), " ")) }
             appendLine()
+            appendLine("== Counter meanings ==")
+            MEANINGS.forEach { appendLine("- $it") }
+            appendLine()
             appendLine("== Known limitations ==")
             LIMITS.forEach { appendLine("- $it") }
         }
@@ -375,6 +412,7 @@ object DiagExport {
             "app" to linkedMapOf("version" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE, "revision" to BuildConfig.GIT_REVISION, "exportedAt" to Instant.now().toString()),
             "snapshot" to snapshot.withIndex().associate { (i, s) -> "%03d".format(i) to linkedMapOf("section" to s.section, "label" to s.label, "value" to s.value, "status" to s.status) },
             "inbox" to (inbox?.results?.withIndex()?.associate { (i, r) -> "%03d".format(i) to linkedMapOf("eventId" to r.row.eventId, "receivedAt" to Instant.ofEpochMilli(r.row.receivedMs).toString(), "sender" to inbox.senderOf[r.row.eventId], "outcome" to r.outcome.code, "detail" to r.detail) } ?: emptyMap<String, Any>()),
+            "counterMeanings" to MEANINGS.withIndex().associate { (i, l) -> "%02d".format(i) to l },
             "limitations" to LIMITS.withIndex().associate { (i, l) -> "%02d".format(i) to l },
         ))
         val zip = File(dir, "ms-receiver-diagnostic-package-$stamp.zip")
