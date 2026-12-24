@@ -11,6 +11,7 @@ import { mountSupport } from '../support/routes.ts';
 import { mountCbeSupport } from './cbe.ts';
 import { mountTesting } from './testing.ts';
 import { LAST_CREDIT } from '../device/health.ts';
+import { LAST_MERCHANT_CREDIT } from '../payments/manual.ts';
 import { renderReportEmail, type ReportSnapshot } from '../reports/daily.ts';
 import { DASHBOARD_JS, DASHBOARD_PAGE, DASHBOARD_THEME_JS } from './page.ts';
 import { FAVICON_PNG_B64, LOGO_PNG_B64 } from './brand-assets.ts';
@@ -117,7 +118,7 @@ export function mountDashboard(app: Hono<{ Bindings: Env }>) {
         const recent = !!d.last_seen_at && now - Date.parse(d.last_seen_at) <= STALE_DEVICE_MS;
         return { id: d.id, label: d.label, status: d.status, contact: d.status !== 'active' ? 'revoked' : recent ? 'recent_contact' : 'no_recent_contact', lastSeenAt: d.last_seen_at, lastCreditAt: d.last_credit_at, smsPermission: hb?.smsPermission ?? null, queueDepth: hb?.queueDepth ?? null, appVersion: hb?.appVersion ?? null };
       }),
-      lastCreditAt: await max('SELECT max(received_at) v FROM incoming_credits'),
+      lastCreditAt: await max(LAST_MERCHANT_CREDIT),
       creditsWithoutReference: await one(`SELECT count(*) n FROM incoming_credits WHERE status = 'available' AND reference_norm LIKE 'RCPTX%'`),
       pendingReviews: await one(`SELECT count(*) n FROM payment_claims WHERE status = 'review'`),
       pendingClaims: await one(`SELECT count(*) n FROM payment_claims WHERE status = 'pending'`),

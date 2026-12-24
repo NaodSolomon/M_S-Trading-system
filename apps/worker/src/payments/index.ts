@@ -177,30 +177,40 @@ export async function allocate(
   return results[before.length]!.meta.changes === 1 ? { allocationId, entitlementId } : null;
 }
 
+const OPEN = `status IN ('pending', 'review')`;
+const AMONG = `id IN (SELECT value FROM json_each(?))`; // one parameter for any number of claims
+
 /**
- * MC-038: true while one of `ids` is still open. Placed BEFORE the claim UPDATE in the same batch (one serialized D1
- * transaction), it holds exactly when this batch is the one that decides the claim: no timestamp or snapshot involved.
+ * MC-038: true while every one of `ids` is still open. Placed BEFORE the claim UPDATE in the same batch (one serialized D1
+ * transaction), it holds exactly when this batch is the one that decides the claims: no timestamp or snapshot involved.
  */
-const stillOpen = (ids: string[]): Guard => ({
-  sql: `EXISTS (SELECT 1 FROM payment_claims WHERE id IN (${ids.map(() => '?').join(', ')}) AND status IN ('pending', 'review'))`,
-  binds: ids,
-});
+const stillOpen = (ids: string[]): Guard => ({ sql: `(SELECT count(*) FROM payment_claims WHERE ${AMONG} AND ${OPEN}) = ${ids.length}`, binds: [JSON.stringify(ids)] });
+
+/**
+ * 039A: decides a group of claims together with its records (audit, alert, notices), all or nothing, so the records name exactly the
+ * claims this call changed. When another operation decided one of them meanwhile, nothing was written and the rest is decided as a
+ * smaller group (a decided claim never opens again, so this ends). Returns the claims this call changed.
+ */
+async function decideGroup(env: Env, claimIds: string[], set: Guard, records: (ids: string[], when: Guard) => D1PreparedStatement[]): Promise<string[]> {
+  const db = env.DB;
+  let ids = claimIds;
+  while (ids.length) {
+    const when = stillOpen(ids);
+    const results = await db.batch([...records(ids, when), db.prepare(`UPDATE payment_claims SET ${set.sql} WHERE ${AMONG} AND ${when.sql}`).bind(...set.binds, JSON.stringify(ids), ...when.binds)]);
+    if (results.at(-1)!.meta.changes > 0) return ids;
+    const open = (await db.prepare(`SELECT id FROM payment_claims WHERE ${AMONG} AND ${OPEN}`).bind(JSON.stringify(ids)).all<{ id: string }>()).results.map((r) => r.id);
+    ids = ids.filter((id) => open.includes(id));
+  }
+  return [];
+}
 
 /** Returns the claims this call changed: a claim another operation already decided is left alone, with no audit or alert. */
-async function markReview(env: Env, claimIds: string[], reasons: string[]) {
-  const db = env.DB;
+function markReview(env: Env, claimIds: string[], reasons: string[]) {
   const reason = reasons.join(',');
-  const effects = [
-    auditStmt(db, 'system', 'claim_review', claimIds.join(','), { reasons }, stillOpen(claimIds)),
-    ...alertAdmins(db, env, `review:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} need review: ${reason}. Use /claim <id>.`, stillOpen(claimIds)),
-  ];
-  const results = await db.batch([
-    ...effects,
-    ...claimIds.map((id) =>
-      db.prepare(`UPDATE payment_claims SET status = 'review', review_reason = ? WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, id),
-    ),
+  return decideGroup(env, claimIds, { sql: `status = 'review', review_reason = ?`, binds: [reason] }, (ids, when) => [
+    auditStmt(env.DB, 'system', 'claim_review', ids.join(','), { reasons }, when),
+    ...alertAdmins(env.DB, env, `review:${ids.join(',')}:${reason}`, `Claim(s) ${ids.join(', ')} need review: ${reason}. Use /claim <id>.`, when),
   ]);
-  return claimIds.filter((_, i) => results[effects.length + i]!.meta.changes === 1);
 }
 
 export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit' | 'noop' | 'manual';
@@ -217,19 +227,13 @@ export type MatchOutcome = 'approved' | 'review' | 'rejected' | 'awaiting_credit
 async function rejectAttempt(env: Env, claimIds: string[], reasons: string[], notify: boolean) {
   const db = env.DB;
   const reason = reasons.join(',');
-  const now = nowIso();
-  const owners = await Promise.all(claimIds.map((id) => loadClaim(db, id)));
+  const owners = notify ? (await Promise.all(claimIds.map((id) => loadClaim(db, id)))).filter((c) => c !== null) : [];
   const loud = reasons.some((r) => ['competing_claim', 'conflicting_evidence', 'allocation_conflict'].includes(r));
-  const effects = [
-    auditStmt(db, 'system', 'claim_auto_rejected', claimIds.join(','), { reasons }, stillOpen(claimIds)),
-    ...(notify ? owners.flatMap((c, i) => (c ? [queueRejectionNotice(db, c.telegram_user_id, claimIds[i]!, reasons.includes('verification_timeout') ? 'verification_timeout' : 'claim_rejected', stillOpen([claimIds[i]!]))] : [])) : []),
-    ...(loud ? alertAdmins(db, env, `autoreject:${claimIds.join(',')}:${reason}`, `Claim(s) ${claimIds.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`, stillOpen(claimIds)) : []),
-  ];
-  const results = await db.batch([
-    ...effects,
-    ...claimIds.map((id) => db.prepare(`UPDATE payment_claims SET status = 'rejected', review_reason = ?, decided_at = ?, decided_by = 'system' WHERE id = ? AND status IN ('pending', 'review')`).bind(reason, now, id)),
+  return decideGroup(env, claimIds, { sql: `status = 'rejected', review_reason = ?, decided_at = ?, decided_by = 'system'`, binds: [reason, nowIso()] }, (ids, when) => [
+    auditStmt(db, 'system', 'claim_auto_rejected', ids.join(','), { reasons }, when),
+    ...owners.filter((c) => ids.includes(c.id)).map((c) => queueRejectionNotice(db, c.telegram_user_id, c.id, reasons.includes('verification_timeout') ? 'verification_timeout' : 'claim_rejected', when)),
+    ...(loud ? alertAdmins(db, env, `autoreject:${ids.join(',')}:${reason}`, `Claim(s) ${ids.join(', ')} were not approved automatically (${reason}). The customer was asked to try again. /claim <id> shows the evidence.`, when) : []),
   ]);
-  return claimIds.filter((_, i) => results[effects.length + i]!.meta.changes === 1);
 }
 
 /**
@@ -263,12 +267,12 @@ export async function tryMatchClaim(env: Env, claimId: string, opts: { notify?: 
   }
 
   const open = await db
-    .prepare(`SELECT id FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review')`)
+    .prepare(`SELECT id, route FROM payment_claims WHERE provider = ? AND reference_norm = ? AND status IN ('pending', 'review')`)
     .bind(claim.provider, claim.reference_norm)
-    .all<{ id: string }>();
+    .all<{ id: string; route: string | null }>();
   if (open.results.length > 1) {
-    // Two registrants claim one reference: someone copied a receipt. Never auto-pick.
-    return end(open.results.map((r) => r.id), [manual ? 'duplicate_claim_for_reference' : 'competing_claim']);
+    // Two registrants claim one reference: someone copied a receipt. Never auto-pick. A reviewer's case among them stays with the reviewer.
+    return end(open.results.filter((r) => r.route !== 'manual').map((r) => r.id), [manual ? 'duplicate_claim_for_reference' : 'competing_claim']);
   }
 
   const credit = await db

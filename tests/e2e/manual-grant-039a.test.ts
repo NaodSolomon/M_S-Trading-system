@@ -118,6 +118,8 @@ describe('039A: Grant Access', () => {
     expect([n('sms_candidates'), n('merchant_transactions'), n('manual_verifications')]).toEqual([0, 0, 0]);
     expect(auditOf('manual_access_granted', c.id)).toMatchObject({ approvalSource: 'human_verification', basis: 'attestation', amountBasis: 'attested_enrollment_fee_not_observed', smsCandidateId: null, merchantTransactionId: null, warnings: ['no_merchant_evidence'] });
     expect(q(`SELECT method, actor FROM allocations`)).toEqual({ method: 'manual', actor: `tg:${REV}` });
+    // An attestation is not money seen by the merchant side: the dashboard and /health keep saying that none was.
+    expect(((await dash(await session(OWNER), 'GET', '/operations')).json as { lastCreditAt: string | null }).lastCreditAt).toBeNull();
   });
 
   it('recorded merchant evidence is used instead: an available credit, or the SMS a reviewer reserved; a similar SMS is only suggested', async () => {
@@ -429,6 +431,22 @@ describe('039A: simultaneous decisions (barrier, not timing luck)', () => {
     db.raw.prepare(`UPDATE settings SET value = 'off' WHERE key = 'manual_cbe'`).run();
     expect((await submit(u, FT)).status).toBe('approved');
     expect(money()).toEqual(ONCE);
+  });
+
+  it('a case with a reviewer is never ended by automatic verification, also when somebody else submits its reference on Automatic', async () => {
+    const [u, other] = ['7939400533', '7939400534'];
+    const c = await customer(u, FT);
+    at(ATTEMPT_DEADLINE_MS + S);
+    await expireClaimAttempts(env);
+    const { claimId } = (await dash(rev, 'POST', `/cbe/claims/${c.id}/reopen`, {})).json as { claimId: string };
+    credit(FT);
+    const rival = await customer(other, FT);
+    expect([rival.route, rival.status, rival.review_reason]).toEqual(['auto', 'rejected', 'competing_claim']); // still no first-come approval
+    expect([last(u).id, last(u).status, rejections(claimId)]).toEqual([claimId, 'pending', { notice: 0, audit: 0 }]);
+    expect(n(`audit_log WHERE subject LIKE ? AND action = 'claim_auto_rejected'`, `%${claimId}%`)).toBe(0);
+    expect((await grant(claimId)).json).toMatchObject({ ok: true, basis: 'merchant_credit' });
+    expect(money()).toEqual(ONCE);
+    expect((await submit(other, FT)).review_reason).toBe('credit_allocated'); // a used payment is not reused
   });
 
   it('the hold is lost while a decision is about to write: a denial or escalation by the former holder leaves no trace; a grant after the other reviewer’s denial neither', async () => {

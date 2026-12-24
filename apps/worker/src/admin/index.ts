@@ -12,6 +12,7 @@ import { associateCommand } from '../merchant/association.ts';
 import { diagnose, policyLine, verificationPolicy } from './diagnostics.ts';
 import { LAST_CREDIT, deviceHealth, healthLines } from '../device/health.ts';
 import { approveFromStatement, approveWithCredit, linkCredit, loadClaim, recordRefund, rejectClaim, unresolvedCandidates } from '../payments/index.ts';
+import { LAST_MERCHANT_CREDIT } from '../payments/manual.ts';
 
 export function isAdmin(env: Env, telegramUserId: string): boolean {
   return config(env).admins.includes(telegramUserId);
@@ -107,7 +108,7 @@ export const commands: Record<string, Command> = {
     const cfg = config(env);
     const recent = new Date(clock.now() - 30 * 60_000).toISOString();
     const lastUpdate = await max('SELECT max(received_at) v FROM telegram_updates');
-    const lastCredit = await max('SELECT max(received_at) v FROM incoming_credits');
+    const lastCredit = await max(LAST_MERCHANT_CREDIT);
     const mode = env.TELEGRAM_MODE ?? 'disabled';
     // Connected only on evidence: an update was actually received. Configuration alone never says "connected".
     const telegramStatus = mode === 'live' ? (lastUpdate ? 'Connected' : 'Not yet verified') : mode === 'mock' ? 'Simulated' : 'Disabled';

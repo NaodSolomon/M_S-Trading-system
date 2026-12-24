@@ -134,6 +134,17 @@ export function healthLines(h: DeviceHealth, when: (iso: string | null) => strin
     h.captureReady === null ? 'unknown (app older than 0.5.0)' : h.captureReady ? 'ready' : h.consent === false ? 'OFF (merchant has not consented or withdrew consent)' : 'NOT READY (sender list or consent missing on the phone)';
   const forwarded = (p.ignSender ?? 0) + (p.ignNotPayment ?? 0) + (p.ignCaptureOff ?? 0);
   const ignored = Math.max(p.ignored ?? 0, forwarded); // a phone that counted before app 0.5.0 has ignored messages without a reason
+  // 039A: every SMS seen, explained; what the phone recorded no result for is named, never hidden behind a false equality.
+  const seen = p.received ?? 0;
+  const old = (p.parsed ?? 0) + (p.unparsed ?? 0);
+  const rest = seen - (p.captured ?? 0) - (p.ambiguous ?? 0) - ignored - old;
+  const results = [
+    `${p.captured ?? 0} payment messages captured`,
+    `${p.ambiguous ?? 0} unclear`,
+    `${ignored} not forwarded (other sender ${p.ignSender ?? 0}, not a payment ${p.ignNotPayment ?? 0}, payment while capture off ${p.ignCaptureOff ?? 0}${ignored > forwarded ? `, reason not recorded ${ignored - forwarded}` : ''})`,
+    ...(old ? [`${old} read by the old message templates`] : []),
+    ...(rest > 0 ? [`${rest} not classified (no result recorded on the phone; this does not mean a lost payment)`] : []),
+  ];
   const trouble = [
     h.dropped ? `${h.dropped} payment message(s) could not be stored on the phone: use Recover missed payment messages there, and check the merchant statement` : '',
     p.authRefused ? `server refused ${p.authRefused} signed request(s), last reason ${h.lastRefusal ?? 'unknown'}` : '',
@@ -147,7 +158,7 @@ export function healthLines(h: DeviceHealth, when: (iso: string | null) => strin
     `  capture ${capture}; telebirr account link ${h.telebirrLinked ? 'active' : 'none'}${h.clockOffsetS ? `; phone clock corrected by ${h.clockOffsetS} s` : ''}`,
     ...(p.ignSender !== undefined
       ? [
-          `  phone: ${p.received ?? 0} SMS seen = ${p.captured ?? 0} payment messages captured + ${p.ambiguous ?? 0} unclear + ${ignored} not forwarded (other sender ${p.ignSender}, not a payment ${p.ignNotPayment ?? 0}, payment while capture off ${p.ignCaptureOff ?? 0}${ignored > forwarded ? `, reason not recorded ${ignored - forwarded}` : ''})`,
+          rest < 0 ? `  phone: ${seen} SMS seen; the results below were counted from another start and do not add up to it: ${results.join(', ')}` : `  phone: ${seen} SMS seen = ${results.join(' + ')}`,
           `  phone uploads: queued ${p.queued ?? 0}${p.recovered ? ` (${p.recovered} from inbox recovery)` : ''}, upload attempts ${p.sent ?? 0} (re-sends count again; not deliveries), accepted ${p.accepted ?? 0}, duplicate ${p.duplicate ?? 0}, refused ${p.rejected ?? 0}, last upload the server took ${when(h.phoneLastAckAt)}${h.oldestQueuedS ? `, oldest waiting ${Math.round(h.oldestQueuedS / 60)} min` : ''}`,
           ...(h.countersSince === null ? ['  (this phone was paired before app 0.5.1: SMS totals and upload totals began at different times and need not match)'] : []),
         ]

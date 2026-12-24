@@ -363,6 +363,8 @@ export async function rejectManual(env: Env, actor: string, claimId: string, cod
 
 /** Credits that rest on a reviewer's attestation alone. Amount = the frozen fee the reviewer attested; time = the decision, never a bank time. */
 export const ATTESTED_TEMPLATE = 'human_attestation';
+/** The newest payment the merchant side recorded; a reviewer's attestation is not one. */
+export const LAST_MERCHANT_CREDIT = `SELECT max(received_at) v FROM incoming_credits WHERE template_id IS NOT '${ATTESTED_TEMPLATE}'`;
 
 type Claim = NonNullable<Awaited<ReturnType<typeof loadClaim>>>;
 interface LinkedSms {

@@ -182,6 +182,40 @@ describe('MC-038B: idempotent allocation (cases 1-6)', () => {
     expect(n(`outbox WHERE kind = 'notify' AND dedupe_key LIKE 'alert:autoreject:%allocation_conflict%'`)).toBe(0);
   });
 
+  it.each([
+    ['rejected', 'claim_auto_rejected', 'autoreject', 'competing_claim', 'false'],
+    ['review', 'claim_review', 'review', 'duplicate_claim_for_reference', 'true'],
+  ])('039A: a stale group [X, Y] ends after X was approved: the %s audit, alert and notice name Y only', async (status, action, alert, reason, override) => {
+    env.MANUAL_APPROVAL_OVERRIDE = override;
+    const [ux, uy] = ['7938000017', '7938000018'];
+    const x = await pendingClaimWithCredit(ux, 'cbe');
+    const X = paused(/INSERT INTO allocations/); // X passed the open-claims check while it was alone
+    const winner = tryMatchClaim(X.env, x.claimId);
+    await X.reached;
+    await enroll(env, uy);
+    const Y = paused(new RegExp(`UPDATE payment_claims SET status = '${status}'`)); // Y read the group [X, Y] and is about to end it
+    const submission = submitClaim(Y.env, enrollmentOf(uy), 'cbe', x.ref, undefined, `tg:${uy}`);
+    await Y.reached;
+    const yId = q<{ id: string }>(`SELECT id FROM payment_claims WHERE id <> ?`, x.claimId).id;
+    const Z = paused(new RegExp(`UPDATE payment_claims SET status = '${status}'`)); // a third operation with the same stale group; this one also tells the customers
+    const third = status === 'rejected' ? tryMatchClaim(Z.env, yId) : null;
+    if (third) await Z.reached;
+    X.release();
+    expect(await winner).toBe('approved');
+    Z.release();
+    await third;
+    Y.release();
+    const y = await submission;
+    expect(n(`outbox WHERE dedupe_key = ?`, `rejected:${yId}`)).toBe(third ? 1 : 0);
+    expect(y).toMatchObject({ outcome: status });
+    expect(q(`SELECT status, review_reason FROM payment_claims WHERE id = ?`, yId)).toEqual({ status, review_reason: reason });
+    expect(db.raw.prepare(`SELECT subject FROM audit_log WHERE action = ?`).all(action)).toEqual([{ subject: yId }]);
+    const alerts = db.raw.prepare(`SELECT dedupe_key || payload AS s FROM outbox WHERE dedupe_key LIKE ?`).all(`alert:${alert}:%`) as { s: string }[];
+    expect(alerts.map((a) => [a.s.includes(yId), a.s.includes(x.claimId)])).toEqual([[true, false]]);
+    await processOutbox(env);
+    expect(effects(x.claimId, ux)).toEqual(SUCCESS);
+  });
+
   it('case 6: a genuine failure on an open claim keeps its rejection, audit and notice (credit already used by another claim)', async () => {
     const u1 = '7938000015';
     const u2 = '7938000016';

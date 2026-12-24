@@ -100,6 +100,24 @@ describe('039B: /devices describes the current capture pipeline', () => {
     expect(out).not.toContain('never');
   });
 
+  it('039A: the incident counters (95 seen, 34 + 9 + 48 explained) name the other 4; an equality is shown only when it is true', async () => {
+    const seen = async (s: object) => {
+      expect((await heartbeat({ stages: { ...stages, ignored: 48, ...s }, countersSince: null })).status).toBe(200);
+      return (await devices()).split('\n').find((l) => l.includes('SMS seen ') || l.includes('SMS seen;'))!;
+    };
+    const four = await seen({});
+    expect(four).toContain('95 SMS seen = 34 payment messages captured + 9 unclear + 48 not forwarded (other sender 30, not a payment 12, payment while capture off 0, reason not recorded 6) + 4 not classified (no result recorded on the phone; this does not mean a lost payment)');
+    expect(await seen({ parsed: 1, unparsed: 2 })).toContain('+ 3 read by the old message templates + 1 not classified');
+    expect(await seen({ ignored: 52 })).not.toContain('not classified');
+    for (const s of [{}, { parsed: 1, unparsed: 2 }, { ignored: 52 }, { received: 200 }, { received: 91 }]) {
+      const [total, parts] = (await seen(s)).replace(/ \([^)]*\)/g, '').split(' SMS seen = ') as [string, string];
+      expect(parts.split(' + ').reduce((a, p) => a + Number.parseInt(p, 10), 0)).toBe(Number(/\d+$/.exec(total)![0]));
+    }
+    const less = await seen({ received: 40 }); // counted from another start: the parts are more than the whole
+    expect(less).not.toContain('=');
+    expect(less).toContain('40 SMS seen; the results below were counted from another start and do not add up to it: 34 payment messages captured, 9 unclear, 48 not forwarded');
+  });
+
   it('messages the phone could not store are an alarm of their own, not part of the queue; the 0.5.5 report still works', async () => {
     expect((await heartbeat({ stages, dropped: 2, countersSince: new Date(T0).toISOString() })).status).toBe(200);
     const out = await devices();
