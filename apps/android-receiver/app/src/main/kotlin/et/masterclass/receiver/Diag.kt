@@ -213,7 +213,7 @@ object DiagSnapshot {
         add(A, "Firmware", "${Build.DISPLAY} · ${Build.VERSION.INCREMENTAL}")
         val sem = runCatching { Build.VERSION::class.java.getField("SEM_PLATFORM_INT").getInt(null) }.getOrNull()
         add(A, "Samsung One UI", sem?.let { "One UI ${(it - 90000) / 10000}.${(it % 10000) / 100} (SEM_PLATFORM_INT=$it)" } ?: "not a Samsung build, or not readable")
-        add(A, "Device pairing", prefs.deviceId?.let { "paired · device …${it.takeLast(6)} · since ${iso(prefs.pairedAt)}" } ?: "NOT paired", if (prefs.deviceId == null) "BAD" else "OK")
+        add(A, "Device pairing", prefs.deviceId?.let { "paired · device …${it.takeLast(6)} · ${if (prefs.pairedAt > 0) "since ${iso(prefs.pairedAt)}" else "before version 0.5.1 (date not recorded)"}" } ?: "NOT paired", if (prefs.deviceId == null) "BAD" else "OK")
         add(A, "Uptime", "device ${SystemClock.elapsedRealtime() / 60000} min · this process ${(SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()) / 1000} s · session ${Diag.session}")
         add(A, "Clock", "now ${Instant.now()} · zone ${java.util.TimeZone.getDefault().id} · server correction ${prefs.clockOffsetMs / 1000} s · automatic time ${runCatching { Settings.Global.getInt(c.contentResolver, Settings.Global.AUTO_TIME) == 1 }.getOrNull()}",
             if (kotlin.math.abs(prefs.clockOffsetMs) > 60_000) "WARN" else "OK")
